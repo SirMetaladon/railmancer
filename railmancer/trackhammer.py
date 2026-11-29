@@ -13,18 +13,67 @@ logLength: float = 0
 HeightTable: dict = {}
 _border_override = None
 
-search_stats = {
-    "attempts": 0,
-    "placements": 0,
-    "rejected": 0,
-    "died": 0,
-    "stuck": 0,
-}
-
-
 def _fresh_stats():
 
-    return {key: 0 for key in search_stats}
+    # rewound is inches actually popped. rewind_requests is the scheduled
+    # distance for each consecutive failure: 0, then one block, then two.
+    return {
+        "attempts": 0,
+        "placements": 0,
+        "rejected": 0,
+        "died": 0,
+        "stuck": 0,
+        "rewound": 0.0,
+        "max_streak": 0,
+        "resets": 0,
+        "fresh_draws": 0,
+        "rewind_requests": [],
+        "result_miles": 0.0,
+    }
+
+
+search_stats = _fresh_stats()
+
+
+def _mild_key(model):
+
+    # Smaller |grade| first, so a draw spends its early tries on the mild
+    # end of the band. Same grade keeps the shuffled order.
+    data = track.track_model_library.get(model)
+    if isinstance(data, list):
+        data = data[0] if data else None
+    if not isinstance(data, dict):
+        return 0
+    try:
+        return abs(int(data.get("GradeLevel", 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def announce_incomplete():
+
+    # Called when the search stops short. Printing again before the VMF
+    # write is deliberate: the first line scrolls away under sector compile.
+    died = search_stats.get("died")
+    stuck = search_stats.get("stuck")
+    if not died and not stuck:
+        return
+    miles = search_stats.get("result_miles", 0)
+    if died:
+        kind = "DIED"
+        reason = (
+            "Trapped: every departure from the start was tried and rewound. "
+            "Nothing legal is left. The file is only the longest stub, "
+            "not a finished mainline."
+        )
+    else:
+        kind = "STUCK"
+        reason = (
+            "Hit the attempt limit while still searching. "
+            "The file is only the longest stub, not a finished mainline."
+        )
+    line = "!" * 72
+    print(f"\n{line}\nTRACKHAMMER {kind} at {miles} miles. {reason}\n{line}\n")
 
 
 # From a set of real coordinates, get a block ID in exclusion block space and return a list of the nearest 2x2 of blocks in a list
@@ -404,6 +453,7 @@ def generate_selection_of_possible_tracks(node, count, current_run={}):
     # takes direction, minumum radius level, minimum grade level, maximum grade level
     possible_tracks = track.valid_next_tracks(node[1], current_run[2])
     options = tools.sprinkle_selector(possible_tracks, count)
+    options.sort(key=_mild_key)
 
     if len(options) == 0:
         print("Failed to find selection: ", node, count, current_run)
@@ -592,7 +642,16 @@ def generation_process(
     candidates_to_generate,
 ):
 
-    print("Started permutation: ", backtrack_distance, candidates_to_generate)
+    # backtrack_distance is the old fixed rewind. Backup now grows by one
+    # horizontal block per consecutive failure, starting at zero.
+    quantum = float(BlockHorizontal)
+    progress_margin = float(Block_Standoff_Distance)
+    print(
+        "Started permutation: "
+        f"quantum {quantum}, margin {progress_margin}, "
+        f"candidates {candidates_to_generate} "
+        f"(legacy distance {backtrack_distance} unused)"
+    )
 
     global debug_overall_count, logLength, search_stats
 
@@ -675,27 +734,73 @@ def generation_process(
 
         return 0
 
+    # anchor is the length the stuck streak is measured against. It moves
+    # only when the path beats it by the standoff, so a one-piece wiggle
+    # does not clear the streak.
+    anchor = 0.0
+    stuck = 0
+    wall_length = None
+
+    def note_progress(length):
+
+        nonlocal anchor, stuck, wall_length
+
+        if length > anchor + progress_margin:
+            anchor = float(length)
+            stuck = 0
+            wall_length = None
+            search_stats["resets"] += 1
+
+    def _remember(steps):
+
+        reached = 0.0 if not steps else float(steps[-1]["length"])
+        search_stats["result_miles"] = round(tools.miles(reached), 3)
+
     def backtrack(steps, blocks_current_step_index):
 
+        # One exhausted draw is one failure. The first failure in a streak
+        # drops only the failed step. Each failure after that adds one
+        # block of rewind, measured from the wall that opened the streak,
+        # so going back another block costs one more draw and not 12 times
+        # the work already done.
+        nonlocal stuck, wall_length
+
         current_step = steps[-1]
-        steps_before = len(steps)
+        existing_length = float(current_step["length"])
+        if wall_length is None:
+            wall_length = existing_length
+        stuck += 1
+        if stuck > search_stats["max_streak"]:
+            search_stats["max_streak"] = stuck
 
-        existing_length = current_step["length"]
-        target_length = existing_length - backtrack_distance
+        distance = (stuck - 1) * quantum
+        target_length = wall_length - distance
+        search_stats["rewind_requests"].append(distance)
 
-        while steps[-1]["length"] > target_length and len(steps) > 1:
-
+        popped = 0
+        while len(steps) > 1 and (
+            float(steps[-1]["length"]) > target_length or popped == 0
+        ):
             blocks_remove(steps[-1]["blocks_added"])
-
             steps.pop()
-
+            popped += 1
             blocks_current_step_index = min(
                 blocks_current_step_index,
                 len(steps) - 1,
             )
 
-        if len(steps) == steps_before:
-            print("No steps removed?!?")
+        landed = steps[-1]
+        search_stats["rewound"] += existing_length - float(landed["length"])
+        # An empty landing would die on the next pass. Draw again, unless
+        # this is the root: the root already holds the full pool, and an
+        # empty root is the trap.
+        if len(steps) > 1 and not landed["candidate_tracks"]:
+            landed["candidate_tracks"] = generate_selection_of_possible_tracks(
+                landed["node"],
+                candidates_to_generate,
+                landed["current_run"],
+            )
+            search_stats["fresh_draws"] += 1
 
         return blocks_current_step_index
 
@@ -957,20 +1062,29 @@ def generation_process(
         current_step = steps[-1]
 
         if try_candidates(current_step, steps, current_step["current_run"][0]):
+            note_progress(float(steps[-1]["length"]))
             continue
 
-        # if it happens that you ran out of candidates in the base step:
-        if len(steps) == 1 and len(current_step["candidate_tracks"]) == 0:
+        # Root candidates are the full pool, drawn once. Empty means every
+        # departure has been tried and rewound out.
+        if len(steps) == 1 and not steps[-1]["candidate_tracks"]:
 
-            print("Steps process has died! Exiting.")
             search_stats["died"] = 1
+            _remember(longest_fail)
+            announce_incomplete()
             return longest_fail
 
-        # if your candidates did not succeed, backtrack
         blocks_current_step_index = backtrack(
             steps,
             blocks_current_step_index,
         )
+
+        if len(steps) == 1 and not steps[-1]["candidate_tracks"]:
+
+            search_stats["died"] = 1
+            _remember(longest_fail)
+            announce_incomplete()
+            return longest_fail
 
     # if the process has concluded:
     if debug_overall_count >= debug_maximum_count:
@@ -982,6 +1096,8 @@ def generation_process(
             reached,
         )
         search_stats["stuck"] = 1
+        _remember(report)
+        announce_incomplete()
 
         return report
 
@@ -1007,8 +1123,9 @@ def create_rail_path(start_node, cumulative_track_profile):
     clear_start_footprint(start_node[0])
     clear_start_footprint(point_one_block_ahead(start_node))
 
-    # system for testing multiple variations of rollbacks and candidates, currently semi-disabled
-    rollbacks = [6000]
+    # One candidate count. Rewind distance is not a search parameter: each
+    # consecutive failure adds trackhammer_block_size_horizontal.
+    rollbacks = [0]
     candidates = [12]
     random.shuffle(rollbacks)
     random.shuffle(candidates)
