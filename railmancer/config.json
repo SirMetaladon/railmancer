@@ -24,7 +24,7 @@
   "milepost_model": "models/trakpak3_us/signage/milepost/milestone1.mdl",
   "trackhammer_block_size_horizontal": 2500,
   "trackhammer_height_direction": "up",
-  "trackhammer_height_clearance": 1500,
+  "trackhammer_height_clearance": 1200,
   "trackhammer_block_standoff_distance": 3500, 
   "prop_group_subdivisions": 2,
   "build_sheds_enabled": true,

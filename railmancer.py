@@ -74,42 +74,42 @@ def main():
                 [
                     (0, 0),
                     1,
-                    {"min_radius": 2, "min_grade": 1, "min_grade": 2},
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
                 [  # Paradise Valley Siding
                     (0, 1),
                     0.4,
-                    {"min_radius": 2, "min_grade": 1, "min_grade": 2},
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
                 [
                     (0, 0),
                     1,
-                    {"min_radius": 2, "min_grade": 1, "min_grade": 2},
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
                 [  # Garibaldi Siding
                     (0, 1),
                     0.3,
-                    {"min_radius": 2, "min_grade": 1, "min_grade": 2},
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
                 [  # Garibaldi Siding
                     (0, 2),
                     0.1,
-                    {"min_radius": 2, "min_grade": 1, "min_grade": 2},
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
                 [  # Garibaldi Siding
                     (0, 1),
                     0.3,
-                    {"min_radius": 2, "min_grade": 1, "min_grade": 2},
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
                 [
                     (0, 0),
                     1,
-                    {"min_radius": 2, "min_grade": 1, "min_grade": 2},
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
                 [  # Mons Siding
                     (0, 1),
                     0.4,
-                    {"min_radius": 2, "min_grade": 1, "min_grade": 2},
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
                 [  # MOW and Tanker siding
                     (0, 3),
@@ -337,6 +337,11 @@ def main():
     if cfg.get("build_sheds_enabled"):
         with tools.stage("Building sheds"):
             build_sheds.apply()
+
+    # A dead or capped search still writes the longest stub. Say so in the
+    # same breath as the file, after the sector log has scrolled past the
+    # first warning.
+    trackhammer.announce_incomplete()
 
     # Compile brush, entity, and brushentity data into a VMF text file and save.
     with tools.stage("Writing the VMF"):
