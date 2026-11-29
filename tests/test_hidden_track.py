@@ -167,6 +167,70 @@ class HiddenImportTests(unittest.TestCase):
         vmfpy.clear_base_map()
         lines.Beziers[:] = self._beziers
 
+    def test_hidden_ground_hints_are_not_sampled(self):
+        # Same three marks as hidden track. A shown hint is still sampled.
+        def hint(solid_id, x, editor, wrapper=None):
+            body = (
+                "\tsolid\n\t{\n"
+                f'\t\t"id" "{solid_id}"\n'
+                "\t\tside\n\t\t{\n"
+                f'\t\t\t"id" "{solid_id}1"\n'
+                '\t\t\t"plane" "(0 0 0) (1 0 0) (1 1 0)"\n'
+                '\t\t\t"material" "HINT"\n'
+                "\t\t\tvertices_plus\n\t\t\t{\n"
+                f'\t\t\t\t"v" "{x} 0 0"\n'
+                f'\t\t\t\t"v" "{x + 64} 0 0"\n'
+                f'\t\t\t\t"v" "{x + 64} 64 0"\n'
+                f'\t\t\t\t"v" "{x} 64 0"\n'
+                "\t\t\t}\n"
+                "\t\t}\n"
+                "\t\teditor\n\t\t{\n"
+                f"{editor}"
+                '\t\t\t"visgroupid" "187"\n'
+                "\t\t}\n"
+                "\t}\n"
+            )
+            if wrapper == "hidden":
+                return "\thidden\n\t{\n" + body + "\t}\n"
+            return body
+
+        text = (
+            "versioninfo\n{\n\t\"editorversion\" \"400\"\n}\n"
+            "visgroups\n{\n"
+            "\tvisgroup\n\t{\n"
+            '\t\t"name" "groundhints"\n'
+            '\t\t"visgroupid" "187"\n'
+            '\t\t"color" "0 180 0"\n'
+            "\t}\n"
+            "}\n"
+            "world\n{\n"
+            '\t"id" "1"\n'
+            '\t"classname" "worldspawn"\n'
+            '\t"skyname" "sky_test"\n'
+            + hint("1", 0, '\t\t\t"visgroupshown" "1"\n\t\t\t"visgroupautoshown" "1"\n')
+            + hint(
+                "2",
+                1000,
+                '\t\t\t"visgroupshown" "1"\n\t\t\t"visgroupautoshown" "1"\n',
+                "hidden",
+            )
+            + hint("3", 2000, '\t\t\t"visgroupshown" "0"\n\t\t\t"visgroupautoshown" "1"\n')
+            + hint("4", 3000, '\t\t\t"visgroupshown" "1"\n\t\t\t"visgroupautoshown" "0"\n')
+            + "}\n"
+            "cameras\n{\n\t\"activecamera\" \"-1\"\n}\n"
+        )
+        saved = list(lines.staged_points)
+        lines.staged_points.clear()
+        try:
+            _import(text)
+            xs = {int(point[0]) for point in lines.staged_points}
+            self.assertIn(0, xs)
+            self.assertNotIn(1000, xs)
+            self.assertNotIn(2000, xs)
+            self.assertNotIn(3000, xs)
+        finally:
+            lines.staged_points[:] = saved
+
     def test_hidden_props_pass_through_and_visgroups_stay(self):
         text = _map(
             _entity("10", "0 0 0", '\t\t"visgroupshown" "1"\n\t\t"visgroupautoshown" "1"\n', "hidden")

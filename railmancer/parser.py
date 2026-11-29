@@ -235,9 +235,29 @@ def import_track(path):
     else:
         visgroupnumber = "0"
 
+    # Same rule as track import. A hint inside hidden { }, or with
+    # visgroupshown / visgroupautoshown 0, is not carved ground.
+    blocks = vmfparse.parse_blocks(content)
+    hidden_solids = set()
+    for index, block in enumerate(blocks):
+        if block.name != "solid" or block.close_brace < 0:
+            continue
+        keys = vmfparse.read_keys(content[block.start : block.close_brace + 1])
+        if vmfparse.entity_is_hidden(blocks, index, keys):
+            hidden_solids.add(vmfparse.line_start(content, block.start))
+
+    cursor = 0
     for brush in imported_brushes:
 
+        origin = content.find(brush, cursor)
+        if origin < 0:
+            continue
+        cursor = origin + len(brush)
+
         if '''"visgroupid" "''' + visgroupnumber + '''"''' in brush:
+
+            if origin in hidden_solids:
+                continue
 
             vertices = extract_vertices(brush)
             verts2 = []
