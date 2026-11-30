@@ -13,6 +13,7 @@ logLength: float = 0
 HeightTable: dict = {}
 _border_override = None
 
+
 def _fresh_stats():
 
     # rewound is inches actually popped. rewind_requests is the scheduled
@@ -174,7 +175,8 @@ def blocks_new_height(list_of_points):
     return records
 
 
-def blocks_restore_height(records):
+# Undo one blocks_new. The records are height-table entries, not block ids.
+def blocks_remove(records):
 
     for cell_x, cell_y, prior in records:
         cell = (cell_x, cell_y)
@@ -231,12 +233,6 @@ def exclude_existing():
 def are_points_blocked(list_of_points):
 
     return points_violate_height(list_of_points)
-
-
-# Undo one blocks_new. The records are height-table entries, not block ids.
-def blocks_remove(list_of_block_ids):
-
-    blocks_restore_height(list_of_block_ids)
 
 
 def _unit_xy(x, y):
@@ -521,11 +517,6 @@ def clear_occupied():
 
 
 def display_blocks_in_vmf():
-
-    _display_height_markers()
-
-
-def _display_height_markers():
 
     # One dev_measurewall brush per occupied cell, same texture and plan
     # size as the layer cubes. The slab starts at the stored rail height

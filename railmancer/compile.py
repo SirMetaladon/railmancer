@@ -181,7 +181,7 @@ class _Spacing:
 
     def blocks(self, x, y, radius):
 
-        if self.built:
+        if self.built and self.tree is not None:
             hits = self.tree.query_ball_point((x, y), max(radius, self.reach))
             for index in hits:
                 limit = max(radius, self.radii[index])

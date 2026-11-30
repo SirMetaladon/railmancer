@@ -185,7 +185,9 @@ def brush(Brush: list, group_id=None):
         GroupLine = f'\n            "groupid" "{group_id}"'
     if len(Brush) > 9:
         # Explicit id, including the pathfinding cubes on visgroup 24.
-        VisgroupData = f'\n                    "visgroupid" "{resolve_visgroup(Brush[9])}"'
+        VisgroupData = (
+            f'\n                    "visgroupid" "{resolve_visgroup(Brush[9])}"'
+        )
     elif Brush[6] in _TERRAIN_BRUSH_KINDS:
         # Floors, ceilings, sky walls, displacements, visclusters.
         VisgroupData = (
@@ -588,9 +590,7 @@ def _trigger_teleport_entity(item):
         solid_brush += [None, None, item["visgroup"]]
     vis = ""
     if item.get("visgroup"):
-        vis = (
-            f'\n        "visgroupid" "{resolve_visgroup(item["visgroup"])}"'
-        )
+        vis = f'\n        "visgroupid" "{resolve_visgroup(item["visgroup"])}"'
     return f"""
 entity
 {{
@@ -616,7 +616,9 @@ def synthesize_brush_entities():
         if isinstance(Object, dict):
             BrushEntityString += _trigger_teleport_entity(Object)
         else:
-            BrushEntityString += f"""\nentity\n{{\n"id" "{get_ID()}"\n{brush(Object)}}}"""
+            BrushEntityString += (
+                f"""\nentity\n{{\n"id" "{get_ID()}"\n{brush(Object)}}}"""
+            )
 
     print(
         f"Synthesized {len(Brush_Entites)} brush-entities into {len(BrushEntityString)} chars."
@@ -789,7 +791,9 @@ base_map = None
 class _BaseMap:
     """The input VMF, the track-entity spans to drop, and allocated ids."""
 
-    def __init__(self, text, consumed_spans, max_id, max_visgroupid, visible_light, vis_ids):
+    def __init__(
+        self, text, consumed_spans, max_id, max_visgroupid, visible_light, vis_ids
+    ):
         self.text = text
         self.consumed_spans = consumed_spans
         self.max_id = max_id
@@ -854,7 +858,6 @@ def _visible_light_environment(text, blocks):
 
 
 def set_base_map(text, consumed_spans):
-
     """Remember the input file as the document write_to_vmf will extend.
 
     consumed_spans are (start, end) slices of the entity blocks the parser
@@ -975,7 +978,6 @@ def scatter_bucket(entity):
 
 
 def _plan_new_ids():
-
     """Pick the object-id counter and the scatter-group id floor.
 
     Fresh files keep the old counters: objects from 1001, groups from
@@ -1120,7 +1122,6 @@ def _block_span(text, block):
 
 
 def _deletion_spans(text, blocks, consumed_spans):
-
     """Spans to cut out of the input.
 
     Each consumed track entity is removed. A top-level hidden block whose
@@ -1176,7 +1177,6 @@ def _deletion_spans(text, blocks, consumed_spans):
 
 
 def _original_membership_inserts(text, blocks, deletions, original_id):
-
     """One extra visgroupid line on every preserved solid and entity.
 
     Hammer treats repeated visgroupid keys as membership in each group.
@@ -1271,7 +1271,6 @@ def _line_after(text, position):
 
 
 def _world_and_entity_insert_points(text, blocks):
-
     """Where new world contents and new entities are spliced.
 
     World contents go in front of the world's closing line, which is
@@ -1356,6 +1355,9 @@ def _apply_edits(text, deletions, insertions):
 def _splice_base(brush_string, group_string, entity_string):
 
     from railmancer import vmfparse
+
+    if base_map == None:
+        return ""
 
     text = base_map.text
     blocks = vmfparse.parse_blocks(text)
