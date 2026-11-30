@@ -432,7 +432,11 @@ def compile_sectors_to_brushes():
     sector_real_size = cfg.get("sector_real_size")
     sector_x16_size = int(sector_real_size / 16)
 
-    subdivisions = displacement_subdivisions()
+    # Displacements sample the height grid. That grid stays blank until
+    # cut-and-fill, so with the contour steps skipped there is nothing to
+    # displace. Floor, ceiling, and wall shells still compile.
+    emit_displacements = heightmap.height_surface_ready()
+    subdivisions = displacement_subdivisions() if emit_displacements else 0
     ordered = list(sectors.get_all().values())
     compiling = tools.progress("Compile", len(ordered))
 
@@ -441,27 +445,33 @@ def compile_sectors_to_brushes():
         x, y, z = sector_data["x"], sector_data["y"], sector_data["floor"]
 
         create_scenery_block(sector_data)
-        raw_displacements = sector_coords_to_subdivided_displacements(
-            x,
-            y,
-            z,
-            subdivisions,
-            terrain.get().get("texture_ground", "dev/dev_blendmeasure"),
-        )
+        if emit_displacements:
+            raw_displacements = sector_coords_to_subdivided_displacements(
+                x,
+                y,
+                z,
+                subdivisions,
+                terrain.get().get("texture_ground", "dev/dev_blendmeasure"),
+            )
 
-        for raw_disp in raw_displacements:
+            for raw_disp in raw_displacements:
 
-            heights, alphas = compile_displacement(raw_disp, sector_data)
+                heights, alphas = compile_displacement(raw_disp, sector_data)
 
-            finished_displacement = raw_disp + [
-                vmfpy.data_to_dispinfo(raw_disp, heights, alphas)
-            ]
+                finished_displacement = raw_disp + [
+                    vmfpy.data_to_dispinfo(raw_disp, heights, alphas)
+                ]
 
-            vmfpy.add_brush(finished_displacement, sector_data["id"])
+                vmfpy.add_brush(finished_displacement, sector_data["id"])
         compiling(index)
 
     compiling.finish()
-    tools.stopwatch_click("submodule", "Brushes and Displacements done")
+    done = (
+        "Brushes and Displacements done"
+        if emit_displacements
+        else "Brushes done, no heightmap"
+    )
+    tools.stopwatch_click("submodule", done)
 
 
 def create_scenery_block(sector_data):

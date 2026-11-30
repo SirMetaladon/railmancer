@@ -202,12 +202,26 @@ def sector_vertical_limits(sector_data, terrain_block):
     return lo, hi
 
 
+# Cut-and-fill writes the height grid. Until that runs, the grid from
+# generate_sector_heightmaps is the floor/ceiling envelope plus a blank
+# height field, and displacements would sample zeros.
+_surface_ready = False
+
+
+def height_surface_ready():
+
+    return _surface_ready
+
+
 def generate_sector_heightmaps():
 
     # minmap / maxmap start as the local floor and ceiling limits. They are
     # not a ramp. The ramp is built later, inside those limits. Spreading
     # (sectors.blur_min_max_grids) then pulls a high floor or a low ceiling
     # across the border at the configured slope.
+
+    global _surface_ready
+    _surface_ready = False
 
     terrain_block = terrain.get()
     span = cfg.get("noise_grid_per_sector")
@@ -760,6 +774,7 @@ def cut_and_fill_sector_heightmaps():
 
     # The ramp and the carve. Each node keeps the clamp window just applied,
     # so the relax passes do not rebuild the track field to put it back.
+    global _surface_ready
     terrain_block = terrain.get()
     ordered = list(sectors.get_all().values())
     contours = tools.progress("Contours", len(ordered))
@@ -777,6 +792,7 @@ def cut_and_fill_sector_heightmaps():
         contours(index)
 
     contours.finish()
+    _surface_ready = True
     tools.stopwatch_click("submodule", "Contours Pass completed")
 
 
