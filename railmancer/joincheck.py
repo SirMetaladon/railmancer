@@ -358,9 +358,6 @@ def _prop_from_entity_block(block):
         prop["visgroup"] = visgroupids[0]
     if is_switch:
         prop["classname"] = "tp3_switch"
-        model_div = keys.get("model_div")
-        if model_div:
-            prop["model_div"] = model_div.replace("\\", "/")
     return prop
 
 

@@ -93,8 +93,6 @@ def _vmf(props):
             f'"origin" "{float(pos[0])} {float(pos[1])} {float(pos[2])}"',
             f'"angles" "{float(ang[0])} {float(ang[1])} {float(ang[2])}"',
         ]
-        if prop.get("model_div"):
-            lines_out.append(f'"model_div" "{prop["model_div"]}"')
         lines_out.append("}")
         blocks.append("\n".join(lines_out))
     return "\n".join(blocks) + "\n"
@@ -210,7 +208,9 @@ class CascadiaSidingTests(unittest.TestCase):
             allowed = _open_ends(origin, direction, heading, before, after, total)
             problems = audit_props(props, track.track_model_library, allowed)
             self.assertEqual(problems, [], f"{direction} {before}->{after} {problems}")
-            parsed = parse_vmf_track_props(_vmf(props))
+            text = _vmf(props)
+            self.assertNotIn("model_div", text)
+            parsed = parse_vmf_track_props(text)
             library, unknown = library_from_prop_names(parsed)
             self.assertEqual(unknown, [], direction)
             self.assertEqual(audit_props(parsed, library, allowed), [], direction)
