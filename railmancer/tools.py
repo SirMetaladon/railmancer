@@ -1,36 +1,104 @@
-import time, math
+import sys, time, math
 from contextlib import contextmanager
 import numpy as np
 from typing import Dict
 
 # Pile of generic functions that have no dependencies.
 last_click: Dict[str, float] = {}
+# Open stages, innermost last. A stopwatch click inside one is held for
+# that stage's closing line so the same interval is not printed twice.
+_stages = []
 
 
 def display_time(sec):
-    mins = sec // 60
-    sec = sec % 60
-    hours = mins // 60
-    mins = mins % 60
+    sec = float(sec)
+    if sec < 60:
+        return f"{sec:.3f}s"
+    hours = int(sec // 3600)
+    mins = int(sec // 60) % 60
+    rem = sec - (hours * 3600 + mins * 60)
+    if hours:
+        return f"{hours}:{mins:02d}:{rem:06.3f}"
+    return f"{mins}:{rem:06.3f}"
 
-    return "{0}:{1}:{2}".format(int(hours), int(mins), round(sec, 3))
+
+class _StageStdout:
+    # The stage label stays on the current line until something else prints.
+    # That first print ends the label line, so a progress rewrite cannot
+    # erase it.
+
+    def __init__(self, underlying, frame):
+        self._underlying = underlying
+        self._frame = frame
+
+    def write(self, text):
+        if not text:
+            return 0
+        if not self._frame["body"]:
+            self._underlying.write("\n")
+            self._frame["body"] = True
+            self._underlying.flush()
+        written = self._underlying.write(text)
+        return len(text) if written is None else written
+
+    def flush(self):
+        self._underlying.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._underlying, name)
+
+
+def _add_stage_note(frame, blurb, sec):
+    # Two clicks that measured the same interval share one timestamp.
+    for entry in frame["notes"]:
+        if abs(entry["sec"] - sec) <= 0.15:
+            entry["blurbs"].append(blurb)
+            return
+    frame["notes"].append({"blurbs": [blurb], "sec": sec})
+
+
+def _stage_closing(notes, elapsed):
+    pieces = [
+        f"{' and '.join(entry['blurbs'])} ({display_time(entry['sec'])})"
+        for entry in notes
+    ]
+    if notes:
+        accounted = sum(entry["sec"] for entry in notes)
+        same = abs(accounted - elapsed) <= 0.15 or any(
+            abs(entry["sec"] - elapsed) <= 0.15 for entry in notes
+        )
+        if not same and elapsed >= 0.5:
+            pieces.append(f"stage {display_time(elapsed)}")
+    elif elapsed >= 0.5:
+        pieces.append(display_time(elapsed))
+    return "; ".join(pieces)
 
 
 @contextmanager
 def stage(label):
 
-    # One line when the step starts, so a long run always shows what is
-    # happening. The duration is only worth printing once it is visible.
-    print(f"{label}...", flush=True)
+    # The label is up immediately so a long step is visible while it runs.
+    # Duration and stopwatch blurbs are one closing clause, on this same
+    # line when the step itself printed nothing. Under half a second with
+    # nothing else to say, the label line is the whole record.
+    frame = {"notes": [], "body": False}
+    _stages.append(frame)
     started = time.perf_counter()
+    previous = sys.stdout
     try:
+        print(f"{label}...", end="", flush=True)
+        sys.stdout = _StageStdout(previous, frame)
         yield
     finally:
-        elapsed = time.perf_counter() - started
-        if elapsed >= 0.5:
-            print(f"...done in {elapsed:.2f} s", flush=True)
+        sys.stdout = previous
+        if _stages and _stages[-1] is frame:
+            _stages.pop()
+        closing = _stage_closing(frame["notes"], time.perf_counter() - started)
+        if frame["body"]:
+            if closing:
+                print(closing, flush=True)
         else:
-            print("...done", flush=True)
+            print(f" {closing}" if closing else "", flush=True)
 
 
 class _Progress:
@@ -79,7 +147,10 @@ def stopwatch_click(name: str, blurb: str = "") -> float:
     last_click[name] = now
 
     if blurb:
-        print(f"{blurb} in {display_time(sec)}")
+        if _stages:
+            _add_stage_note(_stages[-1], blurb, sec)
+        else:
+            print(f"{blurb} ({display_time(sec)})", flush=True)
 
     return sec
 

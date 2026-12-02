@@ -297,6 +297,8 @@ def main():
     # Share edge vertices, including the diagonal corner, so displacements meet.
     with tools.stage("Merging edges"):
         sectors.merge_edges()
+    # Contours write the height surface. Until that runs, compile builds
+    # shells only and skips displacement brushes.
     """
     # Spread those limits across sector borders at noise_floor_ceiling_spillover_slope
     # until the slope has settled, instead of stopping after a fixed 5 passes.
