@@ -121,12 +121,10 @@ def _transition_case(before, after, direction, heading):
     if not switches:
         failures.append(f"{name}: no switch was placed")
     for prop in switches:
-        if "model_div" not in prop:
-            failures.append(f"{name}: switch has no diverging model")
+        if "model_div" in prop:
+            failures.append(f"{name}: switch wrote model_div")
         if not prop["mdl"].endswith("_mn.mdl"):
             failures.append(f"{name}: main model was {prop['mdl']}")
-        if not prop["model_div"].endswith("_dv.mdl"):
-            failures.append(f"{name}: diverging model was {prop.get('model_div')}")
     return failures
 
 
@@ -204,8 +202,16 @@ def _writer_hook():
     vmfpy.add_entity = placed.append
     track.write_track_from_trackhammer_steps(steps)
     props = _track_props(placed)
+    switches = [prop for prop in props if prop.get("classname") == "tp3_switch"]
+    vmfpy.ID = getattr(vmfpy, "ID", 0)
+    text = vmfpy.synthesize_entities(switches)
+    failures = []
+    if not switches:
+        failures.append("writer hook: no switch was written")
+    elif "model_div" in text:
+        failures.append("writer hook: output VMF contains model_div")
     allowed = _open_ends(origin, direction, heading, before, after, fill + zone)
-    failures = [f"writer hook: {problem}" for problem in _on_grid(props)]
+    failures.extend(f"writer hook: {problem}" for problem in _on_grid(props))
     failures.extend(
         f"writer hook: {problem}"
         for problem in audit_props(props, track.track_model_library, allowed)

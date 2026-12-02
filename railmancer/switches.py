@@ -618,7 +618,6 @@ def _mark_switches(origin, direction, heading, layout, reverse, total, mark, occ
                 "pos": position,
                 "ang": (0, yaw, 0),
                 "mdl": spec["mn"],
-                "model_div": spec["dv"],
                 "visgroup": "23",
                 "lever": lever_id,
             }
