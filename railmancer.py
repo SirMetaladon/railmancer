@@ -15,6 +15,7 @@ from railmancer import (
     consolidate_straights,
     settings,
     build_sheds,
+    signalling,
 )
 
 # This is where it all comes together. Each step of the process accomplishes a major part of the overall product. Mostly for clarity of flow.
@@ -269,6 +270,16 @@ def main():
     # Before staged ground hints are inserted: the stand pass measures track only.
     with tools.stage("Placing switch stands"):
         sectors.collapse_quantum_switchstands()
+
+    # Blocks, signals, and the three Trakpak3 lua files. Off when
+    # abs_signalling_enabled is false. The map name is the input VMF stem,
+    # which is the name Trakpak3 looks up after the map is compiled.
+    if cfg.get("abs_signalling_enabled"):
+        with tools.stage("ABS signalling"):
+            map_name = vmf_input_path.replace("\\", "/").rsplit("/", 1)[-1]
+            if map_name.lower().endswith(".vmf"):
+                map_name = map_name[:-4]
+            signalling.apply(map_name)
 
     # takes staged building foundation points and makes them ignore sector creation while still being a part of sectors
     with tools.stage("Inserting staged points"):

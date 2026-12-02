@@ -128,6 +128,8 @@ def initialize(path: str):
     # Build sheds. Height and the track margin stay on the 16-unit grid.
     # The door is 112 tall on a 32-unit floor, under a 16-unit ceiling.
     CFG["build_sheds_enabled"] = _flag(CFG.get("build_sheds_enabled", True), True)
+    # ABS files and signal entities. False leaves the map as it was.
+    CFG["abs_signalling_enabled"] = _flag(CFG.get("abs_signalling_enabled", True), True)
     CFG["build_shed_height"] = max(_grid_int(CFG, "build_shed_height", 1856), 160)
     CFG["build_shed_track_margin"] = _grid_int(CFG, "build_shed_track_margin", 80)
     return_target = str(CFG.get("build_shed_return_target", "spawn")).strip()

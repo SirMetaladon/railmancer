@@ -499,6 +499,61 @@ def synthesize_entities(Entities):
                 }}
             }}"""
 
+        elif Ent.get("classname", False) == "tp3_signal_block":
+
+            EntityString += f"""entity
+            {{
+                "id" "{get_ID()}"
+                "classname" "tp3_signal_block"
+                "targetname" "{Ent.get("targetname", "block")}"
+                "origin" "{Ent["pos"][0]} {Ent["pos"][1]} {Ent["pos"][2]}"
+                "angles" "0 0 0"
+                "blockmode" "{Ent.get("blockmode", 0)}"
+                "scaninterval" "{Ent.get("scaninterval", 100)}"
+                "hull_lw" "{Ent.get("hull_lw", 96)}"
+                "hull_h" "{Ent.get("hull_h", 192)}"
+                "hull_offset" "{Ent.get("hull_offset", 0)}"
+                editor
+                {{
+                    "color" "220 60 60"
+                    "visgroupshown" "1"
+                    "visgroupautoshown" "1"{VisgroupData}
+                    "logicalpos" "[0 0]"
+                }}
+            }}"""
+
+        elif Ent.get("classname", False) == "tp3_signal_master":
+
+            NextSignal = ""
+            if Ent.get("nextsignal"):
+                NextSignal = f'\n                "nextsignal" "{Ent.get("nextsignal")}"'
+            EntityString += f"""entity
+            {{
+                "id" "{get_ID()}"
+                "classname" "tp3_signal_master"
+                "targetname" "{Ent.get("targetname", "signal")}"
+                "origin" "{Ent["pos"][0]} {Ent["pos"][1]} {Ent["pos"][2]}"
+                "angles" "{Ent["ang"][0]} {Ent["ang"][1]} {Ent["ang"][2]}"
+                "model" "{Ent.get("mdl", "")}"
+                "skin" "{Ent.get("skin", 0)}"
+                "bodygroups" "{Ent.get("bodygroups", "")}"
+                "sysname" "{Ent.get("sysname", "")}"
+                "sigtype" "{Ent.get("sigtype", "")}"
+                "block" "{Ent.get("block", "")}"{NextSignal}
+                "automatic" "{Ent.get("automatic", 1)}"
+                "ctc_state" "{Ent.get("ctc_state", 2)}"
+                "interlock" "{Ent.get("interlock", 0)}"
+                "cs_pos" "{Ent.get("cs_pos", "0 0 0")}"
+                "gmod_allowtools" "wire_adv wire_debugger tp3_path_configurator"
+                editor
+                {{
+                    "color" "220 60 60"
+                    "visgroupshown" "1"
+                    "visgroupautoshown" "1"{VisgroupData}
+                    "logicalpos" "[0 0]"
+                }}
+            }}"""
+
         else:  # implied if you don't recognize the class or prop_static
 
             Shadows = ""
@@ -760,6 +815,10 @@ VISGROUP_LIGHT = "77"
 # 30 is the Markers group on the open milepost branch. 31 stays clear of it.
 VISGROUP_BUILD_SHEDS = "31"
 BUILD_SHEDS_VISGROUP_NAME = "Build Sheds"
+# Generated tp3_signal_block and tp3_signal_master. The next import drops
+# this group by name so a second run does not adopt the entities.
+VISGROUP_SIGNALS = "32"
+SIGNALS_VISGROUP_NAME = "Signals"
 
 # (logical id, Hammer name, parent name or None). Order is the allocation
 # order and the order they are written under the parent.
@@ -777,6 +836,7 @@ _VISGROUP_SPECS = (
     # After Original so a map with no visgroups still gives Original id 9.
     # The writer nests this under Railmancer because of its parent, not its place in the list.
     (VISGROUP_MARKERS, "Markers", "Railmancer", "255 180 40"),
+    (VISGROUP_SIGNALS, "Signals", "Railmancer", "220 60 60"),
 )
 
 # Sector shells and displacements. Pathfinding cubes pass visgroup 24
