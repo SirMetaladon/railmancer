@@ -29,6 +29,7 @@ from railmancer.signalling import (
     ASPECT_RED,
     ASPECT_YELLOW,
     CURVE_SPACING_MIN,
+    CloseSwitches,
     HEAD_TOP_Z,
     LATERAL,
     SIGNAL_MODEL,
@@ -184,8 +185,9 @@ class SwitchLayoutTests(unittest.TestCase):
         top = next(head for head in toe if head["pos"][2] == HEAD_TOP_Z)
         lower = next(head for head in toe if head["pos"][2] == 96)
         self.assertEqual(top["yaw"], 0)
-        self.assertEqual(top["cs_pos"], (2048 + 1024, 0, HEAD_TOP_Z))
-        self.assertEqual(lower["cs_pos"], (2048 + 1024, 0, 96))
+        # cs_pos is 1024 past the backed-off block end (256 in from the switch).
+        self.assertEqual(top["cs_pos"], (2048 + 256 + 1024, 0, HEAD_TOP_Z))
+        self.assertEqual(lower["cs_pos"], (2048 + 256 + 1024, 0, 96))
         self.assertFalse(top["path"]["divergence"])
         self.assertTrue(lower["path"]["divergence"])
         self.assertEqual(top["path"]["switchlist"], {})
@@ -200,7 +202,7 @@ class SwitchLayoutTests(unittest.TestCase):
         )
         slave = result["slaves"][0]
         self.assertEqual(master["yaw"], 180)
-        self.assertEqual(master["cs_pos"][0], 1024 - 1024)
+        self.assertEqual(master["cs_pos"][0], 1024 - 256 - 1024)
         self.assertEqual(master["cs_pos"][1], 0)
         self.assertEqual(slave["name"], master["name"] + "_slave")
         self.assertEqual(slave["mast"], (1024 - 64, -192 - LATERAL, -16))
@@ -242,12 +244,12 @@ class SwitchLayoutTests(unittest.TestCase):
         slave = _at(result, -1616, -288, 152)
         self.assertEqual(top["mast"], (64, 96, -16))
         self.assertEqual(top["bracket"][2], 144)
-        self.assertEqual(top["cs_pos"], (1024, 0, 152))
+        self.assertEqual(top["cs_pos"], (256 + 1024, 0, 152))
         self.assertEqual(top["yaw"], 0)
-        self.assertEqual(lower["cs_pos"], (1024, 0, 96))
+        self.assertEqual(lower["cs_pos"], (256 + 1024, 0, 96))
         self.assertEqual(master["mast"], (-832, 96, -16))
         self.assertEqual(master["bracket"][2], 142)
-        self.assertEqual(master["cs_pos"], (-1792, 0, 152))
+        self.assertEqual(master["cs_pos"], (-768 - 256 - 1024, 0, 152))
         self.assertEqual(master["yaw"], 180)
         self.assertEqual(slave["kind"], "slave")
         self.assertEqual(slave["mast"], (-1600, -288, -16))
@@ -255,30 +257,125 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertIn("sig_sb_", top["name"])
         self.assertIn("sig_sb_", lower["name"])
 
-    def test_unsignaled_leg_is_a_straight_through_block(self):
+    def test_unsignaled_leg_keeps_the_mast_set_and_a_feeler(self):
 
         props = _layout()
         props[3]["visgroup"] = "9"
         result = plan(props, LIBRARY, signaled_ids=set())
-        self.assertEqual(result["counts"]["blocks"], 1)
-        self.assertEqual(result["thrown_levers"], set())
-        self.assertEqual(result["slaves"], [])
-        self.assertTrue(all(not path["switchlist"] for paths in result["paths"].values() for path in paths))
-        self.assertTrue(any(path["speed"] == SPEED_RESTRICTED for paths in result["paths"].values() for path in paths))
-        ys = {node[1] for node in _nodes(result)}
-        self.assertEqual(ys, {0})
-        self.assertEqual(len(result["nodes"]), 2)
         self.assertEqual(validate(result), [])
+        self.assertEqual(result["thrown_levers"], set())
+        self.assertEqual(sum(1 for block in result["blocks"] if block.get("feeler")), 1)
+        self.assertEqual(len(result["slaves"]), 1)
+        yard = next(
+            head
+            for head in result["signals"].values()
+            if head["path"]["speed"] == SPEED_RESTRICTED and head["path"].get("block")
+        )
+        feeler = yard["path"]["block"]
+        self.assertTrue(any(block["name"] == feeler and block.get("feeler") for block in result["blocks"]))
+        # The yard head stands on the signaled toe, not down the unsignaled leg.
+        self.assertGreater(yard["pos"][0], 2000)
+        self.assertGreater(result["slaves"][0]["pos"][0], 400)
+        far = [
+            head
+            for head in list(result["signals"].values()) + result["slaves"]
+            if head["pos"][1] < -200 and head["pos"][0] < 400
+        ]
+        self.assertEqual(far, [])
 
     def test_only_the_diverging_leg_starts_the_switch_thrown(self):
 
         props = _layout()
         props[2]["visgroup"] = "9"
         result = plan(props, LIBRARY, signaled_ids=set())
-        self.assertEqual(result["counts"]["blocks"], 1)
         self.assertEqual(result["thrown_levers"], {"switch_1"})
-        self.assertEqual(result["slaves"], [])
+        self.assertEqual(len(result["slaves"]), 1)
+        self.assertTrue(any(block.get("feeler") for block in result["blocks"]))
         self.assertEqual(validate(result), [])
+
+    def test_a_yard_switch_inside_the_feeler_is_one_skipped_walk(self):
+
+        spur = dict(STRAIGHT, Move=[-512, 0, 0], Length=512)
+        library = dict(LIBRARY)
+        library["spur.mdl"] = spur
+        props = _layout()
+        props[3]["visgroup"] = "9"
+        props[3]["mdl"] = "spur.mdl"
+        props.extend(
+            [
+                {
+                    "classname": "tp3_switch",
+                    "mdl": "switch.mdl",
+                    "pos": (512, -192, 0),
+                    "ang": (0, 0, 0),
+                    "visgroup": "9",
+                    "lever": "yard_1",
+                },
+                _straight((512 - 1024, -192, 0), visgroup="9"),
+                _straight((512 - 1024, -192 - 192, 0), visgroup="9"),
+            ]
+        )
+        result = plan(props, library, signaled_ids=set())
+        self.assertEqual(validate(result), [])
+        feeler = next(block for block in result["blocks"] if block.get("feeler"))
+        chain = result["chains"][feeler["name"]]
+        self.assertIn(True, chain["Skips"])
+        self.assertTrue(any(chain["Nodes"].count(node) > 1 for node in chain["Nodes"]))
+        self.assertTrue(all(left != right for left, right in zip(chain["Nodes"], chain["Nodes"][1:])))
+        self.assertEqual(len(chain["Skips"]), len(chain["Nodes"]) - 1)
+
+    def test_feeler_length_zero_stays_lunar_without_a_block(self):
+
+        previous = cfg.CFG
+        cfg.CFG = {"feeler_length": 0, "block_backoff": 256}
+        try:
+            props = _layout()
+            props[3]["visgroup"] = "9"
+            result = plan(props, LIBRARY, signaled_ids=set())
+        finally:
+            cfg.CFG = previous
+        self.assertFalse(any(block.get("feeler") for block in result["blocks"]))
+        yard = [
+            head
+            for head in result["signals"].values()
+            if head["path"]["speed"] == SPEED_RESTRICTED and head["pos"][0] > 2000
+        ]
+        self.assertTrue(yard)
+        self.assertNotIn("block", yard[0]["path"])
+
+    def test_close_switches_are_reported_and_not_repaired(self):
+
+        short = dict(STRAIGHT, Move=[-256, 0, 0], Length=256)
+        library = dict(LIBRARY)
+        library["short.mdl"] = short
+        props = [
+            _straight((4096, 0, 0)),
+            {
+                "classname": "tp3_switch",
+                "mdl": "switch.mdl",
+                "pos": (2048, 0, 0),
+                "ang": (0, 0, 0),
+                "visgroup": "23",
+                "lever": "switch_a",
+            },
+            _straight((1024, 0, 0), model="short.mdl"),
+            {
+                "classname": "tp3_switch",
+                "mdl": "switch.mdl",
+                "pos": (768, 0, 0),
+                "ang": (0, 0, 0),
+                "visgroup": "23",
+                "lever": "switch_b",
+            },
+            _straight((-256, 0, 0)),
+        ]
+        with self.assertRaises(CloseSwitches) as caught:
+            plan(props, library)
+        text = str(caught.exception)
+        self.assertIn("switch_a", text)
+        self.assertIn("switch_b", text)
+        self.assertIn("2048", text)
+        self.assertIn("768", text)
 
     def test_signaled_handmade_track_joins_trackhammer_track(self):
 
@@ -288,8 +385,9 @@ class SwitchLayoutTests(unittest.TestCase):
             _straight((-2048, 0, 0), visgroup="9"),
         ]
         result = plan(props, LIBRARY, signaled_ids={"5"})
-        self.assertEqual(result["counts"]["blocks"], 1)
-        xs = [node[0] for node in _nodes(result)]
+        signaled = [block for block in result["blocks"] if not block.get("feeler")]
+        self.assertEqual(len(signaled), 1)
+        xs = [node[0] for node in signaled[0]["nodes"]]
         self.assertIn(2048, xs)
         self.assertIn(-2048, xs)
         self.assertNotIn(-4096, xs)
