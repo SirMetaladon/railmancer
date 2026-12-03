@@ -263,7 +263,7 @@ def parse_vmf_track_props(vmf_text):
     return props
 
 
-# Hammer markers Isaiah drops on a run: frog on the main start and end,
+# Hammer markers Metaladon drops on a run: frog on the main start and end,
 # traffic cone on each parallel start and end. They are endpoints, so a
 # marked open end is a joint of two (the rail and the marker).
 _MARKER_MODELS = ("frog.mdl", "trafficcone001a.mdl")

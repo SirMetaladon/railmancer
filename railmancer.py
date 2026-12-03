@@ -24,7 +24,7 @@ from railmancer import (
 def main():
 
     # Track library and the input VMF. settings.local.json or the
-    # RAILMANCER_* variables override these; otherwise Isaiah's paths.
+    # RAILMANCER_* variables override these; otherwise Metaladon's paths.
     trackpack_directory = settings.get("track_library")
     vmf_input_path = settings.get("vmf_input")
 
@@ -271,14 +271,14 @@ def main():
     with tools.stage("Placing switch stands"):
         sectors.collapse_quantum_switchstands()
 
+    # The lua files are named for this VMF, which is the map Trakpak3 loads.
+    # abs_data_dir can send them somewhere else; empty keeps them beside it.
+    output_vmf = f"railmancer_{random.randint(500, 599)}.vmf"
     # Blocks, signals, and the three Trakpak3 lua files. Off when
-    # abs_signalling_enabled is false. The map name is the input VMF stem,
-    # which is the name Trakpak3 looks up after the map is compiled.
+    # abs_signalling_enabled is false.
     if cfg.get("abs_signalling_enabled"):
         with tools.stage("ABS signalling"):
-            map_name = vmf_input_path.replace("\\", "/").rsplit("/", 1)[-1]
-            if map_name.lower().endswith(".vmf"):
-                map_name = map_name[:-4]
+            map_name = output_vmf[:-4]
             signalling.apply(map_name)
 
     # takes staged building foundation points and makes them ignore sector creation while still being a part of sectors
@@ -358,7 +358,7 @@ def main():
 
     # Compile brush, entity, and brushentity data into a VMF text file and save.
     with tools.stage("Writing the VMF"):
-        vmfpy.write_to_vmf(f"railmancer_{random.randint(500,599)}.vmf")
+        vmfpy.write_to_vmf(output_vmf)
 
     tools.stopwatch_click("total", "Railmancer Finished")
 

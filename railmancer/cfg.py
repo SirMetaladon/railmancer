@@ -130,6 +130,11 @@ def initialize(path: str):
     CFG["build_sheds_enabled"] = _flag(CFG.get("build_sheds_enabled", True), True)
     # ABS files and signal entities. False leaves the map as it was.
     CFG["abs_signalling_enabled"] = _flag(CFG.get("abs_signalling_enabled", True), True)
+    # Empty writes the lua trees next to the output VMF. A GMod addon folder
+    # is the other usual place, for example
+    # C:\Program Files (x86)\Steam\steamapps\common\GarrysMod\garrysmod\addons\gm_cascadia
+    data_dir = CFG.get("abs_data_dir", "")
+    CFG["abs_data_dir"] = data_dir.strip() if isinstance(data_dir, str) else ""
     CFG["build_shed_height"] = max(_grid_int(CFG, "build_shed_height", 1856), 160)
     CFG["build_shed_track_margin"] = _grid_int(CFG, "build_shed_track_margin", 80)
     return_target = str(CFG.get("build_shed_return_target", "spawn")).strip()

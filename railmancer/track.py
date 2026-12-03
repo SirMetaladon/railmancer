@@ -512,7 +512,7 @@ def process_m_turnout(path):
     ]
 
 
-def process_file(model):
+def process_file(model, announce=True):
 
     path = model.split("/")
 
@@ -565,7 +565,11 @@ def process_file(model):
         # Car stops and the other bumper props are not track.
         return []
 
-    print(f"No track-processing support for {model}")
+    # The library walk calls this for every file in the pack. A message there
+    # is noise. The VMF import leaves announce on, so a model that is actually
+    # in the map still reports itself.
+    if announce:
+        print(f"No track-processing support for {model}")
 
     return []
 
@@ -583,7 +587,7 @@ def build_track_library(directory, extension):
                     "\\", "/"
                 )
 
-                track_data = process_file(model)
+                track_data = process_file(model, announce=False)
 
                 # Track ends are parsed for their points only. They are not
                 # pieces the pathfinder is allowed to lay.

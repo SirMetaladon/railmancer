@@ -1,6 +1,6 @@
 """Automatic build sheds.
 
-One shed per ``buildN`` teleport Isaiah aimed at the spawn room. The shell
+One shed per ``buildN`` teleport Metaladon aimed at the spawn room. The shell
 is a sector-sized skybox room. A flat TrakPak3 straight sits on the grass,
 and a copy of the spawn door warps back to ``spawn``.
 """

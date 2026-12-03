@@ -29,6 +29,7 @@
   "prop_group_subdivisions": 2,
   "build_sheds_enabled": true,
   "abs_signalling_enabled": true,
+  "abs_data_dir": "",
   "build_shed_height": 1856,
   "build_shed_return_target": "spawn",
   "build_shed_track_margin": 80,

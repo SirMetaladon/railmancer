@@ -6,7 +6,7 @@ Lookup order for each key:
 2. The same key in railmancer/settings.local.json, which is gitignored.
 3. The default in this file.
 
-The defaults are the paths Isaiah's machine already uses, so a checkout
+The defaults are the paths Metaladon's machine already uses, so a checkout
 with no local file and no variables runs the same way it did before.
 Copy settings.example.json to settings.local.json to point the scripts
 somewhere else. The example file lists the same defaults.
