@@ -193,6 +193,24 @@ class HeightBlockTests(unittest.TestCase):
         trackhammer.clear_start_footprint(ahead)
         self.assertEqual(trackhammer.HeightTable, {})
 
+    def test_written_path_keeps_blocks_the_search_rewound(self):
+
+        # Input track is reserved with no step record. The live head holds
+        # a different cell than the path that will be written. Sealing
+        # drops the abandoned head and reserves the written path, including
+        # a tail the standoff had not committed.
+        trackhammer.blocks_new([[0, 0, 10]])
+        abandoned = self._step(1000, [[8000, 0, 40]])
+        abandoned["blocks_added"] = trackhammer.blocks_new(abandoned["points"])
+        written = self._step(5000, [[4000, 0, 70]])
+        trackhammer.seal_written_blocks([abandoned], [written])
+        self.assertEqual(trackhammer.HeightTable[(0, 0)], 10.0)
+        self.assertNotIn((8, 0), trackhammer.HeightTable)
+        self.assertIn((4, 0), trackhammer.HeightTable)
+        vmfpy.Brushes.clear()
+        trackhammer.display_blocks_in_vmf()
+        self.assertEqual(len(vmfpy.Brushes), len(trackhammer.HeightTable))
+
     def _step(self, length, points):
 
         return {

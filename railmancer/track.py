@@ -653,7 +653,7 @@ def add_lines_from_track(pos, track_objects, heading, source=None):
         )
 
 
-def write_track(model, pos, yaw):
+def write_track(model, pos, yaw, signaled=True):
 
     add_lines_from_track(pos, track_model_library[model], yaw, lines.SOURCE_TRACKHAMMER)
 
@@ -663,8 +663,32 @@ def write_track(model, pos, yaw):
             "mdl": model,
             "ang": (0, yaw, 0),
             "visgroup": "23",
+            # False keeps the prop as new track but outside the ABS network.
+            "signaled": bool(signaled),
         }
     )
+
+
+def run_signaling(run):
+    """``(left, right)`` counts from the core, or None when every track is in.
+
+    Negative counts skip the core: ``(-1, 1)`` is only the first track to
+    the right. A missing key signals every track in the run.
+    """
+
+    if not run or len(run) < 3 or not isinstance(run[2], dict):
+        return None
+    value = run[2].get("signaling")
+    if value is None:
+        return None
+    return (int(value[0]), int(value[1]))
+
+
+def index_signaled(index, bounds):
+
+    if bounds is None:
+        return True
+    return -int(bounds[0]) <= int(index) <= int(bounds[1])
 
 
 def updated_position(position, jump, heading):
@@ -864,7 +888,7 @@ def _as_track_length(distance):
     return nearest
 
 
-def create_straight(StartPosition, Distance, Direction, Heading):
+def create_straight(StartPosition, Distance, Direction, Heading, signaled=True):
 
     Distance = _as_track_length(Distance)
 
@@ -883,6 +907,7 @@ def create_straight(StartPosition, Distance, Direction, Heading):
                 convert_length_to_mdl(length, Direction),
                 final_position,
                 prop_yaw,
+                signaled,
             )
 
 
@@ -897,7 +922,7 @@ def _travel_stagger(direction_in, direction_out):
     return along_low, along_high
 
 
-def _place_reversed_piece(model, prev_node, new_node, yaw, track_mode):
+def _place_reversed_piece(model, prev_node, new_node, yaw, track_mode, bounds=None):
 
     track_data = _piece(model)
     per_in, per_out = _travel_stagger(
@@ -919,11 +944,12 @@ def _place_reversed_piece(model, prev_node, new_node, yaw, track_mode):
         )
         mesh_end = updated_position(entrance, move_in_trackspace(gap_in, d_in), h_in)
         model_pos = np.subtract(mesh_end, tools.rot_orth(mesh, yaw))
-        write_track(model, model_pos, yaw)
+        on = index_signaled(track, bounds)
+        write_track(model, model_pos, yaw, on)
         if gap_in > 0:
-            create_straight(entrance, gap_in, d_in, h_in)
+            create_straight(entrance, gap_in, d_in, h_in, on)
         if gap_out > 0:
-            create_straight(model_pos, gap_out, d_out, h_out)
+            create_straight(model_pos, gap_out, d_out, h_out, on)
 
 
 def write_track_from_trackhammer_steps(steps):
@@ -941,6 +967,7 @@ def write_track_from_trackhammer_steps(steps):
 
         if step.get("tangent_fill"):
             run_mode = prev_run[0] if prev_run else (0, 0)
+            bounds = run_signaling(prev_run)
             for track_index in range(-int(run_mode[0]), int(run_mode[1]) + 1):
                 create_straight(
                     updated_position(
@@ -951,6 +978,7 @@ def write_track_from_trackhammer_steps(steps):
                     step["tangent_fill"],
                     prev_node[1],
                     prev_node[2],
+                    index_signaled(track_index, bounds),
                 )
             prev_node = new_node
             prev_run = step["current_run"]
@@ -967,6 +995,7 @@ def write_track_from_trackhammer_steps(steps):
                 before,
                 after,
                 step.get("switch_join"),
+                signaling=(run_signaling(prev_run), run_signaling(step.get("current_run"))),
             )
             prev_node = new_node
             prev_run = step["current_run"]
@@ -1037,6 +1066,7 @@ def write_track_from_trackhammer_steps(steps):
         # That lines the copy up with the previous segment only when both
         # ends share a heading. Place every reversed piece from the incoming
         # joint instead, so the straights meet the segment on either side.
+        bounds = run_signaling(prev_run)
         if IsReversed:
             _place_reversed_piece(
                 model,
@@ -1044,6 +1074,7 @@ def write_track_from_trackhammer_steps(steps):
                 new_node,
                 Heading,
                 track_mode,
+                bounds,
             )
             prev_node = new_node
             prev_run = step["current_run"]
@@ -1066,7 +1097,8 @@ def write_track_from_trackhammer_steps(steps):
 
             final_move = move_in_trackspace(fore_aft, Direction, track)
             curve_pos = updated_position(base_pos_of_section, final_move, step_heading)
-            write_track(model, curve_pos, Heading)
+            on = index_signaled(track, bounds)
+            write_track(model, curve_pos, Heading, on)
 
             if fore_aft > 0:
                 station = updated_position(
@@ -1074,11 +1106,11 @@ def write_track_from_trackhammer_steps(steps):
                     move_in_trackspace(0, Direction, track),
                     step_heading,
                 )
-                create_straight(station, fore_aft, Direction, step_heading)
+                create_straight(station, fore_aft, Direction, step_heading, on)
 
             if rear > 0:
                 curve_end = np.add(curve_pos, tools.rot_orth(piece["Move"], Heading))
-                create_straight(curve_end, rear, far_direction, join_heading)
+                create_straight(curve_end, rear, far_direction, join_heading, on)
 
         prev_node = new_node
         prev_run = step["current_run"]

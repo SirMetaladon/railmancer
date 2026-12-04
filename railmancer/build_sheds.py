@@ -13,9 +13,12 @@ from railmancer.consolidate_straights import _pack_same_grade
 from railmancer.straight_catalog import get_catalog
 
 # Map brush limit is ±16384. Sector tops already stop at 16320.
+# The compiler rejects a solid that sits on that boundary. Every shed
+# face and prop stays EDGE_CLEARANCE inside it, floor included.
 MAP_LIMIT = 16384
 MAP_Z_MIN = -16384
 MAP_Z_MAX = 16320
+EDGE_CLEARANCE = 64
 
 WALL = 16
 SUBFLOOR = 16
@@ -25,13 +28,27 @@ TRACK_ABOVE_GRASS = 24
 STACK_GAP = 64
 TRACK_YAW = -90
 
+# Measured off the spawnroom door in the owner test VMF (visgroup
+# "spawnroom", the build* doors on the interior face y=-13888 and the
+# door on the player wall y=-15616). Both are the same four brushes:
+#   leaf   56 wide, 2 thick, 108 tall, back flush with the wall
+#   posts  4 wide, 2 thick, 108 tall, sitting on the leaf's outer 4
+#          units and entirely in front of it (2 to 4 from the wall)
+#   sill   56 wide, 4 thick, 4 tall, back flush with the wall, front
+#          flush with the posts
+# The leaf's room-facing face is METAL/OFFICEDOOR002. Its u axis runs
+# along +X and its v axis along -Z, scale 0.25, shifted so the leaf's
+# lower-left corner lands on a 256-texel boundary (the same alignment
+# every spawnroom door in that file uses).
 DOOR_W = 56
-DOOR_PANEL_D = 2
-DOOR_FRAME_D = 4
-DOOR_PANEL_H = 108
-DOOR_BAR_H = 4
-DOOR_H = DOOR_PANEL_H + DOOR_BAR_H
-JAMB_W = 4
+DOOR_LEAF_D = 2
+DOOR_POST_W = 4
+DOOR_POST_D = 2
+DOOR_SILL_D = 4
+DOOR_SILL_H = 4
+DOOR_LEAF_H = 108
+DOOR_H = DOOR_LEAF_H + DOOR_SILL_H
+DOOR_FRONT_D = DOOR_LEAF_D + DOOR_POST_D
 TRIGGER_D = 8
 DEST_CLEAR = 64
 DOOR_TRACK_CLEAR = 64
@@ -254,7 +271,9 @@ def _free_bands(blocked, buffer):
 
     expanded = _merge((start - buffer, end + buffer) for start, end in blocked)
     bands = []
-    cursor = MAP_Z_MIN
+    # The map floor is z=-16384. A shed that starts there has its floor
+    # solid on the boundary. The first legal z is 64 above that.
+    cursor = MAP_Z_MIN + EDGE_CLEARANCE
     for start, end in expanded:
         if start > cursor:
             bands.append((cursor, min(start, MAP_Z_MAX)))
@@ -317,7 +336,13 @@ def find_slots(
             y0 = sy * sector_size
             x1 = x0 + sector_size
             y1 = y0 + sector_size
-            if x0 < -MAP_LIMIT or y0 < -MAP_LIMIT or x1 > MAP_LIMIT or y1 > MAP_LIMIT:
+            inset = EDGE_CLEARANCE
+            if (
+                x0 < -MAP_LIMIT + inset
+                or y0 < -MAP_LIMIT + inset
+                or x1 > MAP_LIMIT - inset
+                or y1 > MAP_LIMIT - inset
+            ):
                 continue
             blocked = _blocked_in_column(sx, sy, sector_size, spawn_box)
             for band_start, band_end in _free_bands(blocked, buffer):
@@ -361,14 +386,14 @@ def _nodraw_faces():
     return {key: NODRAW for key in _FACE_KEYS}
 
 
-def _shell(x0, y0, z0, size, height, visgroup):
+def _shell(x0, y0, z0, size, height, visgroup, group_key):
 
     x1 = x0 + size
     y1 = y0 + size
     z1 = z0 + height
     z_floor = z0 + SUBFLOOR + GRASS
     vmfpy.add_faced_brush(
-        x0, x1, y0, y1, z0, z0 + SUBFLOOR, _nodraw_faces(), visgroup
+        x0, x1, y0, y1, z0, z0 + SUBFLOOR, _nodraw_faces(), visgroup, group_key
     )
     grass = _nodraw_faces()
     grass["top"] = GRASS_TEX
@@ -381,31 +406,32 @@ def _shell(x0, y0, z0, size, height, visgroup):
         z_floor,
         grass,
         visgroup,
+        group_key,
     )
     south = _nodraw_faces()
     south["py"] = SKY
     vmfpy.add_faced_brush(
-        x0, x1, y0, y0 + WALL, z0 + SUBFLOOR, z1 - WALL, south, visgroup
+        x0, x1, y0, y0 + WALL, z0 + SUBFLOOR, z1 - WALL, south, visgroup, group_key
     )
     north = _nodraw_faces()
     north["ny"] = SKY
     vmfpy.add_faced_brush(
-        x0, x1, y1 - WALL, y1, z0 + SUBFLOOR, z1 - WALL, north, visgroup
+        x0, x1, y1 - WALL, y1, z0 + SUBFLOOR, z1 - WALL, north, visgroup, group_key
     )
     west = _nodraw_faces()
     west["px"] = SKY
     vmfpy.add_faced_brush(
-        x0, x0 + WALL, y0, y1, z0 + SUBFLOOR, z1 - WALL, west, visgroup
+        x0, x0 + WALL, y0, y1, z0 + SUBFLOOR, z1 - WALL, west, visgroup, group_key
     )
     east = _nodraw_faces()
     east["nx"] = SKY
     vmfpy.add_faced_brush(
-        x1 - WALL, x1, y0, y1, z0 + SUBFLOOR, z1 - WALL, east, visgroup
+        x1 - WALL, x1, y0, y1, z0 + SUBFLOOR, z1 - WALL, east, visgroup, group_key
     )
     ceiling = _nodraw_faces()
     ceiling["bottom"] = SKY
     vmfpy.add_faced_brush(
-        x0, x1, y0, y1, z1 - WALL, z1, ceiling, visgroup
+        x0, x1, y0, y1, z1 - WALL, z1, ceiling, visgroup, group_key
     )
 
 
@@ -427,62 +453,109 @@ def _track_props(x0, y0, z0, sector_size, margin, pieces):
     return placed
 
 
-def _door(x0, y0, z0, size, x_track, return_target, name, visgroup):
+def _tex_shift(numerator):
+    """Shift that puts ``numerator / 0.25 + shift`` on a 256 boundary.
 
-    # South interior wall. The panel is shifted off the rail so the
-    # arrival is not standing on it. Front face looks +Y, into the shed.
+    That is how the spawnroom door's OFFICEDOOR face is aligned: the
+    leaf's min X and its bottom Z each land on a multiple of 256 texels
+    at scale 0.25.
+    """
+
+    shift = (-float(numerator) / 0.25) % 256
+    if shift > 128:
+        shift -= 256
+    if abs(shift) < 1e-6:
+        return 0
+    rounded = round(shift)
+    if abs(shift - rounded) < 1e-4:
+        return int(rounded)
+    return round(shift, 3)
+
+
+def _nudge_inside(origin, size, height):
+    """Pull a shed origin in so the shell clears the map boundary by 64."""
+
+    x0, y0, z0 = (int(value) for value in origin)
+    low = -MAP_LIMIT + EDGE_CLEARANCE
+    high = MAP_LIMIT - EDGE_CLEARANCE
+    x0 = min(max(x0, low), high - int(size))
+    y0 = min(max(y0, low), high - int(size))
+    z0 = min(max(z0, low), high - int(height))
+    return x0, y0, z0
+
+
+def _door(x0, y0, z0, size, x_track, return_target, name, visgroup, group_key):
+
+    # South interior wall. The leaf is shifted off the rail so the
+    # arrival is not standing on it. Front faces look +Y, into the shed.
+    # Posts sit on the leaf's outer 4 units, entirely in front of it.
+    # The sill is flush with the wall at the back and with the posts
+    # at the front.
     z_floor = z0 + SUBFLOOR + GRASS
     y_back = y0 + WALL
     inner0 = x0 + WALL
     inner1 = x0 + size - WALL
-    assembly = DOOR_W + 2 * JAMB_W
-    origin = x_track + DOOR_TRACK_CLEAR - JAMB_W
-    if origin + assembly > inner1:
-        origin = inner1 - assembly
-    if origin < inner0:
-        origin = inner0
-    panel0 = origin + JAMB_W
+    panel0 = x_track + DOOR_TRACK_CLEAR
     panel1 = panel0 + DOOR_W
+    if panel1 > inner1:
+        panel1 = inner1
+        panel0 = panel1 - DOOR_W
+    if panel0 < inner0:
+        panel0 = inner0
+        panel1 = panel0 + DOOR_W
+    y_leaf = y_back + DOOR_LEAF_D
+    y_front = y_back + DOOR_FRONT_D
+    z_top = z_floor + DOOR_LEAF_H
 
-    def faces(front):
+    def frame_faces():
         painted = {key: FRAME_TEX for key in _FACE_KEYS}
         painted["ny"] = NODRAW
-        painted["py"] = front
         return painted
 
+    leaf = frame_faces()
+    leaf["py"] = DOOR_TEX
+    leaf["axes"] = {
+        "py": (
+            f"[1 0 0 {_tex_shift(panel0)}] 0.25",
+            f"[0 0 -1 {_tex_shift(-z_floor)}] 0.25",
+        )
+    }
     vmfpy.add_faced_brush(
         panel0,
         panel1,
         y_back,
-        y_back + DOOR_PANEL_D,
+        y_leaf,
         z_floor,
-        z_floor + DOOR_PANEL_H,
-        faces(DOOR_TEX),
+        z_top,
+        leaf,
         visgroup,
+        group_key,
     )
     vmfpy.add_faced_brush(
         panel0,
         panel1,
         y_back,
-        y_back + DOOR_FRAME_D,
-        z_floor + DOOR_PANEL_H,
-        z_floor + DOOR_H,
-        faces(FRAME_TEX),
+        y_front,
+        z_top,
+        z_top + DOOR_SILL_H,
+        frame_faces(),
         visgroup,
+        group_key,
     )
-    for jamb in (origin, panel1):
+    for post in (panel0, panel1 - DOOR_POST_W):
         vmfpy.add_faced_brush(
-            jamb,
-            jamb + JAMB_W,
-            y_back,
-            y_back + DOOR_PANEL_D,
+            post,
+            post + DOOR_POST_W,
+            y_leaf,
+            y_front,
             z_floor,
-            z_floor + DOOR_PANEL_H,
-            faces(FRAME_TEX),
+            z_top,
+            frame_faces(),
             visgroup,
+            group_key,
         )
 
-    y_trigger = y_back + DOOR_FRAME_D
+    y_trigger = y_front
     vmfpy.add_trigger_teleport(
         panel0,
         panel1,
@@ -494,6 +567,7 @@ def _door(x0, y0, z0, size, x_track, return_target, name, visgroup):
         visgroup=visgroup,
         spawnflags="1",
         start_disabled="0",
+        group_key=group_key,
     )
     dest_y = y_trigger + TRIGGER_D + DEST_CLEAR
     far = y0 + size - WALL - 16
@@ -506,6 +580,7 @@ def _door(x0, y0, z0, size, x_track, return_target, name, visgroup):
             "pos": (panel0 + DOOR_W // 2, dest_y, z_floor + 16),
             "ang": (0, 90, 0),
             "visgroup": visgroup,
+            "group_key": group_key,
         }
     )
 
@@ -520,9 +595,10 @@ def add_shed(
     visgroup=None,
 ):
 
-    visgroup = visgroup or vmfpy.VISGROUP_BUILD_SHEDS
-    x0, y0, z0 = (int(value) for value in origin)
-    _shell(x0, y0, z0, sector_size, height, visgroup)
+    visgroup = visgroup or vmfpy.VISGROUP_SHEDS
+    x0, y0, z0 = _nudge_inside(origin, sector_size, height)
+    group_key = ("shed", str(name))
+    _shell(x0, y0, z0, sector_size, height, visgroup, group_key)
     pieces = fit_straights(sector_size, margin)
     x_track = _snap_nearest(x0 + sector_size / 2)
     for pos, piece in _track_props(x0, y0, z0, sector_size, margin, pieces):
@@ -534,19 +610,25 @@ def add_shed(
                 "ang": (0, TRACK_YAW, 0),
                 "skin": 0,
                 "visgroup": visgroup,
+                "group_key": group_key,
             }
         )
-    _door(x0, y0, z0, sector_size, x_track, return_target, name, visgroup)
+    _door(
+        x0, y0, z0, sector_size, x_track, return_target, name, visgroup, group_key
+    )
 
 
 def shed_member_spans(text):
 
-    """World solids and entities already in the Build Sheds visgroup.
+    """World solids and entities already in a shed visgroup.
 
-    The id comes from the name in this file's visgroups block.
+    The id comes from the name in this file's visgroups block. Older maps
+    say "Build Sheds"; new sheds say "Sheds".
     """
 
-    ids = vmfparse.visgroup_ids_named(text, vmfpy.BUILD_SHEDS_VISGROUP_NAME)
+    ids = set()
+    for vis_name in (vmfpy.BUILD_SHEDS_VISGROUP_NAME, vmfpy.SHEDS_VISGROUP_NAME):
+        ids |= vmfparse.visgroup_ids_named(text, vis_name)
     if not text or not ids:
         return []
     blocks = vmfparse.parse_blocks(text)

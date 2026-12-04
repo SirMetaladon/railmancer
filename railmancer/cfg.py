@@ -144,6 +144,14 @@ def initialize(path: str):
         except (TypeError, ValueError):
             amount = float(default)
         CFG[key] = max(0.0, amount)
+    # Signal-path nodes are spaced so the chord stays within this many units
+    # of the real curve. 32 is inside the 96-wide block hull (48 a side), so
+    # the scan still covers the middle of the curve.
+    try:
+        chord = float(CFG.get("node_chord_deviation", 32))
+    except (TypeError, ValueError):
+        chord = 32.0
+    CFG["node_chord_deviation"] = min(max(chord, 1.0), 4096.0)
     CFG["build_shed_height"] = max(_grid_int(CFG, "build_shed_height", 1856), 160)
     CFG["build_shed_track_margin"] = _grid_int(CFG, "build_shed_track_margin", 80)
     return_target = str(CFG.get("build_shed_return_target", "spawn")).strip()

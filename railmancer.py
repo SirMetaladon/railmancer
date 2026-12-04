@@ -53,6 +53,10 @@ def main():
     Squamish_Start = [(-15456, 2736, -2204), "0fw", -90, False]  #
     Lillooet_SB_Start = [(-9760, 14560, 12780), "0fw", 180, False]
     # Each run is (tracks left, tracks right), miles, parameters.
+    # "signaling": (left, right) is how many tracks out from the core get
+    # ABS. (1, 0) on a (2, 0) run signals the core and the first left
+    # track. (-1, 1) signals only the first track to the right. Leave it
+    # out and every track in the run is signaled.
     # "join" says how this run attaches to the previous one. Leave it out
     # and both sides get switches. "stub" ends or starts that side with no
     # switch. A dict sets the sides separately, for example
