@@ -516,6 +516,27 @@ def clear_occupied():
     HeightTable = {}
 
 
+def seal_written_blocks(live_steps, written_steps):
+    """Leave block volumes on the path that will be written.
+
+    During the search, cells are reserved only a standoff behind the live
+    head, and a search that dies or hits the attempt limit returns an
+    earlier stub while the table still describes the rewound head.
+    ``exclude_existing`` has already reserved input track, and those cells
+    have no step record, so releasing the live steps does not drop them.
+    The written path, including the tail inside the standoff, is then
+    reserved the same way input track was.
+    """
+
+    for step in reversed(live_steps or []):
+        blocks_remove(step.get("blocks_added") or [])
+        step["blocks_added"] = []
+    for step in written_steps or []:
+        points = step.get("points") or ()
+        if points:
+            step["blocks_added"] = blocks_new(list(points))
+
+
 def display_blocks_in_vmf():
 
     # One dev_measurewall brush per occupied cell, same texture and plan
@@ -1063,6 +1084,7 @@ def generation_process(
             search_stats["died"] = 1
             _remember(longest_fail)
             announce_incomplete()
+            seal_written_blocks(steps, longest_fail)
             return longest_fail
 
         blocks_current_step_index = backtrack(
@@ -1075,6 +1097,7 @@ def generation_process(
             search_stats["died"] = 1
             _remember(longest_fail)
             announce_incomplete()
+            seal_written_blocks(steps, longest_fail)
             return longest_fail
 
     # if the process has concluded:
@@ -1089,6 +1112,7 @@ def generation_process(
         search_stats["stuck"] = 1
         _remember(report)
         announce_incomplete()
+        seal_written_blocks(steps, report)
 
         return report
 
@@ -1102,6 +1126,7 @@ def generation_process(
         f"{round(steps[-1]["length"]/(12*5280),2)} length, {sec} seconds."
     )
 
+    seal_written_blocks(steps, steps)
     return steps
 
 

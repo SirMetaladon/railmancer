@@ -194,6 +194,26 @@ def brush(Brush: list, group_id=None):
             f'\n                    "visgroupid" "{resolve_visgroup(VISGROUP_TERRAIN)}"'
         )
 
+    # Default axes match the historical solid. A face may override them
+    # (the shed door leaf aligns OFFICEDOOR to its own rectangle).
+    _face_src = Brush[7] if Brush[6] == "faces" and isinstance(Brush[7], dict) else {}
+    _axes = _face_src.get("axes") if isinstance(_face_src, dict) else None
+    if not isinstance(_axes, dict):
+        _axes = {}
+
+    def _uv(name, default_u, default_v):
+        pair = _axes.get(name)
+        if pair:
+            return pair[0], pair[1]
+        return default_u, default_v
+
+    TopU, TopV = _uv("top", "[1 0 0 -0] 0.25", "[0 -1 0 128] 0.25")
+    BottomU, BottomV = _uv("bottom", "[-1 0 0 0] 0.25", "[0 -1 0 -0] 0.25")
+    NxU, NxV = _uv("nx", "[0 -1 0 -0] 0.25", "[0 0 -1 0] 0.25")
+    PxU, PxV = _uv("px", "[0 1 0 0] 0.25", "[0 0 -1 0] 0.25")
+    PyU, PyV = _uv("py", "[-1 0 0 0] 0.25", "[0 0 -1 0] 0.25")
+    NyU, NyV = _uv("ny", "[1 0 0 -0] 0.25", "[0 0 -1 0] 0.25")
+
     return f"""
     {Class}
     solid
@@ -211,8 +231,8 @@ def brush(Brush: list, group_id=None):
                 "v" "{X_Start} {Y_End} {Z_Start}"
             }}
             "material" "{Top_Texture}"
-            "uaxis" "[1 0 0 -0] 0.25"
-            "vaxis" "[0 -1 0 128] 0.25"
+            "uaxis" "{TopU}"
+            "vaxis" "{TopV}"
             "rotation" "0"
             "lightmapscale" "128"
             "smoothing_groups" "0"{Displacement}
@@ -229,8 +249,8 @@ def brush(Brush: list, group_id=None):
                 "v" "{X_Start} {Y_Start} {Z_End}"
             }}
             "material" "{Bottom_Texture}"
-            "uaxis" "[-1 0 0 0] 0.25"
-            "vaxis" "[0 -1 0 -0] 0.25"
+            "uaxis" "{BottomU}"
+            "vaxis" "{BottomV}"
             "rotation" "0"
             "lightmapscale" "128"
             "smoothing_groups" "0"
@@ -247,8 +267,8 @@ def brush(Brush: list, group_id=None):
                 "v" "{X_Start} {Y_Start} {Z_End}"
             }}
             "material" "{Negative_X_Texture}"
-            "uaxis" "[0 -1 0 -0] 0.25"
-            "vaxis" "[0 0 -1 0] 0.25"
+            "uaxis" "{NxU}"
+            "vaxis" "{NxV}"
             "rotation" "0"
             "lightmapscale" "128"
             "smoothing_groups" "0"
@@ -265,8 +285,8 @@ def brush(Brush: list, group_id=None):
                 "v" "{X_End} {Y_Start} {Z_Start}"
             }}
             "material" "{Positive_X_Texture}"
-            "uaxis" "[0 1 0 0] 0.25"
-            "vaxis" "[0 0 -1 0] 0.25"
+            "uaxis" "{PxU}"
+            "vaxis" "{PxV}"
             "rotation" "0"
             "lightmapscale" "128"
             "smoothing_groups" "0"
@@ -283,8 +303,8 @@ def brush(Brush: list, group_id=None):
                 "v" "{X_End} {Y_Start} {Z_End}"
             }}
             "material" "{Positive_Y_Texture}"
-            "uaxis" "[-1 0 0 0] 0.25"
-            "vaxis" "[0 0 -1 0] 0.25"
+            "uaxis" "{PyU}"
+            "vaxis" "{PyV}"
             "rotation" "0"
             "lightmapscale" "128"
             "smoothing_groups" "0"
@@ -301,8 +321,8 @@ def brush(Brush: list, group_id=None):
                 "v" "{X_End} {Y_End} {Z_Start}"
             }}
             "material" "{Negative_Y_Texture}"
-            "uaxis" "[1 0 0 -0] 0.25"
-            "vaxis" "[0 0 -1 0] 0.25"
+            "uaxis" "{NyU}"
+            "vaxis" "{NyV}"
             "rotation" "0"
             "lightmapscale" "128"
             "smoothing_groups" "0"
@@ -341,6 +361,13 @@ def _entity_visgroup_data(ent):
     else:
         return ""
     return "".join(f'\n                    "visgroupid" "{vis_id}"' for vis_id in ids)
+
+
+def _editor_group(ent):
+
+    if isinstance(ent, dict) and ent.get("groupid"):
+        return f'\n                    "groupid" "{ent["groupid"]}"'
+    return ""
 
 
 # Turns the main list of Entity-list primitives into compiled strings ready for VMF assembly.
@@ -450,7 +477,7 @@ def synthesize_entities(Entities):
                 {{
                     "color" "255 180 40"
                     "visgroupshown" "1"
-                    "visgroupautoshown" "1"{VisgroupData}
+                    "visgroupautoshown" "1"{VisgroupData}{_editor_group(Ent)}
                     "logicalpos" "[0 0]"
                 }}
             }}"""
@@ -516,7 +543,7 @@ def synthesize_entities(Entities):
                 {{
                     "color" "220 60 60"
                     "visgroupshown" "1"
-                    "visgroupautoshown" "1"{VisgroupData}
+                    "visgroupautoshown" "1"{VisgroupData}{_editor_group(Ent)}
                     "logicalpos" "[0 0]"
                 }}
             }}"""
@@ -555,7 +582,7 @@ def synthesize_entities(Entities):
                 {{
                     "color" "220 60 60"
                     "visgroupshown" "1"
-                    "visgroupautoshown" "1"{VisgroupData}
+                    "visgroupautoshown" "1"{VisgroupData}{_editor_group(Ent)}
                     "logicalpos" "[0 0]"
                 }}
             }}"""
@@ -578,7 +605,7 @@ def synthesize_entities(Entities):
                 {{
                     "color" "220 60 60"
                     "visgroupshown" "1"
-                    "visgroupautoshown" "1"{VisgroupData}
+                    "visgroupautoshown" "1"{VisgroupData}{_editor_group(Ent)}
                     "logicalpos" "[0 0]"
                 }}
             }}"""
@@ -651,7 +678,17 @@ def add_faced_brush(x0, x1, y0, y1, z0, z1, faces, visgroup=None, group_key=None
 
 
 def add_trigger_teleport(
-    x0, x1, y0, y1, z0, z1, target, visgroup=None, spawnflags="1", start_disabled="0"
+    x0,
+    x1,
+    y0,
+    y1,
+    z0,
+    z1,
+    target,
+    visgroup=None,
+    spawnflags="1",
+    start_disabled="0",
+    group_key=None,
 ):
 
     Brush_Entites.append(
@@ -662,6 +699,7 @@ def add_trigger_teleport(
             "spawnflags": str(spawnflags),
             "StartDisabled": str(start_disabled),
             "visgroup": visgroup,
+            "group_key": group_key,
         }
     )
 
@@ -675,6 +713,9 @@ def _trigger_teleport_entity(item):
     vis = ""
     if item.get("visgroup"):
         vis = f'\n        "visgroupid" "{resolve_visgroup(item["visgroup"])}"'
+    grouped = ""
+    if item.get("groupid"):
+        grouped = f'\n        "groupid" "{item["groupid"]}"'
     return f"""
 entity
 {{
@@ -688,7 +729,7 @@ entity
     {{
         "color" "220 30 220"
         "visgroupshown" "1"
-        "visgroupautoshown" "1"{vis}
+        "visgroupautoshown" "1"{vis}{grouped}
     }}
 }}"""
 
@@ -848,6 +889,11 @@ BUILD_SHEDS_VISGROUP_NAME = "Build Sheds"
 # this group by name so a second run does not adopt the entities.
 VISGROUP_SIGNALS = "32"
 SIGNALS_VISGROUP_NAME = "Signals"
+# One Hammer visgroup for the generated shed shell, the same way Signals
+# is its own group. "Build Sheds" stays so an older map still imports
+# without adopting its shed track.
+VISGROUP_SHEDS = "33"
+SHEDS_VISGROUP_NAME = "Sheds"
 
 # (logical id, Hammer name, parent name or None). Order is the allocation
 # order and the order they are written under the parent.
@@ -862,6 +908,7 @@ _VISGROUP_SPECS = (
     (VISGROUP_LIGHT, "Light", "Railmancer", "234 131 192"),
     (VISGROUP_ORIGINAL, "Original", None, "90 140 200"),
     (VISGROUP_BUILD_SHEDS, "Build Sheds", "Railmancer", "196 164 96"),
+    (VISGROUP_SHEDS, "Sheds", "Railmancer", "196 164 96"),
     # After Original so a map with no visgroups still gives Original id 9.
     # The writer nests this under Railmancer because of its parent, not its place in the list.
     (VISGROUP_MARKERS, "Markers", "Railmancer", "255 180 40"),
@@ -1066,6 +1113,62 @@ def scatter_bucket(entity):
     return (sector_id, ix, iy, grouping)
 
 
+def _named_group_keys():
+
+    # Sheds and signal masts. A tuple key is not a sector id, so it does
+    # not collide with the sector-group table.
+    found = []
+    seen = set()
+
+    def add(key):
+        if not isinstance(key, tuple) or key in seen:
+            return
+        seen.add(key)
+        found.append(key)
+
+    for key in Brush_Group_Keys:
+        add(key)
+    for entity in get_entities():
+        if isinstance(entity, dict):
+            add(entity.get("group_key"))
+        elif isinstance(entity, list):
+            for item in entity:
+                if isinstance(item, dict):
+                    add(item.get("group_key"))
+    for item in Brush_Entites:
+        if isinstance(item, dict):
+            add(item.get("group_key"))
+    found.sort(key=lambda key: tuple(str(part) for part in key))
+    return found
+
+
+def _assign_named_groups(start_id):
+
+    # One Hammer group per shed and per signal mast. Brushes look the id
+    # up from Sector_Group_IDs; entities carry it as groupid.
+    keys = _named_group_keys()
+    id_of = {}
+    ids = []
+    for offset, key in enumerate(keys):
+        group_id = str(int(start_id) + offset)
+        id_of[key] = group_id
+        Sector_Group_IDs[key] = group_id
+        ids.append(group_id)
+
+    def stamp(entity):
+        if isinstance(entity, dict) and entity.get("group_key") in id_of:
+            entity["groupid"] = id_of[entity["group_key"]]
+        elif isinstance(entity, list):
+            for item in entity:
+                stamp(item)
+
+    for entity in get_entities():
+        stamp(entity)
+    for item in Brush_Entites:
+        stamp(item)
+    return ids
+
+
 def _plan_new_ids():
     """Pick the object-id counter and the scatter-group id floor.
 
@@ -1082,21 +1185,24 @@ def _plan_new_ids():
     if base_map is None:
         group_ids = assign_scatter_groups(entities, GROUP_ID_BASE)
         sector_ids = _assign_sector_group_ids(GROUP_ID_BASE, len(group_ids))
+        named_ids = _assign_named_groups(GROUP_ID_BASE + len(group_ids) + len(sector_ids))
         ID = 1000
-        return group_ids, sector_ids
+        return group_ids, sector_ids + named_ids
 
     if base_map.max_id + 1 >= GROUP_ID_BASE:
         group_base = base_map.max_id + 1
         group_ids = assign_scatter_groups(entities, group_base)
         sector_ids = _assign_sector_group_ids(group_base, len(group_ids))
-        # Objects continue after the last group, scatter and sector alike.
-        ID = base_map.max_id + len(group_ids) + len(sector_ids)
-        return group_ids, sector_ids
+        named_ids = _assign_named_groups(group_base + len(group_ids) + len(sector_ids))
+        # Objects continue after the last group, scatter, sector, and named.
+        ID = base_map.max_id + len(group_ids) + len(sector_ids) + len(named_ids)
+        return group_ids, sector_ids + named_ids
 
     group_ids = assign_scatter_groups(entities, GROUP_ID_BASE)
     sector_ids = _assign_sector_group_ids(GROUP_ID_BASE, len(group_ids))
+    named_ids = _assign_named_groups(GROUP_ID_BASE + len(group_ids) + len(sector_ids))
     ID = base_map.max_id
-    return group_ids, sector_ids
+    return group_ids, sector_ids + named_ids
 
 
 def _assign_sector_group_ids(group_base, scatter_count):

@@ -366,7 +366,7 @@ class BuildShedTests(unittest.TestCase):
         brushes = vmfpy.Brushes
         self.assertEqual(len(brushes), 11)
         for brush in brushes:
-            self.assertEqual(brush[9], vmfpy.VISGROUP_BUILD_SHEDS)
+            self.assertEqual(brush[9], vmfpy.VISGROUP_SHEDS)
 
         def bounds(brush):
             return tuple(brush[0:6])
@@ -381,8 +381,8 @@ class BuildShedTests(unittest.TestCase):
         ceiling = by_bounds[(0, 3264, 0, 3264, 1840, 1856)]
         panel = by_bounds[(1696, 1752, 16, 18, 32, 140)]
         bar = by_bounds[(1696, 1752, 16, 20, 140, 144)]
-        self.assertIn((1692, 1696, 16, 18, 32, 140), by_bounds)
-        self.assertIn((1752, 1756, 16, 18, 32, 140), by_bounds)
+        self.assertIn((1696, 1700, 18, 20, 32, 140), by_bounds)
+        self.assertIn((1748, 1752, 18, 20, 32, 140), by_bounds)
 
         self.assertEqual(_materials(subfloor), ["TOOLS/TOOLSNODRAW"] * 6)
         grass_mats = _materials(grass)
@@ -409,7 +409,7 @@ class BuildShedTests(unittest.TestCase):
         self.assertEqual(trigger["spawnflags"], "1")
         self.assertEqual(trigger["StartDisabled"], "0")
         self.assertEqual(trigger["target"], "spawn")
-        self.assertEqual(trigger["visgroup"], "31")
+        self.assertEqual(trigger["visgroup"], vmfpy.VISGROUP_SHEDS)
         self.assertEqual(trigger["bounds"][3] - trigger["bounds"][2], 8)
         self.assertEqual(trigger["bounds"][5] - trigger["bounds"][4], DOOR_H)
         self.assertEqual(trigger["bounds"][1] - trigger["bounds"][0], DOOR_W)
@@ -421,7 +421,7 @@ class BuildShedTests(unittest.TestCase):
         self.assertEqual(dest["targetname"], "build1")
         self.assertEqual(dest["pos"], (1724, 92, 32 + 16))
         self.assertEqual(dest["ang"], (0, 90, 0))
-        self.assertEqual(dest["visgroup"], "31")
+        self.assertEqual(dest["visgroup"], vmfpy.VISGROUP_SHEDS)
         # 64 past the trigger's inner face, beside the rail rather than on it.
         self.assertEqual(dest["pos"][1] - trigger["bounds"][3], 64)
         self.assertGreaterEqual(dest["pos"][0] - 1632, DOOR_TRACK_CLEAR)
@@ -432,19 +432,25 @@ class BuildShedTests(unittest.TestCase):
         self.assertIn("s3072_0fw_0pg", track_prop["mdl"])
         self.assertEqual(track_prop["pos"], (1632, 16 + 80, SUBFLOOR + GRASS + TRACK_ABOVE_GRASS))
         self.assertEqual(track_prop["ang"], (0, -90, 0))
-        self.assertEqual(track_prop["visgroup"], "31")
+        self.assertEqual(track_prop["visgroup"], vmfpy.VISGROUP_SHEDS)
         self.assertEqual(track_prop["pos"][1] - 16, 80)
         self.assertEqual((3264 - 16) - (track_prop["pos"][1] + 3072), 80)
 
         text = _quiet(vmfpy.assemble_vmf)
-        self.assertIn('"name" "Build Sheds"', text)
-        self.assertIn('"visgroupid" "31"', text)
+        self.assertIn('"name" "Sheds"', text)
+        self.assertIn('"visgroupid" "33"', text)
+        groups = re.findall(r'"groupid" "(\d+)"', text)
+        self.assertTrue(groups)
+        self.assertEqual(len(set(groups)), 1)
         self.assertIn('"classname" "trigger_teleport"', text)
         self.assertIn('"spawnflags" "1"', text)
         self.assertIn('"target" "spawn"', text)
         self.assertIn('"classname" "info_teleport_destination"', text)
         self.assertIn('"targetname" "build1"', text)
         self.assertIn("TOOLS/TOOLSTRIGGER", text)
+        # Spawnroom door: +X and -Z at scale 0.25, leaf corner on a 256 boundary.
+        self.assertIn('"uaxis" "[1 0 0 128] 0.25"', text)
+        self.assertIn('"vaxis" "[0 0 -1 128] 0.25"', text)
 
     def test_add_brush_checks_the_second_z(self):
         vmfpy.add_brush([0, 16, 0, 16, 0, -16385, "floor"])
@@ -459,7 +465,10 @@ class BuildShedTests(unittest.TestCase):
         vmfpy.Brushes.clear()
         vmfpy.Brush_Group_Keys.clear()
         add_shed("build9", (-16320, -16320, -16384), 3264, 1856, 80, "spawn")
-        self.assertTrue(any(min(brush[4], brush[5]) == -16384 for brush in vmfpy.Brushes))
+        # The map floor is z=-16384. The shell is nudged to 64 inside it.
+        self.assertTrue(vmfpy.Brushes)
+        self.assertTrue(all(min(brush[4], brush[5]) >= -16320 for brush in vmfpy.Brushes))
+        self.assertTrue(any(min(brush[4], brush[5]) == -16320 for brush in vmfpy.Brushes))
 
     def test_import_ignores_remapped_build_sheds_visgroup(self):
         text = _vmf_with_shed_track()
@@ -497,6 +506,7 @@ class BuildShedTests(unittest.TestCase):
         self.assertIn("KEEP_FLOOR", output)
         self.assertIn('"targetname" "build1"', output)
         self.assertIn(MAIN_TRACK, output)
+        self.assertIn('"name" "Sheds"', output)
         self.assertIn('"name" "Build Sheds"', output)
 
     def test_spawn_box_follows_the_room_not_a_huge_brush(self):
@@ -516,6 +526,33 @@ class BuildShedTests(unittest.TestCase):
         self.assertLessEqual(box[4], 0)
         self.assertGreaterEqual(box[5], 128)
         self.assertLess(box[1], 3264)
+
+
+    def test_shed_stays_64_inside_the_map_edge(self):
+
+        # Map limits are ±16384. The old origin sat the floor on z=-16384.
+        add_shed("build1", (-16320, -16320, -16384), 3264, 1856, 80, "spawn")
+        limit = 16384 - 64
+        for brush in vmfpy.Brushes:
+            xs = brush[0:2]
+            ys = brush[2:4]
+            zs = brush[4:6]
+            self.assertGreaterEqual(min(xs), -limit)
+            self.assertLessEqual(max(xs), limit)
+            self.assertGreaterEqual(min(ys), -limit)
+            self.assertLessEqual(max(ys), limit)
+            self.assertGreaterEqual(min(zs), -limit)
+            self.assertLessEqual(max(zs), limit)
+        for ent in vmfpy.Entities:
+            if not isinstance(ent, dict) or "pos" not in ent:
+                continue
+            x, y, z = ent["pos"]
+            self.assertGreaterEqual(x, -limit)
+            self.assertLessEqual(x, limit)
+            self.assertGreaterEqual(y, -limit)
+            self.assertLessEqual(y, limit)
+            self.assertGreaterEqual(z, -limit)
+            self.assertLessEqual(z, limit)
 
 
 def build_sheds_apply():

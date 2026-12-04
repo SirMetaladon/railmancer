@@ -46,6 +46,7 @@ PARAM_ORDER = (
     "straight_only",
     "force_straight",
     "join",
+    "signaling",
 )
 PARAM_KEYS = set(PARAM_ORDER)
 BOOL_PARAMS = {"flat", "straight_only", "force_straight"}
@@ -263,7 +264,14 @@ def _store_param(params, explicit, key, value, line_no):
         raise RouteError(
             f"line {line_no}: unknown parameter {key!r}. Trackhammer parameters are: {known}."
         )
-    if key == "join":
+    if key == "signaling":
+        match = re.fullmatch(r"\((-?\d+)\s*,\s*(-?\d+)\)", str(value).strip())
+        if not match:
+            raise RouteError(
+                f"line {line_no}: signaling should look like (-1, 1) or (1, 0)"
+            )
+        params["signaling"] = (int(match.group(1)), int(match.group(2)))
+    elif key == "join":
         text = str(value).lower()
         if text not in ("switch", "stub"):
             raise RouteError(f"line {line_no}: join should be switch or stub")
@@ -761,6 +769,8 @@ def _py_literal(value):
             f"{json.dumps(str(key))}: {_py_literal(val)}" for key, val in value.items()
         ]
         return "{" + ", ".join(parts) + "}"
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        return f"({_py_literal(value[0])}, {_py_literal(value[1])})"
     raise RouteError(f"cannot write {value!r} into the mainline")
 
 

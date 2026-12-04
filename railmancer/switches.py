@@ -447,8 +447,14 @@ def _station(origin, direction, heading, station, track_index):
     )
 
 
-def place_transition(origin, direction, heading, before, after, join=None):
-    """Write the overlapped ladders and return the end node position."""
+def place_transition(
+    origin, direction, heading, before, after, join=None, signaling=None
+):
+    """Write the overlapped ladders and return the end node position.
+
+    ``signaling`` is ``(incoming, outgoing)``. Each side is a ``(left, right)``
+    count from the core, or None when that run signals every track.
+    """
 
     if tuple(before) == tuple(after):
         return origin
@@ -466,6 +472,7 @@ def place_transition(origin, direction, heading, before, after, join=None):
         total,
         before,
         after,
+        signaling,
     )
     return _station(origin, direction, heading, total, 0)
 
@@ -486,7 +493,26 @@ def corridor_segments(origin, direction, heading, mode, distance):
     return segments
 
 
-def _place_overlapped(origin, direction, heading, grow, shrink, total, incoming, outgoing):
+def _index_on(index, mode, bounds):
+
+    if not (-int(mode[0]) <= int(index) <= int(mode[1])):
+        return False
+    if bounds is None:
+        return True
+    return -int(bounds[0]) <= int(index) <= int(bounds[1])
+
+
+def _ladder_signaled(index, incoming, outgoing, signaling):
+
+    # A ladder track is signaled when a run that actually has it says so.
+    # None means that run did not narrow the range.
+    sig_in, sig_out = (None, None) if not signaling else signaling
+    return _index_on(index, incoming, sig_in) or _index_on(index, outgoing, sig_out)
+
+
+def _place_overlapped(
+    origin, direction, heading, grow, shrink, total, incoming, outgoing, signaling=None
+):
 
     _place_layout(
         origin,
@@ -496,10 +522,13 @@ def _place_overlapped(origin, direction, heading, grow, shrink, total, incoming,
         total,
         incoming,
         outgoing,
+        signaling,
     )
 
 
-def _place_layout(origin, direction, heading, layouts, total, incoming, outgoing):
+def _place_layout(
+    origin, direction, heading, layouts, total, incoming, outgoing, signaling=None
+):
 
     points = {}
     occupied = {}
@@ -509,7 +538,17 @@ def _place_layout(origin, direction, heading, layouts, total, incoming, outgoing
 
     for layout, reverse in layouts:
         _mark_switches(
-            origin, direction, heading, layout, reverse, total, mark, occupied
+            origin,
+            direction,
+            heading,
+            layout,
+            reverse,
+            total,
+            mark,
+            occupied,
+            incoming,
+            outgoing,
+            signaling,
         )
 
     for track_index in _indices(incoming):
@@ -533,6 +572,7 @@ def _place_layout(origin, direction, heading, layouts, total, incoming, outgoing
                 gap,
                 direction,
                 heading,
+                _ladder_signaled(track_index, incoming, outgoing, signaling),
             )
 
 
@@ -599,7 +639,19 @@ def add_switch_stand(position, yaw, start_direction, lever_id):
     )
 
 
-def _mark_switches(origin, direction, heading, layout, reverse, total, mark, occupied):
+def _mark_switches(
+    origin,
+    direction,
+    heading,
+    layout,
+    reverse,
+    total,
+    mark,
+    occupied,
+    incoming=(0, 0),
+    outgoing=(0, 0),
+    signaling=None,
+):
 
     from railmancer import parser
 
@@ -620,6 +672,9 @@ def _mark_switches(origin, direction, heading, layout, reverse, total, mark, occ
                 "mdl": spec["mn"],
                 "visgroup": "23",
                 "lever": lever_id,
+                "signaled": _ladder_signaled(
+                    switch["track"], incoming, outgoing, signaling
+                ),
             }
         )
         # Both legs. The record's "routes" list is what a parsed switch of

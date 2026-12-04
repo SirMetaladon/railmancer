@@ -175,7 +175,9 @@ def track_entities_to_rebuild(text):
     blocks = vmfparse.parse_blocks(text)
     # Shed track lives in the "Build Sheds" visgroup. The id is whatever
     # Hammer or resolve_visgroup wrote, so the name is the test, not "31".
-    shed_ids = vmfparse.visgroup_ids_named(text, vmfpy.BUILD_SHEDS_VISGROUP_NAME)
+    shed_ids = set()
+    for vis_name in (vmfpy.BUILD_SHEDS_VISGROUP_NAME, vmfpy.SHEDS_VISGROUP_NAME):
+        shed_ids |= vmfparse.visgroup_ids_named(text, vis_name)
     found = []
     for index, block in enumerate(blocks):
         if block.name != "entity" or block.close_brace < 0:
