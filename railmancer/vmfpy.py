@@ -1185,7 +1185,9 @@ def _plan_new_ids():
     if base_map is None:
         group_ids = assign_scatter_groups(entities, GROUP_ID_BASE)
         sector_ids = _assign_sector_group_ids(GROUP_ID_BASE, len(group_ids))
-        named_ids = _assign_named_groups(GROUP_ID_BASE + len(group_ids) + len(sector_ids))
+        named_ids = _assign_named_groups(
+            GROUP_ID_BASE + len(group_ids) + len(sector_ids)
+        )
         ID = 1000
         return group_ids, sector_ids + named_ids
 
@@ -1211,7 +1213,9 @@ def _assign_sector_group_ids(group_base, scatter_count):
     # sector id, so the numbers do not depend on compile order. They start
     # after the scatter groups, which keep group_base + 0 .. count-1.
     global Sector_Group_IDs
-    keys = sorted({key for key in Brush_Group_Keys if key is not None})
+    keys = sorted(
+        {key for key in Brush_Group_Keys if (key is not None and isinstance(key, int))}
+    )
     Sector_Group_IDs = {}
     sector_ids = []
     for rank, key in enumerate(keys):
