@@ -29,7 +29,7 @@
   "prop_group_subdivisions": 2,
   "build_sheds_enabled": true,
   "abs_signalling_enabled": true,
-  "abs_data_dir": "",
+  "abs_data_dir": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\GarrysMod\\garrysmod\\addons\\gm_cascadia",
   "feeler_length": 2000,
   "block_backoff": 256,
   "build_shed_height": 1856,
