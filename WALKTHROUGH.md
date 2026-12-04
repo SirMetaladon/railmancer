@@ -2,7 +2,7 @@
 
 This is the write-up for the parallel-track fix on `cursor/parallel-track-alignment-d5df` (pull request 1). It is not merged.
 
-The ground truth for the real route is `c_fully_fixed.vmf`: 2 tracks on the left, 0 on the right, starting at the Vancouver node `(7568, 3552, -13040)`, direction `0fw`, heading `-90`. Isaiah fixed the straights in Hammer, including the two `2rt` fillers, and moved the end frog onto the rail. `check_track_vmf.py` reports **0 unpaired points** on that file. Regenerating the same backbone from this branch produces the same 99 pieces. Comparing endpoint pairs (not origins or angles) finds nothing in one set that is missing from the other. The six marker positions match too, including the end frog at `(12432, -13040, -11020)`.
+The ground truth for the real route is `c_fully_fixed.vmf`: 2 tracks on the left, 0 on the right, starting at the Vancouver node `(7568, 3552, -13040)`, direction `0fw`, heading `-90`. Metaladon fixed the straights in Hammer, including the two `2rt` fillers, and moved the end frog onto the rail. `check_track_vmf.py` reports **0 unpaired points** on that file. Regenerating the same backbone from this branch produces the same 99 pieces. Comparing endpoint pairs (not origins or angles) finds nothing in one set that is missing from the other. The six marker positions match too, including the end frog at `(12432, -13040, -11020)`.
 
 ## (a) How the problem was solved
 

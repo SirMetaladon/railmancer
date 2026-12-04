@@ -179,6 +179,7 @@ class TrackKindTests(unittest.TestCase):
             touch("spl/trackends/end_ang0fw.mdl")
             touch("spl/bumpers/carstop_ang0fw.mdl")
             touch("bends/b0fw_right_minr2048_0pg_+0640x+0032x0000.mdl")
+            touch("diamonds/d0fw_1lt.mdl")
             touch("straights/s0128_0fw_0pg_+0128x00000x0000.mdl")
             touch(
                 "switches/str_bez/m2rt_4rt_right_minr2048_+0832x+0416_+0736x+0512_dv.mdl"

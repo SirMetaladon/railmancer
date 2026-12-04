@@ -1,4 +1,4 @@
-"""Path settings: env override, local file, then Isaiah's defaults."""
+"""Path settings: env override, local file, then Metaladon's defaults."""
 
 import json
 import os

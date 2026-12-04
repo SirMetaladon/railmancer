@@ -2,7 +2,7 @@
 
 A fresh write (no import, or import of "") still builds Railmancer's own
 header. These tests use a small synthetic map with the same kinds of
-blocks as Isaiah's Hammer++ file: header groups, a world solid inside
+blocks as Metaladon's Hammer++ file: header groups, a world solid inside
 hidden, visgroupshown 0, a func_detail, a light_environment, trakpak
 props, and cameras/cordons.
 """
@@ -407,7 +407,7 @@ class PreserveVmfTests(unittest.TestCase):
             self.assertNotIn(f'"visgroupid" "{old_track}"', straight)
             self.assertIn(f'"visgroupid" "{original_id}"', straight)
 
-        # Isaiah's visgroup 22 is not rewritten. Scatter is a new id.
+        # Metaladon's visgroup 22 is not rewritten. Scatter is a new id.
         kept = _entity_by_id(output, "200")
         self.assertIn('"visgroupid" "22"', kept)
         self.assertIn('"visgroupid" "9"', kept)

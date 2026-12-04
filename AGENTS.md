@@ -1,6 +1,6 @@
 # Agents
 
-Railmancer builds a Garry's Mod railroad map from a track VMF. Isaiah reviews and merges pull requests himself. Open the PR and stop.
+Railmancer builds a Garry's Mod railroad map from a track VMF. Metaladon reviews and merges pull requests himself. Open the PR and stop.
 
 ## Setup
 
@@ -9,7 +9,7 @@ python3 -m pip install -r requirements.txt
 python3 -m pip install pytest
 ```
 
-Machine paths are not in git. Copy `railmancer/settings.example.json` to `railmancer/settings.local.json`, or set `RAILMANCER_TRACK_LIBRARY`, `RAILMANCER_VMF_INPUT`, and `RAILMANCER_VMF_OUTPUT_DIR`. `python3 railmancer.py` is the full map. Do not run that, or any other full-map pipeline, unless Isaiah asks.
+Machine paths are not in git. Copy `railmancer/settings.example.json` to `railmancer/settings.local.json`, or set `RAILMANCER_TRACK_LIBRARY`, `RAILMANCER_VMF_INPUT`, and `RAILMANCER_VMF_OUTPUT_DIR`. `python3 railmancer.py` is the full map. Do not run that, or any other full-map pipeline, unless Metaladon asks.
 
 ## Tests
 
@@ -49,10 +49,10 @@ Run the tests for the modules you touched, then this full suite once. Pipe a lon
 
 Keep the change as small as the task. Do not refactor unrelated code. On an investigation, stop and report in the PR instead of exploring.
 
-No multi-seed sweeps. No full-map pipeline runs unless Isaiah asks. For a quick look at output, use the small cutout map he uploads for that run. It is not stored in the repo. `python3 check_wall_clearance.py path/to/cutout.vmf` fits and links that file and does not lay a mainline.
+No multi-seed sweeps. No full-map pipeline runs unless Metaladon asks. For a quick look at output, use the small cutout map Metaladon uploads for that run. It is not stored in the repo. `python3 check_wall_clearance.py path/to/cutout.vmf` fits and links that file and does not lay a mainline.
 
 Never commit a private VMF. That includes cutouts, uploads, generated maps, and anything under `vmf inputs/`.
 
 ## Pull requests
 
-One branch, one PR, unless the task says otherwise. Isaiah reviews and merges. Do not merge.
+One branch, one PR, unless the task says otherwise. Metaladon reviews and merges. Do not merge.
