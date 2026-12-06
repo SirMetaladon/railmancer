@@ -207,6 +207,40 @@ class SectorGroupTests(unittest.TestCase):
             text.index(f'"id" "{scatter_id}"'), text.index(f'"id" "{low_id}"')
         )
 
+    def test_string_sector_keys_group_and_tuples_are_named(self):
+
+        # Sector ids are strings. Shed, mast, and milepost keys are tuples.
+        # Sorting those together would raise. None stays loose.
+        keys = [
+            "3x4x-128",
+            "0x0x0",
+            ("shed", "build1"),
+            ("mast", (1, 0, 2)),
+            ("milepost", "post_1_0"),
+            None,
+        ]
+        for index, key in enumerate(keys):
+            x0 = index * 32
+            vmfpy.add_brush([x0, x0 + 16, 0, 16, 0, 16, "floor"], key)
+
+        with redirect_stdout(StringIO()):
+            text = vmfpy.assemble_vmf()
+
+        base = vmfpy.GROUP_ID_BASE
+        self.assertEqual(vmfpy.Sector_Group_IDs["0x0x0"], str(base))
+        self.assertEqual(vmfpy.Sector_Group_IDs["3x4x-128"], str(base + 1))
+        self.assertEqual(vmfpy.Sector_Group_IDs[("mast", (1, 0, 2))], str(base + 2))
+        self.assertEqual(
+            vmfpy.Sector_Group_IDs[("milepost", "post_1_0")], str(base + 3)
+        )
+        self.assertEqual(vmfpy.Sector_Group_IDs[("shed", "build1")], str(base + 4))
+        self.assertNotIn(None, vmfpy.Sector_Group_IDs)
+        for key in keys:
+            if key is None:
+                continue
+            group_id = vmfpy.Sector_Group_IDs[key]
+            self.assertEqual(text.count(f'"groupid" "{group_id}"'), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
