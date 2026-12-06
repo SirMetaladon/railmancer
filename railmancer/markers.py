@@ -3,6 +3,7 @@
 # with switch_zone has no model, so only placed pieces add length.
 # Mileposts and warps are two-option pairs. collapse_quantum_switchstands
 # keeps the side farther from the rails, the same pass the switch stands use.
+# A milepost side is the prop plus four signs. The kept side stays whole.
 
 import math
 
@@ -130,7 +131,57 @@ def _above(origin, z_offset):
     return (_whole(origin[0]), _whole(origin[1]), _whole(float(origin[2]) + float(z_offset)))
 
 
-def _add_wayside(piece, offset, classname, targetname, toward_track):
+# Above the track origin. The blank's signs sit 15 below the prop and 7 out
+# on each face. Yaw is the prop's yaw plus that face. Pitch stays -1.
+_MILEPOST_LIFT = 36
+_SIGN_FACES = (
+    ((7.0, 0.0, -15.0), 0.0),
+    ((0.0, 7.0, -15.0), 90.0),
+    ((0.0, -7.0, -15.0), -90.0),
+    ((-7.0, 0.0, -15.0), 180.0),
+)
+
+
+def milepost_text(mile):
+
+    # Two decimals, trailing zeros dropped. The fraction keeps its dot.
+    # A whole mile keeps the second [n] and nothing after it.
+    rounded = round(float(mile), 2)
+    whole, frac = f"{abs(rounded):.2f}".split(".", 1)
+    frac = frac.rstrip("0")
+    if frac:
+        frac = "." + frac
+    sign = "-" if rounded < 0 else ""
+    return f"MP[n]{sign}{whole}[n]{frac}"
+
+
+def _milepost_signs(prop, text):
+
+    yaw = float(prop["ang"][1])
+    origin = prop["pos"]
+    signs = []
+    for offset, face in _SIGN_FACES:
+        delta = tools.rot3(np.array(offset, dtype=float), yaw)
+        signs.append(
+            {
+                "classname": "tp3_sign_world",
+                "pos": _xyz(
+                    (
+                        float(origin[0]) + float(delta[0]),
+                        float(origin[1]) + float(delta[1]),
+                        float(origin[2]) + float(delta[2]),
+                    )
+                ),
+                "ang": (-1, _whole(yaw + face), 0),
+                "text": text,
+                "visgroup": vmfpy.VISGROUP_MARKERS,
+                "group_key": prop["group_key"],
+            }
+        )
+    return signs
+
+
+def _add_wayside(piece, offset, classname, targetname, toward_track, mile=None):
 
     origin = piece["origin"]
     neg_y, pos_y, yaw = side_positions(
@@ -145,9 +196,14 @@ def _add_wayside(piece, offset, classname, targetname, toward_track):
         yaw_pos = yaw + 180.0
 
     def one(pos, ang):
+        # Mileposts sit 36 above the track. Warps stay on the rail height.
+        if classname == "prop_static":
+            pos_out = _above(pos, _MILEPOST_LIFT)
+        else:
+            pos_out = _xyz(pos)
         item = {
             "classname": classname,
-            "pos": _xyz(pos),
+            "pos": pos_out,
             "ang": (0, _whole(ang), 0),
             "visgroup": vmfpy.VISGROUP_MARKERS,
         }
@@ -155,13 +211,20 @@ def _add_wayside(piece, offset, classname, targetname, toward_track):
             item["targetname"] = targetname
         if classname == "prop_static":
             item["mdl"] = cfg.get("milepost_model")
+            item["group_key"] = ("milepost", targetname)
         return item
+
+    def side(pos, ang):
+        item = one(pos, ang)
+        if classname != "prop_static":
+            return item
+        return [item] + _milepost_signs(item, milepost_text(mile))
 
     vmfpy.add_entity(
         [
             ["collapse", _xyz(neg_y), _xyz(pos_y)],
-            one(neg_y, yaw_neg),
-            one(pos_y, yaw_pos),
+            side(neg_y, yaw_neg),
+            side(pos_y, yaw_pos),
         ]
     )
 
@@ -200,7 +263,9 @@ def _place_mileposts(pieces, interval):
     for distance in interval_distances(interval, total):
         piece = nearest_piece(pieces, distance)
         mile = start + tools.miles(distance)
-        _add_wayside(piece, offset, "prop_static", marker_name(mile, "post"), False)
+        _add_wayside(
+            piece, offset, "prop_static", marker_name(mile, "post"), False, mile
+        )
 
 
 def _place_warps(pieces, warps):

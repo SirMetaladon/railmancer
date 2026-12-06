@@ -1336,17 +1336,29 @@ def _nearest_track_distance():
     return distance
 
 
+def _collapse_kept(side):
+
+    # A switch stand is one entity. A milepost is the prop plus its signs.
+    if isinstance(side, dict):
+        return [side]
+    if isinstance(side, list) and side and all(isinstance(item, dict) for item in side):
+        return list(side)
+    return [side]
+
+
 def collapse_quantum_switchstands():
 
     # Roughly: takes the encoded 2-option switch stand entities and overwrites itself with whichever one is farthest from the rails.
     # Good way of finding unobstructed stand locations.
+    # The kept side can be several entities. They replace the pair together.
 
     Entities = vmfpy.get_entities()
     distance_to_track = _nearest_track_distance()
 
-    for ID in range(len(Entities)):
+    index = 0
+    while index < len(Entities):
 
-        Ent = Entities[ID]
+        Ent = Entities[index]
 
         try:
             if Ent[0][0] == "collapse":
@@ -1362,6 +1374,10 @@ def collapse_quantum_switchstands():
             SecondDistance = distance_to_track(Ent[0][2])
 
             if FirstDistance > SecondDistance:
-                Entities[ID] = Ent[1]
+                kept = _collapse_kept(Ent[1])
             else:
-                Entities[ID] = Ent[2]
+                kept = _collapse_kept(Ent[2])
+            Entities[index : index + 1] = kept
+            index += len(kept)
+        else:
+            index += 1

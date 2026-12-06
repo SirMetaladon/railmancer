@@ -3,7 +3,8 @@
 Switch ladders do not add to the milepost distance. info_nulls sit above
 the nearest plain-track origin. Mileposts and warps use the switch-stand
 collapse: the side farther from the rails is kept, and a warp's yaw looks
-back at the centerline.
+back at the centerline. A milepost is the prop, 36 above the rail, plus
+four signs in one Hammer group.
 """
 
 import io
@@ -193,11 +194,17 @@ class MarkerTests(unittest.TestCase):
             if ent.get("classname") == "prop_static"
         }
         self.assertEqual(set(posts), {"post_0_0", "post_1_0", "post_2_0"})
-        self.assertEqual(posts["post_0_0"]["pos"], (0, -100, 5))
-        self.assertEqual(posts["post_1_0"]["pos"], (-MILE, -100, 5))
+        self.assertEqual(posts["post_0_0"]["pos"], (0, -100, 41))
+        self.assertEqual(posts["post_1_0"]["pos"], (-MILE, -100, 41))
         self.assertEqual(posts["post_0_0"]["ang"], (0, 0, 0))
         self.assertEqual(posts["post_0_0"]["mdl"], cfg.get("milepost_model"))
         self.assertEqual(posts["post_0_0"]["visgroup"], vmfpy.VISGROUP_MARKERS)
+        signs = [
+            ent for ent in vmfpy.Entities if ent.get("classname") == "tp3_sign_world"
+        ]
+        self.assertEqual(len(signs), 12)
+        self.assertTrue(all(ent["pos"][2] == 26 for ent in signs))
+        self.assertTrue(all(ent["group_key"][0] == "milepost" for ent in signs))
         # Mile 2 is the end of the second piece, so it snaps to that origin.
         self.assertEqual(posts["post_2_0"]["pos"], posts["post_1_0"]["pos"])
 
@@ -205,6 +212,7 @@ class MarkerTests(unittest.TestCase):
         self.assertEqual(warp["classname"], "info_teleport_destination")
         self.assertEqual(warp["pos"], (-MILE, -100, 5))
         self.assertEqual(warp["ang"], (0, 90, 0))
+        self.assertNotIn("group_key", warp)
         self.assertFalse(any(ent.get("targetname") == "warp_past" for ent in vmfpy.Entities))
 
     def test_the_other_side_is_used_when_it_is_the_clear_one(self):
@@ -219,7 +227,7 @@ class MarkerTests(unittest.TestCase):
         sectors.collapse_quantum_switchstands()
         post = next(ent for ent in vmfpy.Entities if ent.get("targetname") == "post_0_0")
         warp = next(ent for ent in vmfpy.Entities if ent.get("targetname") == "warp_zero")
-        self.assertEqual(post["pos"], (0, 100, 5))
+        self.assertEqual(post["pos"], (0, 100, 41))
         # +Y option is turned 180, same as the second switch-stand choice.
         self.assertEqual(post["ang"], (0, 180, 0))
         self.assertEqual(warp["pos"], (0, 100, 5))
@@ -270,6 +278,154 @@ class MarkerTests(unittest.TestCase):
         self.assertIn('"targetname" "post_1_0"', text)
         self.assertIn('"visgroupid" "30"', text)
         self.assertIn("models/trakpak3_us/signage/milepost/milestone1.mdl", text)
+
+    def test_milepost_text_drops_trailing_zeros(self):
+
+        self.assertEqual(markers.milepost_text(5.2), "MP[n]5[n].2")
+        self.assertEqual(markers.milepost_text(7.25), "MP[n]7[n].25")
+        self.assertEqual(markers.milepost_text(5.20), "MP[n]5[n].2")
+        self.assertEqual(markers.milepost_text(99), "MP[n]99[n]")
+        self.assertEqual(markers.milepost_text(0), "MP[n]0[n]")
+        self.assertEqual(markers.milepost_text(6.9999999), "MP[n]7[n]")
+
+    def test_signs_rotate_with_the_post(self):
+
+        track.track_model_library[MODEL] = _piece(MILE)
+        cfg.CFG["start_milepost"] = 5.2
+        steps = [
+            {"node": ((0.0, 0.0, 5.0), "0fw", 90, False), "model": ""},
+            {"node": ((0.0, MILE, 5.0), "0fw", 90, False), "model": MODEL},
+        ]
+        markers.place(steps, warps=None, marker_interval=100, milepost_interval=100)
+        pair = next(
+            ent
+            for ent in vmfpy.Entities
+            if isinstance(ent, list) and ent[1][0].get("classname") == "prop_static"
+        )
+        self.assertEqual(len(pair[1]), 5)
+        self.assertEqual(len(pair[2]), 5)
+        # First option is yaw 90. The rail sits on the other option.
+        lines.sampled_points = [(-100.0, 0.0, 5.0)]
+        dropped = [ent["pos"] for ent in pair[2]]
+        sectors.collapse_quantum_switchstands()
+        posts = [
+            ent for ent in vmfpy.Entities if ent.get("classname") == "prop_static"
+        ]
+        signs = [
+            ent for ent in vmfpy.Entities if ent.get("classname") == "tp3_sign_world"
+        ]
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(len(signs), 4)
+        post = posts[0]
+        self.assertEqual(post["targetname"], markers.marker_name(5.2, "post"))
+        self.assertEqual(post["pos"], (100, 0, 41))
+        self.assertEqual(post["ang"], (0, 90, 0))
+        self.assertEqual(post["group_key"], ("milepost", "post_5_2"))
+        self.assertEqual(
+            {sign["pos"]: sign["ang"] for sign in signs},
+            {
+                (100, 7, 26): (-1, 90, 0),
+                (93, 0, 26): (-1, 180, 0),
+                (107, 0, 26): (-1, 0, 0),
+                (100, -7, 26): (-1, 270, 0),
+            },
+        )
+        for sign in signs:
+            self.assertEqual(sign["text"], markers.milepost_text(5.2))
+            self.assertEqual(sign["text"], "MP[n]5[n].2")
+            self.assertEqual(sign["group_key"], post["group_key"])
+            self.assertEqual(sign["visgroup"], vmfpy.VISGROUP_MARKERS)
+            self.assertEqual(sign["pos"][2], post["pos"][2] - 15)
+            self.assertNotIn(sign["pos"], dropped)
+        self.assertNotIn(post["pos"], dropped)
+
+    def test_collapse_keeps_one_milepost_set_in_one_group(self):
+
+        track.track_model_library[MODEL] = _piece(STEP)
+        cfg.CFG["start_milepost"] = 7.25
+        steps = [
+            {"node": _node(0, z=5), "model": ""},
+            {"node": _node(-STEP, z=5), "model": MODEL},
+        ]
+        self._samples(192)
+        markers.place(
+            steps,
+            warps=[{"mile": 7.25, "name": "warp_here"}],
+            marker_interval=100,
+            milepost_interval=100,
+        )
+        pair = next(
+            ent
+            for ent in vmfpy.Entities
+            if isinstance(ent, list)
+            and isinstance(ent[1], list)
+            and ent[1][0].get("classname") == "prop_static"
+        )
+        self.assertEqual([len(pair[1]), len(pair[2])], [5, 5])
+        dropped = [ent["pos"] for ent in pair[2]]
+        sectors.collapse_quantum_switchstands()
+        self.assertFalse(any(isinstance(ent, list) for ent in vmfpy.Entities))
+        members = [
+            ent
+            for ent in vmfpy.Entities
+            if isinstance(ent, dict) and ent.get("group_key")
+        ]
+        self.assertEqual(len(members), 5)
+        self.assertTrue(all(ent["group_key"] == ("milepost", "post_7_25") for ent in members))
+        prop = next(ent for ent in members if ent["classname"] == "prop_static")
+        signs = [ent for ent in members if ent["classname"] == "tp3_sign_world"]
+        self.assertEqual(len(signs), 4)
+        self.assertEqual(prop["pos"], (0, -100, 41))
+        self.assertTrue(all(ent["text"] == "MP[n]7[n].25" for ent in signs))
+        self.assertTrue(all(ent["pos"][2] == 26 for ent in signs))
+        kept_pos = [ent["pos"] for ent in members]
+        for pos in dropped:
+            self.assertNotIn(pos, kept_pos)
+        warp = next(ent for ent in vmfpy.Entities if ent.get("targetname") == "warp_here")
+        self.assertEqual(warp["classname"], "info_teleport_destination")
+        self.assertEqual(warp["pos"][2], 5)
+        self.assertNotIn("group_key", warp)
+
+        brushes = vmfpy.Brushes
+        brush_keys = vmfpy.Brush_Group_Keys
+        brush_ents = vmfpy.Brush_Entites
+        sector_ids = vmfpy.Sector_Group_IDs
+        try:
+            vmfpy.Brushes = []
+            vmfpy.Brush_Group_Keys = []
+            vmfpy.Brush_Entites = []
+            vmfpy.Sector_Group_IDs = {}
+            with redirect_stdout(io.StringIO()):
+                text = vmfpy.assemble_vmf()
+        finally:
+            vmfpy.Brushes = brushes
+            vmfpy.Brush_Group_Keys = brush_keys
+            vmfpy.Brush_Entites = brush_ents
+            vmfpy.Sector_Group_IDs = sector_ids
+
+        group_id = members[0]["groupid"]
+        self.assertTrue(all(ent["groupid"] == group_id for ent in members))
+        self.assertEqual(text.count(f'"groupid" "{group_id}"'), 5)
+        self.assertEqual(text.count('"classname" "tp3_sign_world"'), 4)
+        self.assertEqual(text.count('"classname" "prop_static"'), 1)
+        self.assertIn('"text" "MP[n]7[n].25"', text)
+        self.assertEqual(text.count('"text" "MP[n]7[n].25"'), 4)
+        for key, value in (
+            ("spawnflags", "0"),
+            ("text_align_h", "0"),
+            ("text_align_v", "0"),
+            ("text_color", "25 25 25 230"),
+            ("text_color2", "50 50 50 150"),
+            ("text_font", "Impact"),
+            ("text_offset", "0"),
+            ("text_outw", "4"),
+            ("text_res", "128"),
+            ("text_size", "10"),
+            ("text_weight", "1500"),
+        ):
+            self.assertEqual(text.count(f'"{key}" "{value}"'), 4)
+        self.assertIn('"visgroupid" "30"', text)
+        self.assertIn(f'\n    group\n    {{\n        "id" "{group_id}"', text)
 
 
 def _install(names, extra=None):

@@ -587,6 +587,35 @@ def synthesize_entities(Entities):
                 }}
             }}"""
 
+        elif Ent.get("classname", False) == "tp3_sign_world":
+
+            EntityString += f"""entity
+            {{
+                "id" "{get_ID()}"
+                "classname" "tp3_sign_world"
+                "angles" "{Ent["ang"][0]} {Ent["ang"][1]} {Ent["ang"][2]}"
+                "spawnflags" "0"
+                "text" "{Ent.get("text", "")}"
+                "text_align_h" "0"
+                "text_align_v" "0"
+                "text_color" "25 25 25 230"
+                "text_color2" "50 50 50 150"
+                "text_font" "Impact"
+                "text_offset" "0"
+                "text_outw" "4"
+                "text_res" "128"
+                "text_size" "10"
+                "text_weight" "1500"
+                "origin" "{Ent["pos"][0]} {Ent["pos"][1]} {Ent["pos"][2]}"
+                editor
+                {{
+                    "color" "255 180 40"
+                    "visgroupshown" "1"
+                    "visgroupautoshown" "1"{VisgroupData}{_editor_group(Ent)}
+                    "logicalpos" "[0 0]"
+                }}
+            }}"""
+
         elif Ent.get("classname", False) == "tp3_signal_slave":
 
             EntityString += f"""entity
@@ -1115,8 +1144,8 @@ def scatter_bucket(entity):
 
 def _named_group_keys():
 
-    # Sheds and signal masts. A tuple key is not a sector id, so it does
-    # not collide with the sector-group table.
+    # Sheds, signal masts, and mileposts. A tuple key is not a sector id,
+    # so it does not collide with the sector-group table.
     found = []
     seen = set()
 
@@ -1144,8 +1173,8 @@ def _named_group_keys():
 
 def _assign_named_groups(start_id):
 
-    # One Hammer group per shed and per signal mast. Brushes look the id
-    # up from Sector_Group_IDs; entities carry it as groupid.
+    # One Hammer group per shed, signal mast, and milepost. Brushes look
+    # the id up from Sector_Group_IDs; entities carry it as groupid.
     keys = _named_group_keys()
     id_of = {}
     ids = []
@@ -1209,13 +1238,13 @@ def _plan_new_ids():
 
 def _assign_sector_group_ids(group_base, scatter_count):
 
-    # One group per sector that actually emitted a brush. Rank is sorted
-    # sector id, so the numbers do not depend on compile order. They start
-    # after the scatter groups, which keep group_base + 0 .. count-1.
+    # One group per sector that actually emitted a brush. Sector ids are
+    # strings ("3x4x-128"). Tuple keys are named groups, not sectors.
+    # Rank is sorted sector id, so the numbers do not depend on compile
+    # order. They start after the scatter groups, which keep
+    # group_base + 0 .. count-1.
     global Sector_Group_IDs
-    keys = sorted(
-        {key for key in Brush_Group_Keys if (key is not None and isinstance(key, int))}
-    )
+    keys = sorted({key for key in Brush_Group_Keys if isinstance(key, str)})
     Sector_Group_IDs = {}
     sector_ids = []
     for rank, key in enumerate(keys):
