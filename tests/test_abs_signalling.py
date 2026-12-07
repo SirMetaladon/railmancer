@@ -367,7 +367,7 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertTrue(yard)
         self.assertNotIn("block", yard[0]["path"])
 
-    def test_close_switches_are_reported_and_not_repaired(self):
+    def test_close_switches_become_an_interlocking(self):
 
         short = dict(STRAIGHT, Move=[-256, 0, 0], Length=256)
         library = dict(LIBRARY)
@@ -395,15 +395,14 @@ class SwitchLayoutTests(unittest.TestCase):
         ]
         result = plan(props, library)
         self.assertEqual(validate(result), [])
-        self.assertGreaterEqual(result["counts"]["blocks"], 1)
-        self.assertEqual(result["counts"]["signals"], 0)
-        self.assertEqual(len(result["warnings"]), 1)
-        text = result["warnings"][0]
-        self.assertIn("switch_a", text)
-        self.assertIn("switch_b", text)
-        self.assertIn("2048", text)
-        self.assertIn("768", text)
-        self.assertIn("no masts", text)
+        # The short joining straight is inside the interlocking: no detection
+        # block there, and a mast at each exit instead of the old warning.
+        self.assertEqual(result["counts"]["blocks"], 2)
+        self.assertGreater(result["counts"]["signals"], 0)
+        self.assertEqual(result["warnings"], [])
+        xs = [int(text.strip("[]").split()[0]) for text in result["nodes"]]
+        self.assertTrue(xs)
+        self.assertTrue(all(x <= 768 or x >= 2048 for x in xs))
 
     def test_signaled_handmade_track_joins_trackhammer_track(self):
 
