@@ -1,25 +1,21 @@
 """Automatic Trakpak3 ABS for the signaled track network.
 
 Signaled track is every trackhammer prop (logical visgroup 23, New Track)
-plus handmade props in a Hammer visgroup named ``signaled``. Railmancer does
-not create that group. Hidden track is already left out of the import.
+plus handmade props in a Hammer visgroup named ``signaled``. A visgroup
+named ``interlocking`` is signaled too, and each connected set of those
+pieces is one interlocking. Railmancer does not create either group.
+Hidden track is already left out of the import.
 
-Blocks are the pieces of that network between switches. A switch with one
-leg off the network still gets the normal mast set: two heads at the toe,
-a master on the main heel, and a slave on the other heel. The head that
-points off the network, standing on signaled track, owns a feeler block
-over the switch and the unsignaled track beyond it. No signal is placed
-on that feeler or further into dark track. The lever starts thrown when
-the only signaled through route is the diverging leg.
+One signal system covers every site: each signaled switch, and each joint
+where signaled track meets unsignaled track. Sites joined by signaled
+track shorter than ``INTERLOCK_SPAN`` are one interlocking, including a
+single switch. A plain joint that stands alone gets two signals, both on
+the signaled side of the joint. Nothing else is signaled. A plain end of
+track with no dark track beyond has no signal.
 
-A signal stands on the near side of the boundary it guards and faces the
-approaching train. The block it protects is the one beyond that boundary,
-switch included, the way a stop sign stands before an intersection. At a
-toe, the top head is the straight leg and the lower head is the diverging
-leg, and each head keeps its own aspect. At a heel, the main leg carries
-the master and the other leg carries a slave that repeats it. A plain end of track has no signal. A head that points into a block which
-merely ends shows green: nothing is in that block, and there is no lunar
-for "end of unsignaled territory" and no signal facing trains leaving.
+Each head is its own master and keeps its own path. The aligned route is
+the top head. Diverging routes step down a rung. A head that protects a
+block which merely ends shows green. Lunar is the path into a feeler.
 
 Aspects, in order: red when the block ahead is occupied; lunar when the
 path leaves the network; yellow when the next signal is red or lunar;
@@ -27,11 +23,13 @@ flashing yellow when the next signal is yellow; otherwise green. The lever
 is not an input. ``rx.mdl`` Color bodygroup 1 is off, red, flashing red,
 lunar, yellow, flashing yellow, green, flashing green.
 
-Nodes sit on the centerline, with the top at the railhead. A straight
-keeps its ends. A curve is sampled so the chord stays within
-``node_chord_deviation`` (default 32) of the rail. XY snaps to the 16-unit
-grid; Z is the grade, not that grid. The block hull is 96 wide, so 32 is
-still inside the scan.
+Nodes sit on the centerline at the railhead. The RSG mesh puts that
+railhead 8 units below the prop origin, so node z is the origin grade
+minus that constant. A straight keeps its ends. A curve is sampled so the
+chord stays within ``node_chord_deviation`` (default 32) of the rail. XY
+snaps to the 16-unit grid; Z is the grade, not that grid. The block hull
+is 96 wide, so 32 is still inside the scan. Cab-signal points use that
+same railhead, not the signal head.
 """
 
 import json
@@ -46,13 +44,10 @@ HULL_HALF_WIDTH = 48
 NODE_CHORD_DEVIATION = 32
 FEELER_LENGTH = 2000
 BLOCK_BACKOFF = 256
-LATERAL = 96
 MAST_OUT = 64
 HEAD_AHEAD = 16
 CS_DISTANCE = 1024
 MAST_DROP = 16
-BRACKET_SINGLE_Z = 142
-BRACKET_DOUBLE_Z = 144
 HEAD_TOP_Z = 152
 HEAD_LOWER_Z = 96
 # Interlocking masts sit 128 off the rail. The search walks the exit track
@@ -62,7 +57,11 @@ MAST_SCAN = 512.0
 MAST_STEP = 16.0
 RUNG_DROP = 56.0
 ALIGN_DEG = 2.0
-MAX_SLAVES = 2
+# Sites joined by less signaled track than this are one interlocking.
+INTERLOCK_SPAN = 512.0
+# Flat RSG straights and turnouts put their highest rail vertex at local
+# z=-8. The prop origin is that far above the railhead.
+RAILHEAD_BELOW_ORIGIN = 8
 DWARF_MODEL = "models/trakpak3_us/signals/colorlight/dwarf_rx.mdl"
 DWARF_TOP = 16.0
 DWARF_HEIGHT = 24.0
@@ -84,7 +83,6 @@ ASPECT_RED = "Red"
 SIGNAL_MODEL = "models/trakpak3_us/signals/colorlight/rx.mdl"
 MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl"
 BRACKET_SINGLE = "models/trakpak3_us/signals/generic/bracket_1_single.mdl"
-BRACKET_DOUBLE = "models/trakpak3_us/signals/generic/bracket_1_double.mdl"
 SYSTEM_NAME = "abs"
 SIGNAL_TYPE = "rx"
 # Color bodygroup, applied by Trakpak3 as SetBodygroup(1, n) because the
@@ -98,6 +96,7 @@ _BODY = {
 }
 
 SIGNALED_VISGROUP_NAME = "signaled"
+INTERLOCK_VISGROUP_NAME = "interlocking"
 _MINR = re.compile(r"minr(\d+)", re.IGNORECASE)
 
 
@@ -175,10 +174,12 @@ def data_directory(output_dir=None):
     return settings.get("vmf_output_dir")
 
 
-def plan(props, library, signaled_ids=None):
+def plan(props, library, signaled_ids=None, interlocking_ids=None):
     """Blocks, signals, and paths for these props. Does not touch the VMF."""
 
-    pieces = collect_pieces(props, library, signaled_ids or set())
+    pieces = collect_pieces(
+        props, library, signaled_ids or set(), interlocking_ids or set()
+    )
     return compile_network(pieces)
 
 
@@ -199,11 +200,13 @@ def apply(map_name, output_dir=None, props=None, library=None):
     if library is None:
         library = track.track_model_library
     signaled_ids = set()
+    interlocking_ids = set()
     text = ""
     if vmfpy.base_map is not None and vmfpy.base_map.text:
         text = vmfpy.base_map.text
         signaled_ids = vmfparse.visgroup_ids_named(text, SIGNALED_VISGROUP_NAME)
-    result = plan(props, library, signaled_ids)
+        interlocking_ids = vmfparse.visgroup_ids_named(text, INTERLOCK_VISGROUP_NAME)
+    result = plan(props, library, signaled_ids, interlocking_ids)
     if text and vmfpy.base_map is not None:
         vmfpy.base_map.consumed_spans.extend(signal_member_spans(text))
     _throw_levers(result["thrown_levers"])
@@ -254,12 +257,13 @@ def signal_member_spans(text):
     return spans
 
 
-def collect_pieces(props, library, signaled_ids):
+def collect_pieces(props, library, signaled_ids, interlocking_ids=None):
     """Track props with the same endpoint keys the joint census uses.
 
     A switch is three keys: the point, the first (normal) leg, and the
     second (thrown) leg. A plain piece is two. Unsignaled plain pieces stay
     in the list so a switch can see that a leg leaves the signaled network.
+    Props in the interlocking visgroup count as signaled.
     """
 
     pieces = []
@@ -274,8 +278,10 @@ def collect_pieces(props, library, signaled_ids):
         plain = None if routes else _plain_of(data)
         if routes is None and plain is None:
             continue
-        piece = _make_piece(prop, routes, plain, _is_signaled(prop, signaled_ids))
+        manual = _in_visgroups(prop, interlocking_ids or set())
+        piece = _make_piece(prop, routes, plain, _is_signaled(prop, signaled_ids) or manual)
         if piece:
+            piece["manual_interlock"] = manual
             pieces.append(piece)
     return pieces
 
@@ -292,18 +298,11 @@ def compile_network(pieces):
         block = _block_from_chain(pieces, chain, switch_at)
         if block:
             blocks.append(block)
-    clusters = _backoff_blocks(blocks, pieces)
-    for block in blocks:
-        if block.get("cluster"):
-            for index in block.get("pieces") or []:
-                pieces[index]["bridge"] = True
-    groups = _interlocking_groups(pieces, blocks)
-    group_of = {}
-    for members in groups:
-        for index in members:
-            group_of[index] = members
+    groups, internal = _build_interlockings(pieces, blocks)
+    for group in groups:
+        for index in group["switches"]:
             pieces[index]["interlocking"] = True
-    blocks = [block for block in blocks if not _block_inside_group(block, group_of)]
+    blocks = [block for index, block in enumerate(blocks) if index not in internal]
     for block in blocks:
         _mark_direction(block)
     blocks.sort(key=lambda block: block["ends"][block["nb_end"]]["pos"])
@@ -314,18 +313,8 @@ def compile_network(pieces):
 
     feelers = []
     heads = []
-    for block in blocks:
-        for end_index, end in enumerate(block["ends"]):
-            heads.extend(_heads_at(pieces, blocks, block, end_index, feelers))
-    _missing_heels(pieces, blocks, heads)
-    for members in groups:
-        heads.extend(_interlocking_heads(pieces, blocks, members, feelers))
-    _link_interlocking(heads)
-    heads = [
-        head
-        for head in heads
-        if head.get("interlocking") or head.get("switch_index") not in clusters
-    ]
+    for group in groups:
+        heads.extend(_signal_group(pieces, blocks, group, feelers))
     used_feelers = {
         id(head["path"]["feeler"])
         for head in heads
@@ -336,16 +325,13 @@ def compile_network(pieces):
     _name_feelers(blocks, feelers)
     _bind_feelers(heads)
     blocks.extend(feelers)
-    _name_heads(blocks, heads)
+    _name_heads(heads)
     _wire_next(blocks, heads)
 
     signals = {}
-    slaves = []
     paths = {}
     for head in heads:
-        if head["kind"] == "slave":
-            slaves.append(head)
-            continue
+        head["kind"] = "master"
         signals[head["name"]] = head
         paths[head["name"]] = [head["path"]]
 
@@ -367,22 +353,22 @@ def compile_network(pieces):
             "Skips": skips,
         }
     switch_names = {piece["lever"] for piece in pieces if piece["switch"] and piece["lever"]}
-    entities, brushes = _entities(blocks, signals, slaves)
+    entities, brushes = _entities(blocks, signals)
     result = {
         "blocks": blocks,
         "signals": signals,
-        "slaves": slaves,
+        "slaves": [],
         "paths": paths,
         "nodes": [_fmt(pos) for pos in node_list],
         "chains": chains_out,
         "switch_names": switch_names,
         "thrown_levers": thrown,
-        "warnings": _cluster_warnings(pieces, set(clusters) - set(group_of)),
+        "warnings": [],
         "entities": entities,
         "brushes": brushes,
         "counts": {
             "blocks": len(blocks),
-            "signals": len(signals) + len(slaves),
+            "signals": len(signals),
             "nodes": len(node_list),
             "paths": sum(len(item) for item in paths.values()),
         },
@@ -613,8 +599,8 @@ def _logic_graph():
 
 def _appearance(bodygroup):
 
-    # bg2 and bg3 repeat the color on a slave head. A master with no slave
-    # ignores them. Trakpak3 only has two slave slots.
+    # bg2 and bg3 stay in the SigEdit schema. Every head is its own master,
+    # so they repeat this head's color and do not drive another prop.
     return {
         "cycle1": "",
         "skin1": "",
@@ -647,7 +633,7 @@ def _path_document(paths):
     return document
 
 
-def _entities(blocks, signals, slaves):
+def _entities(blocks, signals):
 
     entities = []
     brushes = []
@@ -667,42 +653,12 @@ def _entities(blocks, signals, slaves):
             }
         )
     masts = {}
-    ordered = list(signals.values()) + list(slaves)
+    ordered = list(signals.values())
     for head in ordered:
         key = head["mast_key"]
         masts.setdefault(key, []).append(head)
     for key in sorted(masts, key=lambda item: (item[0], item[1], item[2])):
-        group = masts[key]
-        sample = group[0]
-        group_key = ("mast", key)
-        if sample.get("interlocking"):
-            _append_interlocking_entities(entities, brushes, group, group_key)
-            continue
-        entities.append(
-            {
-                "classname": "prop_static",
-                "mdl": MAST_MODEL,
-                "pos": sample["mast"],
-                "ang": (0, _angle(sample["yaw"]), 0),
-                "skin": 0,
-                "visgroup": vmfpy.VISGROUP_SIGNALS,
-                "group_key": group_key,
-            }
-        )
-        entities.append(
-            {
-                "classname": "prop_static",
-                "mdl": BRACKET_DOUBLE if len(group) > 1 else BRACKET_SINGLE,
-                "pos": sample["bracket"],
-                "ang": (0, _angle(sample["yaw"]), 0),
-                "skin": 0,
-                "visgroup": vmfpy.VISGROUP_SIGNALS,
-                "group_key": group_key,
-            }
-        )
-        for head in sorted(group, key=lambda item: -item["pos"][2]):
-            head["group_key"] = group_key
-            entities.append(_head_entity(head))
+        _append_interlocking_entities(entities, brushes, masts[key], ("mast", key))
     return entities, brushes
 
 
@@ -710,20 +666,7 @@ def _head_entity(head):
 
     yaw = _angle(head["yaw"])
     cs = head["cs_pos"]
-    if head["kind"] == "slave":
-        return {
-            "classname": "tp3_signal_slave",
-            "targetname": head["name"],
-            "pos": head["pos"],
-            "ang": (0, yaw, 0),
-            "mdl": head.get("mdl") or SIGNAL_MODEL,
-            "skin": 0,
-            "dn_powered": "2",
-            "up_powered": "0",
-            "visgroup": vmfpy.VISGROUP_SIGNALS,
-            "group_key": head.get("group_key"),
-        }
-    entity = {
+    return {
         "classname": "tp3_signal_master",
         "targetname": head["name"],
         "pos": head["pos"],
@@ -744,11 +687,6 @@ def _head_entity(head):
         "visgroup": vmfpy.VISGROUP_SIGNALS,
         "group_key": head.get("group_key"),
     }
-    if head.get("slave_names"):
-        entity["slave_1"] = head["slave_names"][0]
-        if len(head["slave_names"]) > 1:
-            entity["slave_2"] = head["slave_names"][1]
-    return entity
 
 
 def _throw_levers(names):
@@ -771,242 +709,6 @@ def _mark_lever(entity, names):
         return
     if entity.get("lever") in names:
         entity["targetstate"] = "1"
-
-
-def _heads_at(pieces, blocks, block, end_index, feelers):
-
-    end = block["ends"][end_index]
-    switched = end.get("switch")
-    if switched and pieces[switched[0]].get("interlocking"):
-        return []
-    if end.get("layout"):
-        return _switch_heads(pieces, blocks, block, end_index, feelers)
-    # A plain end of the rails is just the end. No mast faces trains
-    # leaving, and none guards a block that is not there. A head at the
-    # other end, pointing into this block, stays green because the path
-    # speed is full and there is no next signal.
-    if end.get("switch") or _dark_beyond(pieces, end["key"]):
-        feeler = _feeler_from_end(pieces, end, feelers)
-        return [
-            _protecting_head(block, end_index, block, end_index, False, "entrance"),
-            _feeler_head(block, end_index, feeler, False, None, 0, "exit"),
-        ]
-    return []
-
-
-def _switch_heads(pieces, blocks, block, end_index, feelers):
-
-    end = block["ends"][end_index]
-    switch_index, leg = end["switch"]
-    switch = pieces[switch_index]
-    if leg == 0:
-        built = []
-        for other, diverging in ((1, False), (2, True)):
-            owner = _signaled_owner(pieces, switch["ends"][other])
-            target = _block_of_owner(blocks, owner) if owner else None
-            if target is None:
-                if _dark_beyond(pieces, switch["ends"][other]):
-                    feeler = _feeler_for_leg(pieces, switch, switch_index, other, feelers)
-                    # Both toe heads share the toe mast. `other` is only which route.
-                    head = _feeler_head(block, end_index, feeler, diverging, switch, 0, "head", switch_index)
-                else:
-                    # The leg just ends. Green, no feeler, no lunar.
-                    head = _ending_head(block, end_index, diverging, switch, 0, "head", switch_index)
-                head["name_key"] = ("fy", switch_index, other)
-                head["leg"] = 0
-                built.append(head)
-            else:
-                far_block, far_end = target
-                head = _protecting_head(
-                    block,
-                    end_index,
-                    far_block,
-                    far_end,
-                    diverging,
-                    "head",
-                    switch=switch,
-                    leg=0,
-                )
-                head["switch_index"] = switch_index
-                head["leg"] = 0
-                built.append(head)
-        return built
-    owner = _signaled_owner(pieces, switch["ends"][0])
-    target = _block_of_owner(blocks, owner) if owner else None
-    if target is None:
-        if _dark_beyond(pieces, switch["ends"][0]):
-            feeler = _feeler_for_leg(pieces, switch, switch_index, 0, feelers)
-            head = _feeler_head(block, end_index, feeler, False, switch, leg, "heel", switch_index)
-            head["protect"] = ("feeler", switch_index)
-        else:
-            head = _ending_head(block, end_index, False, switch, leg, "heel", switch_index)
-        return [head]
-    far_block, far_end = target
-    head = _protecting_head(
-        block,
-        end_index,
-        far_block,
-        far_end,
-        False,
-        "heel",
-        switch=switch,
-        leg=leg,
-    )
-    head["switch_index"] = switch_index
-    return [head]
-
-
-def _protecting_head(stand_block, stand_end, far_block, far_end, diverging, role, switch=None, leg=0):
-
-    head_z = HEAD_LOWER_Z if diverging else HEAD_TOP_Z
-    placed = _placement(stand_block, stand_end, head_z, switch, leg, role)
-    path = {
-        "speed": SPEED_FULL,
-        "divergence": bool(diverging),
-        "switchlist": {},
-        "block": far_block["name"],
-    }
-    return {
-        "kind": "master",
-        "role": role,
-        "diverging": bool(diverging),
-        "stand": (stand_block["id"], stand_end),
-        "protect": (far_block["id"], far_end),
-        "leg": leg,
-        "path": path,
-        "slave_names": [],
-        **placed,
-    }
-
-
-def _ending_head(block, end_index, diverging, switch, leg, role, switch_index):
-
-    head_z = HEAD_LOWER_Z if diverging else HEAD_TOP_Z
-    placed = _placement(block, end_index, head_z, switch, leg, role)
-    return {
-        "kind": "master",
-        "role": role,
-        "diverging": bool(diverging),
-        "stand": (block["id"], end_index),
-        "protect": None,
-        "leg": leg,
-        "path": {
-            "speed": SPEED_FULL,
-            "divergence": bool(diverging),
-            "switchlist": {},
-        },
-        "slave_names": [],
-        "switch_index": switch_index,
-        **placed,
-    }
-
-
-def _feeler_head(block, end_index, feeler, diverging, switch, leg, role, switch_index=None):
-
-    # Stands on signaled track and points off it. The feeler has no signal of
-    # its own, and nothing is placed where the feeler runs out of budget.
-    head_z = HEAD_LOWER_Z if diverging else HEAD_TOP_Z
-    placed = _placement(block, end_index, head_z, switch, leg, role)
-    path = {
-        "speed": SPEED_RESTRICTED,
-        "divergence": bool(diverging),
-        "switchlist": {},
-    }
-    if feeler is not None:
-        path["feeler"] = feeler
-    return {
-        "kind": "master",
-        "role": role,
-        "diverging": bool(diverging),
-        "stand": (block["id"], end_index),
-        "protect": None,
-        "leg": leg,
-        "path": path,
-        "slave_names": [],
-        "switch_index": switch_index,
-        **placed,
-    }
-
-
-def _missing_heels(pieces, blocks, heads):
-    """A yard heel is a slave of the main-leg master, not a feeler signal.
-
-    It stands at that switch leg. It does not sprout more signals down the
-    unsignaled track.
-    """
-
-    present = {
-        (head.get("switch_index"), head.get("leg"))
-        for head in heads
-        if head.get("role") == "heel"
-    }
-    for index, piece in enumerate(pieces):
-        if not piece["switch"] or piece.get("interlocking"):
-            continue
-        owners = []
-        for leg in range(3):
-            owners.append(_signaled_owner(pieces, piece["ends"][leg]))
-        signaled = {leg for leg, owner in enumerate(owners) if owner}
-        if len(signaled) < 2 or 0 not in signaled:
-            continue
-        toe = _block_of_owner(blocks, owners[0])
-        if not toe:
-            continue
-        for leg in (1, 2):
-            if leg in signaled or (index, leg) in present:
-                continue
-            heads.append(_geometric_heel(pieces, piece, index, leg, toe))
-
-
-def _geometric_heel(pieces, switch, index, leg, toe_target):
-
-    far_block, far_end = toe_target
-    anchor = switch["positions"][leg]
-    toe = switch["positions"][0]
-    face = _unit((anchor[0] - toe[0], anchor[1] - toe[1]))
-    if face == (0.0, 0.0):
-        face = (-1.0, 0.0)
-    lateral = _lateral(face, switch, leg)
-    rail_z = float(anchor[2])
-    mast_xy = (
-        anchor[0] + face[0] * MAST_OUT + lateral[0] * LATERAL,
-        anchor[1] + face[1] * MAST_OUT + lateral[1] * LATERAL,
-    )
-    yaw = _angle(_yaw_facing(face))
-    mast = (_snap_component(mast_xy[0]), _snap_component(mast_xy[1]), rail_z - MAST_DROP)
-    # Snap the mast only. Snapping the head as well pulls it onto the axis
-    # whenever the yaw is within about 30 degrees of one.
-    ahead = _rotate_xy(HEAD_AHEAD, 0.0, yaw)
-    head = (mast[0] + ahead[0], mast[1] + ahead[1], int(round(rail_z + HEAD_TOP_Z)))
-    rail = _cs_from_leg(pieces, switch, leg, face, anchor)
-    return {
-        "kind": "master",
-        "role": "heel",
-        "diverging": False,
-        "stand": ("sw", index, leg),
-        "protect": (far_block["id"], far_end),
-        "leg": leg,
-        "switch_index": index,
-        "path": {
-            "speed": SPEED_FULL,
-            "divergence": False,
-            "switchlist": {},
-            "block": far_block["name"],
-        },
-        "slave_names": [],
-        "mast": mast,
-        "bracket": (mast[0], mast[1], rail_z + BRACKET_SINGLE_Z),
-        "pos": head,
-        "yaw": yaw,
-        "cs_pos": (
-            _snap_component(rail[0]),
-            _snap_component(rail[1]),
-            int(round(float(rail[2]) + HEAD_TOP_Z)),
-        ),
-        "mast_key": (900000 + index, leg, 3),
-        "face": face,
-        "head_offset": (float(HEAD_AHEAD), 0.0),
-    }
 
 
 def _name_feelers(blocks, feelers):
@@ -1045,273 +747,59 @@ def _chain_ids(node_id, positions, skips):
     return kept, kept_flags
 
 
-def _placement(block, end_index, head_z, switch, leg, role):
+def _name_heads(heads):
 
-    end = block["ends"][end_index]
-    into = _unit(end["into"])
-    if role == "entrance":
-        face = _neg(into)
-        rail = _outward_rail(block, end_index, CS_DISTANCE)
-    else:
-        face = into
-        rail = _inward_rail(block, end_index, CS_DISTANCE)
-    if face == (0.0, 0.0):
-        face = (1.0, 0.0)
-    lateral = _lateral(face, switch, leg)
-    # The mast stays 64 from the switch joint. Backoff moves only the block
-    # end, which is what cs_pos is measured from.
-    anchor = end.get("joint") or end["pos"]
-    rail_z = float(anchor[2])
-    mast_xy = (
-        anchor[0] + face[0] * MAST_OUT + lateral[0] * LATERAL,
-        anchor[1] + face[1] * MAST_OUT + lateral[1] * LATERAL,
-    )
-    yaw = _angle(_yaw_facing(face))
-    mast = (_snap_component(mast_xy[0]), _snap_component(mast_xy[1]), rail_z - MAST_DROP)
-    ahead = _rotate_xy(HEAD_AHEAD, 0.0, yaw)
-    head = (mast[0] + ahead[0], mast[1] + ahead[1], int(round(rail_z + head_z)))
-    bracket_z = rail_z + (BRACKET_DOUBLE_Z if role == "head" and leg == 0 else BRACKET_SINGLE_Z)
-    # A toe with one head still uses the single bracket. The double bracket
-    # is applied later, when two heads share the mast. The bracket shares
-    # the mast origin; only its height changes, so the yaw does not move it.
-    bracket = (mast[0], mast[1], bracket_z)
-    cs = (
-        _snap_component(rail[0]),
-        _snap_component(rail[1]),
-        int(round(float(rail[2]) + head_z)),
-    )
-    mast_key = (block["id"], end_index, 0 if role == "entrance" else 1 if role == "exit" else 2)
-    return {
-        "mast": mast,
-        "bracket": bracket,
-        "pos": head,
-        "yaw": yaw,
-        "cs_pos": cs,
-        "mast_key": mast_key,
-        "face": face,
-        "head_offset": (float(HEAD_AHEAD), 0.0),
-    }
-
-
-def _name_heads(blocks, heads):
-
-    by_protect = {}
-    for head in heads:
-        if head.get("role") == "interlocking":
-            continue
-        if head["role"] != "heel" or not head["protect"]:
-            continue
-        by_protect.setdefault(head["protect"], []).append(head)
-    for group in by_protect.values():
-        group.sort(key=lambda head: head["leg"])
-        master = group[0]
-        slaves = group[1:]
-        # Trakpak3 gives a master two slave slots. A further approach to the
-        # same block stays its own master with the same path, so it shows
-        # the same aspect.
-        linked = slaves[:2]
-        for extra in slaves[2:]:
-            extra["role"] = "head"
-        master["slave_names"] = []
-        for slave in linked:
-            slave["kind"] = "slave"
-            slave["master"] = master
-        master["_slaves"] = linked
-
-    for head in heads:
-        if head.get("role") == "interlocking" or head["kind"] == "slave":
-            continue
-        if head.get("name"):
-            continue
-        if head.get("name_key"):
-            head["name"] = "sig_fy_%s_%s" % (head["name_key"][1], head["name_key"][2])
-        elif isinstance(head.get("protect"), tuple) and not isinstance(head["protect"][0], int):
-            head["name"] = "sig_fy_toe_%s" % head["protect"][1]
-        elif head["role"] == "exit":
-            head["name"] = _exit_name(blocks[head["stand"][0]], head["stand"][1])
-        else:
-            block_id, end_index = head["protect"]
-            head["name"] = _entry_name(blocks[block_id], end_index)
     seen = {}
     for head in heads:
-        if head.get("role") == "interlocking" or head["kind"] == "slave":
-            continue
+        if not head.get("name"):
+            head["name"] = "sig_%s" % head.get("ordinal", 0)
         count = seen.get(head["name"], 0)
         seen[head["name"]] = count + 1
         if count:
-            head["name"] = f"{head['name']}_{count + 1}"
-    for head in heads:
-        if head.get("role") == "interlocking" or head["kind"] != "slave":
-            continue
-        master = head["master"]
-        slot = master["slave_names"]
-        suffix = "_slave" if not slot else f"_slave{len(slot) + 1}"
-        head["name"] = master["name"] + suffix
-        # A second slave is slave_2 in the FGD, and the first keeps _slave
-        # so a single heel matches the hand-built name.
-        if len(slot) == 1:
-            head["name"] = master["name"] + "_slave2"
-        slot.append(head["name"])
-
-
-def _entry_name(block, end_index):
-
-    number = block["number"]
-    if end_index == block["nb_end"]:
-        return f"sig_nb_{number}"
-    return f"sig_sb_{number}"
-
-
-def _exit_name(block, end_index):
-
-    number = block["number"]
-    # Leaving through the northbound end is a southbound move.
-    if end_index == block["nb_end"]:
-        return f"sig_sb_{number}_out"
-    return f"sig_nb_{number}_out"
+            head["name"] = "%s_%s" % (head["name"], count + 1)
 
 
 def _wire_next(blocks, heads):
 
     by_stand = {}
     for head in heads:
-        if head["role"] == "entrance":
-            continue
-        # A slave repeats its master. Trains on that leg take the master's
-        # aspect as their next signal, so the stand maps to the master.
-        shown = head["master"] if head["kind"] == "slave" else head
-        by_stand.setdefault(head["stand"], []).append(shown)
+        stand = head.get("stand")
+        if isinstance(stand, tuple) and len(stand) == 2 and isinstance(stand[0], int):
+            by_stand.setdefault(stand, []).append(head)
+    named = {block["name"]: block for block in blocks if block.get("name")}
     for head in heads:
-        protect = head.get("protect")
-        if (
-            head["kind"] == "slave"
-            or head["role"] == "exit"
-            or not protect
-            or not isinstance(protect[0], int)
-        ):
+        block = named.get(head["path"].get("block"))
+        enter = head.get("enter_end")
+        if block is None or block.get("feeler") or enter is None:
             continue
-        block_id, entry_end = protect
-        other = 1 - entry_end
-        chosen = _primary(by_stand.get((block_id, other)) or [])
+        other = 1 - enter
+        chosen = None
+        into = block["ends"][other]["into"]
+        for candidate in by_stand.get((block["id"], other), []):
+            if _dot(candidate.get("face") or (0.0, 0.0), into) > 0.5:
+                chosen = candidate
+                break
         if chosen:
             head["path"]["nextsignal"] = chosen["name"]
 
 
-def _primary(heads):
-
-    plain = [head for head in heads if not head["diverging"]]
-    pool = plain or list(heads)
-    if not pool:
-        return None
-    return pool[0]
-
-
-def _lateral(face, switch, leg):
-
-    right = (-face[1], face[0])
-    if switch is None:
-        return right
-    toe = switch["positions"][0]
-    main = switch["positions"][1]
-    diverge = switch["positions"][2]
-    main_dir = _unit((main[0] - toe[0], main[1] - toe[1]))
-    div_dir = _unit((diverge[0] - toe[0], diverge[1] - toe[1]))
-    if main_dir == (0.0, 0.0):
-        return right
-    cross = main_dir[0] * div_dir[1] - main_dir[1] * div_dir[0]
-    if cross >= 0:
-        diverge_side = (-main_dir[1], main_dir[0])
-    else:
-        diverge_side = (main_dir[1], -main_dir[0])
-    if leg == 2:
-        want = diverge_side
-    else:
-        want = (-diverge_side[0], -diverge_side[1])
-    left = (face[1], -face[0])
-    if _dot(left, want) > _dot(right, want):
-        return left
-    return right
-
-
-def _backoff_blocks(blocks, pieces):
-
-    # Two signaled switches with nothing between them used to raise.
-    # Those switches are a cluster: the block and its nodes stay, and no
-    # mast is built for either switch. The warning names the levers.
-    backoff = block_backoff()
-    clusters = set()
-    if backoff <= 0:
-        return clusters
-    for block in blocks:
-        ends = block["ends"]
-        switched = [end for end in ends if end.get("switch")]
-        for end in switched:
-            end["joint"] = end["pos"]
-        length = _polyline_length(block["polyline"])
-        if len(switched) == 2 and length - 2 * backoff <= 0:
-            for end in switched:
-                clusters.add(end["switch"][0])
-            block["cluster"] = True
-            continue
-        segments = block.get("segments") or [(block["polyline"], 0)]
-        if ends[0].get("switch"):
-            segments = _trim_segments(segments, backoff, from_end=False)
-        if ends[1].get("switch"):
-            segments = _trim_segments(segments, backoff, from_end=True)
-        polyline = _segments_polyline(segments)
-        if len(polyline) < 2:
-            for end in switched:
-                clusters.add(end["switch"][0])
-            block["cluster"] = True
-            continue
-        nodes = _chain_nodes(segments, ends[0]["into"])
-        if len(nodes) < 2 or nodes[0] == nodes[-1]:
-            for end in switched:
-                clusters.add(end["switch"][0])
-            block["cluster"] = True
-            continue
-        block["segments"] = segments
-        block["polyline"] = polyline
-        block["nodes"] = nodes
-        ends[0]["pos"] = nodes[0]
-        ends[1]["pos"] = nodes[-1]
-    return clusters
-
-
-def _cluster_warnings(pieces, clusters):
-
-    if not clusters:
-        return []
-    bits = []
-    for index in sorted(clusters):
-        piece = pieces[index]
-        lever = piece["lever"] or "(no lever)"
-        pos = piece["positions"][0]
-        bits.append("%s at (%.0f %.0f %.0f)" % (lever, pos[0], pos[1], pos[2]))
-    return [
-        "ABS signalling: connected signaled switches, no masts placed. "
-        + " and ".join(bits)
-    ]
-
-
 def _trim_segments(segments, distance, from_end):
 
-    segs = [(list(points), radius) for points, radius in segments]
+    # Trim the combined polyline. _extend drops the shared joint, so a
+    # following straight is stored as one point and its length lives in the
+    # gap. Trimming each segment on its own never sees that gap and deletes
+    # the run.
+    points = _segments_polyline(segments)
+    if len(points) < 2:
+        return []
     if from_end:
-        segs = [(list(reversed(points)), radius) for points, radius in reversed(segs)]
-    remain = float(distance)
-    out = []
-    for points, radius in segs:
-        if remain <= 1e-6:
-            out.append((points, radius))
-            continue
-        trimmed, used = _drop_prefix(points, remain)
-        remain -= used
-        if len(trimmed) >= 2 or (trimmed and remain <= 1e-6):
-            out.append((trimmed, radius))
+        points = list(reversed(points))
+    trimmed, _used = _drop_prefix(points, distance)
     if from_end:
-        out = [(list(reversed(points)), radius) for points, radius in reversed(out)]
-    return [(points, radius) for points, radius in out if len(points) >= 2]
+        trimmed = list(reversed(trimmed))
+    if len(trimmed) < 2:
+        return []
+    return [(trimmed, 0)]
 
 
 def _drop_prefix(points, distance):
@@ -1417,7 +905,13 @@ def _collapse_walk(nodes, skips):
     flags = []
     count = len(nodes)
     for index, point in enumerate(nodes):
-        grid = _snap_point(point)
+        # These points were already dropped to the railhead. Snapping again
+        # would take another 8 units off.
+        grid = (
+            _snap_component(point[0]),
+            _snap_component(point[1]),
+            int(round(float(point[2]))),
+        )
         if cleaned and grid == cleaned[-1]:
             continue
         if cleaned:
@@ -2253,6 +1747,16 @@ def _plain_of(data):
     return None
 
 
+def _in_visgroups(prop, ids):
+
+    if not ids:
+        return False
+    have = {str(item) for item in (prop.get("visgroups") or [])}
+    if prop.get("visgroup") not in (None, ""):
+        have.add(str(prop["visgroup"]))
+    return bool(have & {str(item) for item in ids})
+
+
 def _is_signaled(prop, signaled_ids):
 
     # A generated parallel track can stay in New Track and still be outside
@@ -2329,58 +1833,6 @@ def _end_links(pieces):
     return found
 
 
-def _interlocking_groups(pieces, blocks):
-
-    # A lone signaled switch stays on the existing toe and heel masts.
-    # Two or more that share a joint, or a block too short to hold nodes,
-    # are one interlocking.
-    switches = [index for index, piece in enumerate(pieces) if piece["switch"] and piece["signaled"]]
-    parent = {index: index for index in switches}
-
-    def find(index):
-        while parent[index] != index:
-            parent[index] = parent[parent[index]]
-            index = parent[index]
-        return index
-
-    def union(left, right):
-        ra, rb = find(left), find(right)
-        if ra != rb:
-            parent[rb] = ra
-
-    for hits in _end_links(pieces).values():
-        joined = [index for index, _leg in hits if index in parent]
-        for other in joined[1:]:
-            union(joined[0], other)
-    for block in blocks:
-        if not block.get("cluster"):
-            continue
-        joined = []
-        for end in block["ends"]:
-            sw = end.get("switch")
-            if sw and sw[0] in parent:
-                joined.append(sw[0])
-        for other in joined[1:]:
-            union(joined[0], other)
-    buckets = {}
-    for index in switches:
-        buckets.setdefault(find(index), []).append(index)
-    return [sorted(members) for members in buckets.values() if len(members) >= 2]
-
-
-def _block_inside_group(block, group_of):
-
-    if not block.get("cluster"):
-        return False
-    owners = []
-    for end in block["ends"]:
-        sw = end.get("switch")
-        if not sw or sw[0] not in group_of:
-            return False
-        owners.append(group_of[sw[0]])
-    return len(owners) >= 2 and all(owner is owners[0] for owner in owners)
-
-
 def _outward_port(piece, leg):
 
     # Direction leaving the switch through this port, away from the frog.
@@ -2403,114 +1855,211 @@ def _outward_port(piece, leg):
     return heading
 
 
-def _port_is_exit(pieces, links, group, index, leg):
+def _build_interlockings(pieces, blocks):
 
-    # Open ports, ports that meet track outside the plant, and a toe whose
-    # only in-plant neighbor is a diverging leg. That last one is the
-    # crossover tail: the straight track ends and the other switch ties in.
+    # Sites are signaled switches and plain joints where signaled track
+    # meets unsignaled track. Track shorter than INTERLOCK_SPAN merges the
+    # sites it joins. A visgroup named interlocking forces its whole
+    # connected set, plus any site it touches, into one plant.
+    parent = {}
+
+    def find(item):
+        parent.setdefault(item, item)
+        while parent[item] != item:
+            parent[item] = parent[parent[item]]
+            item = parent[item]
+        return item
+
+    def union(left, right):
+        ra, rb = find(left), find(right)
+        if ra != rb:
+            parent[rb] = ra
+
+    switches = [
+        index
+        for index, piece in enumerate(pieces)
+        if piece["switch"] and piece["signaled"]
+    ]
+    for index in switches:
+        find(("sw", index))
+    joint_at = set()
+    for bi, block in enumerate(blocks):
+        for ei, end in enumerate(block["ends"]):
+            if end.get("switch"):
+                continue
+            if _dark_beyond(pieces, end["key"]):
+                joint_at.add((bi, ei))
+                find(("jn", bi, ei))
+    links = _end_links(pieces)
+    for hits in links.values():
+        joined = [
+            index
+            for index, _leg in hits
+            if pieces[index]["switch"] and pieces[index]["signaled"]
+        ]
+        for other in joined[1:]:
+            union(("sw", joined[0]), ("sw", other))
+    internal = set()
+    for bi, block in enumerate(blocks):
+        if _polyline_length(block["polyline"]) >= INTERLOCK_SPAN:
+            continue
+        sites = []
+        for ei, end in enumerate(block["ends"]):
+            sw = end.get("switch")
+            if sw and pieces[sw[0]]["signaled"]:
+                sites.append(("sw", sw[0]))
+            elif (bi, ei) in joint_at:
+                sites.append(("jn", bi, ei))
+        if len(sites) < 2:
+            continue
+        for other in sites[1:]:
+            union(sites[0], other)
+        internal.add(bi)
+
+    manual = [index for index, piece in enumerate(pieces) if piece.get("manual_interlock")]
+    seen = set()
+    manual_comps = []
+    for start in manual:
+        if start in seen:
+            continue
+        comp = set()
+        stack = [start]
+        while stack:
+            cur = stack.pop()
+            if cur in seen or not pieces[cur].get("manual_interlock"):
+                continue
+            seen.add(cur)
+            comp.add(cur)
+            for leg in range(len(pieces[cur]["ends"])):
+                for ni, _nleg in links.get(pieces[cur]["ends"][leg], []):
+                    if ni not in seen and pieces[ni].get("manual_interlock"):
+                        stack.append(ni)
+        if not comp:
+            continue
+        manual_comps.append(comp)
+        anchor = ("man", min(comp))
+        find(anchor)
+        for index in comp:
+            if pieces[index]["switch"] and pieces[index]["signaled"]:
+                union(anchor, ("sw", index))
+            for leg in range(len(pieces[index]["ends"])):
+                for ni, _nleg in links.get(pieces[index]["ends"][leg], []):
+                    if pieces[ni]["switch"] and pieces[ni]["signaled"]:
+                        union(anchor, ("sw", ni))
+        for bi, block in enumerate(blocks):
+            owned = block.get("pieces") or []
+            if owned and all(index in comp for index in owned):
+                internal.add(bi)
+                for ei, end in enumerate(block["ends"]):
+                    sw = end.get("switch")
+                    if sw and pieces[sw[0]]["signaled"]:
+                        union(anchor, ("sw", sw[0]))
+
+    root_pieces = {}
+    for index in switches:
+        root_pieces.setdefault(find(("sw", index)), set()).add(index)
+    for comp in manual_comps:
+        root_pieces.setdefault(find(("man", min(comp))), set()).update(comp)
+    for bi in internal:
+        block = blocks[bi]
+        sites = []
+        for ei, end in enumerate(block["ends"]):
+            sw = end.get("switch")
+            if sw and pieces[sw[0]]["signaled"]:
+                sites.append(("sw", sw[0]))
+            elif (bi, ei) in joint_at:
+                sites.append(("jn", bi, ei))
+        if sites:
+            root = find(sites[0])
+        else:
+            owned = [
+                index
+                for index in (block.get("pieces") or [])
+                if pieces[index].get("manual_interlock")
+            ]
+            if not owned:
+                continue
+            root = find(("man", min(owned)))
+        bucket = root_pieces.setdefault(root, set())
+        bucket.update(block.get("pieces") or [])
+        for site in sites:
+            if site[0] == "sw":
+                bucket.add(site[1])
+
+    groups = []
+    used = set()
+    for root, members in root_pieces.items():
+        if not members:
+            continue
+        used.add(root)
+        groups.append(
+            {
+                "switches": {
+                    index
+                    for index in members
+                    if pieces[index]["switch"] and pieces[index]["signaled"]
+                },
+                "pieces": set(members),
+                "joints": [],
+            }
+        )
+    for bi, ei in sorted(joint_at):
+        if bi in internal:
+            continue
+        root = find(("jn", bi, ei))
+        if root in used:
+            continue
+        groups.append({"switches": set(), "pieces": set(), "joints": [(blocks[bi], ei)]})
+        used.add(root)
+    return groups, internal
+
+
+def _port_leads_out(pieces, links, group, index, leg):
+
     key = pieces[index]["ends"][leg]
     switches = []
-    bridges = []
-    outside = []
+    inside = False
+    outside = False
     for ni, nleg in links.get(key, []):
         if (ni, nleg) == (index, leg):
             continue
-        other = pieces[ni]
-        if other["switch"] and ni in group:
-            switches.append(nleg)
-        elif other.get("bridge"):
-            bridges.append(ni)
+        if ni in group:
+            inside = True
+            if pieces[ni]["switch"]:
+                switches.append(nleg)
         else:
-            outside.append(ni)
-    if outside or not (switches or bridges):
+            outside = True
+    if outside or not inside:
         return True
-    if leg == 0 and switches and all(nleg == 2 for nleg in switches) and not bridges:
+    # Crossover tail: the straight ends and the other switch ties in on
+    # the diverging leg. That toe is still an entrance.
+    if (
+        pieces[index]["switch"]
+        and leg == 0
+        and switches
+        and all(nleg == 2 for nleg in switches)
+    ):
         return True
     return False
 
 
-def _bridge_targets(pieces, links, group, plain_index, entered_end):
+def _travel_out(piece, leg):
 
-    other = 1 - entered_end
-    found = []
-    for ni, nleg in links.get(pieces[plain_index]["ends"][other], []):
-        if pieces[ni]["switch"] and ni in group:
-            found.append((ni, nleg))
-    return found
-
-
-def _depart(pieces, links, group, index, leg):
-
-    # Where a train goes after leaving this switch through `leg`.
-    if _port_is_exit(pieces, links, group, index, leg):
-        return [("exit", (index, leg), 0.0)]
-    travel = _outward_port(pieces[index], leg)
-    steps = []
-    for ni, nleg in links.get(pieces[index]["ends"][leg], []):
-        if (ni, nleg) == (index, leg):
-            continue
-        other = pieces[ni]
-        if other.get("bridge"):
-            into = _unit(other["outward"][nleg])
-            if _dot(travel, into) <= 0.2:
-                continue
-            for target in _bridge_targets(pieces, links, group, ni, nleg):
-                kind = "exit" if _port_is_exit(pieces, links, group, target[0], target[1]) else "enter"
-                steps.append((kind, target, _polyline_length(_centerline(other))))
-            continue
-        if not other["switch"] or ni not in group:
-            steps.append(("exit", (index, leg), 0.0))
-            continue
-        if _dot(travel, _neg(_outward_port(other, nleg))) <= 0.2:
-            continue
-        kind = "exit" if _port_is_exit(pieces, links, group, ni, nleg) else "enter"
-        steps.append((kind, (ni, nleg), 0.0))
-    if not steps:
-        steps.append(("exit", (index, leg), 0.0))
-    return steps
+    if piece["switch"]:
+        return _outward_port(piece, leg)
+    away = _neg(piece["outward"][leg])
+    if away == (0.0, 0.0):
+        return (1.0, 0.0)
+    return _unit(away)
 
 
-def _port_span(piece, entered, leave):
+def _feeler_for_port(pieces, index, leg, feelers):
 
-    leg = leave or entered
-    if not leg:
-        return 0.0
-    return _polyline_length(_leg_polyline(piece, leg)[0])
-
-
-def _routes_from(pieces, links, group, start):
-
-    found = {}
-
-    def walk(sw, entered, used, length, levers):
-        leaves = (1, 2) if entered == 0 else (0,)
-        for leg in leaves:
-            span = _port_span(pieces[sw], entered, leg)
-            thrown = bool(leg == 2 or entered == 2)
-            base = dict(levers)
-            lever = pieces[sw]["lever"]
-            if lever:
-                base[lever] = thrown
-            for kind, payload, extra in _depart(pieces, links, group, sw, leg):
-                if kind == "exit":
-                    if payload == start:
-                        continue
-                    item = found.get(payload)
-                    total = length + span + extra
-                    if item is None or total < item["length"]:
-                        found[payload] = {
-                            "dest": payload,
-                            "length": total,
-                            "switchlist": base,
-                        }
-                    continue
-                nsw, nleg = payload
-                if nsw in used:
-                    continue
-                walk(nsw, nleg, used | {nsw}, length + span + extra, base)
-
-    walk(start[0], start[1], {start[0]}, 0.0, {})
-    return list(found.values())
+    piece = pieces[index]
+    if piece["switch"]:
+        return _feeler_for_leg(pieces, piece, index, leg, feelers)
+    end = {"pos": piece["positions"][leg], "key": piece["ends"][leg]}
+    return _feeler_from_end(pieces, end, feelers)
 
 
 def _outside_block(blocks, pieces, index, leg):
@@ -2531,23 +2080,41 @@ def _exit_guide(block, end_index):
     return points
 
 
-def _interlocking_heads(pieces, blocks, members, feelers):
+def _signal_group(pieces, blocks, group, feelers):
 
-    group = set(members)
+    heads = []
+    if group["pieces"]:
+        heads.extend(_plant_heads(pieces, blocks, group, feelers))
+    for block, end_index in group["joints"]:
+        heads.extend(_plain_joint_heads(pieces, block, end_index, feelers))
+    return heads
+
+
+def _plant_heads(pieces, blocks, group, feelers):
+
+    member = set(group["pieces"])
     links = _end_links(pieces)
     exits = []
-    for index in members:
-        for leg in range(3):
-            if _port_is_exit(pieces, links, group, index, leg):
+    for index in sorted(member):
+        legs = 3 if pieces[index]["switch"] else 2
+        for leg in range(legs):
+            if _port_leads_out(pieces, links, member, index, leg):
                 exits.append((index, leg))
     described = []
     for index, leg in exits:
+        piece = pieces[index]
         block, end_index = _outside_block(blocks, pieces, index, leg)
         feeler = None
-        if block is None and _dark_beyond(pieces, pieces[index]["ends"][leg]):
-            feeler = _feeler_for_leg(pieces, pieces[index], index, leg, feelers)
-        pos = pieces[index]["positions"][leg]
-        face = _outward_port(pieces[index], leg)
+        if block is None and _dark_beyond(pieces, piece["ends"][leg]):
+            feeler = _feeler_for_port(pieces, index, leg, feelers)
+        pos = piece["positions"][leg]
+        face = _travel_out(piece, leg)
+        if block is not None:
+            guide = _exit_guide(block, end_index)
+        elif feeler is not None and len(feeler.get("nodes") or []) >= 2:
+            guide = [tuple(node) for node in feeler["nodes"]]
+        else:
+            guide = [pos, _point_from(pos, face, MAST_SCAN)]
         described.append(
             {
                 "port": (index, leg),
@@ -2557,14 +2124,14 @@ def _interlocking_heads(pieces, blocks, members, feelers):
                 "block": block,
                 "end_index": end_index,
                 "feeler": feeler,
-                "guide": _exit_guide(block, end_index) if block is not None else [pos],
+                "guide": guide,
             }
         )
     by_port = {item["port"]: item for item in described}
     heads = []
     ordinal = 0
     for entrance in described:
-        routes = _routes_from(pieces, links, group, entrance["port"])
+        routes = _routes_from(pieces, links, member, entrance["port"])
         usable = []
         for route in routes:
             dest = by_port.get(route["dest"])
@@ -2600,8 +2167,6 @@ def _interlocking_heads(pieces, blocks, members, feelers):
         for item, slot in placed:
             step = 0 if slot == 0 else abs(slot) - (0 if has_main else 1)
             rung = HEAD_TOP_Z if slot == 0 else HEAD_TOP_Z - step * RUNG_DROP
-            # Side heads share one lateral offset. A further route drops a
-            # rung; it does not step further out from the mast.
             if slot == 0:
                 offset = (float(HEAD_AHEAD), 0.0)
             elif slot > 0:
@@ -2609,8 +2174,11 @@ def _interlocking_heads(pieces, blocks, members, feelers):
             else:
                 offset = (0.0, -float(HEAD_AHEAD))
             dest = item["info"]
+            dark = dest["feeler"] is not None or (
+                dest["block"] is None and _dark_beyond(pieces, pieces[dest["port"][0]]["ends"][dest["port"][1]])
+            )
             path = {
-                "speed": SPEED_FULL,
+                "speed": SPEED_RESTRICTED if dark else SPEED_FULL,
                 "divergence": slot != 0,
                 "switchlist": {key: bool(value) for key, value in item["switchlist"].items()},
             }
@@ -2623,14 +2191,10 @@ def _interlocking_heads(pieces, blocks, members, feelers):
                 if entrance["block"] is not None
                 else ("ix", esw, eleg)
             )
-            protect = (
-                (dest["block"]["id"], dest["end_index"])
-                if dest["block"] is not None
-                else ("ix", dest["port"][0], dest["port"][1])
-            )
             ordinal += 1
             rail_z = float(entrance["pos"][2])
             yaw = _angle(_yaw_facing(entrance["face"]))
+            dsw, dleg = dest["port"]
             heads.append(
                 {
                     "kind": "master",
@@ -2648,6 +2212,7 @@ def _interlocking_heads(pieces, blocks, members, feelers):
                     "angle": item["angle"],
                     "face": entrance["face"],
                     "guide": entrance["guide"],
+                    "reverse_face": False,
                     "exit_pos": entrance["pos"],
                     "rail_z": rail_z,
                     "mast_key": (700000 + esw, eleg, 0),
@@ -2656,66 +2221,160 @@ def _interlocking_heads(pieces, blocks, members, feelers):
                     "bracket": (entrance["pos"][0], entrance["pos"][1], rail_z + rung - 8),
                     "bracket_yaw": yaw,
                     "yaw": yaw,
-                    "cs_pos": (0, 0, 0),
+                    "cs_pos": _rail_cs(entrance["pos"]),
                     "path": path,
-                    "slave_names": [],
                     "stand": stand,
-                    "protect": protect,
+                    "enter_end": dest["end_index"] if dest["block"] is not None else None,
                     "leg": eleg,
                     "switch_index": esw,
                     "diverging": slot != 0,
+                    "name": "sig_%s_%s_%s_%s" % (esw, eleg, dsw, dleg),
                 }
             )
     return heads
 
 
-def _link_interlocking(heads):
+def _plain_joint_heads(pieces, block, end_index, feelers):
 
-    # One master per destination. Straight-through (the top head) wins,
-    # then the shortest route, then the earliest head. Trakpak3 stores two
-    # slave names on the master; a third head keeps its own path as a master.
-    # SigEdit's appearance block has bg1 plus bg2 and bg3, and the entity
-    # writer only emits slave_1 and slave_2.
-    by_dest = {}
-    for head in heads:
-        if head.get("role") != "interlocking":
-            continue
-        by_dest.setdefault(head["dest"], []).append(head)
-    for group in by_dest.values():
-        group.sort(
-            key=lambda head: (
-                0 if head.get("aligned") else 1 if head.get("center_head") else 2,
-                head.get("route_length", 0.0),
-                head.get("ordinal", 0),
-            )
+    # Two signals, both standing on the signaled side of the joint. One
+    # faces trains coming in from the dark and protects this block. The
+    # other faces trains already on the block and governs the feeler.
+    end = block["ends"][end_index]
+    guide = _exit_guide(block, end_index)
+    # Polyline ends are the prop origins. Block-end nodes are already on
+    # the railhead, so the mast and cab point start from the polyline.
+    raw = guide[0] if guide else end["pos"]
+    if len(guide) < 2:
+        guide = [raw, _point_from(raw, end["into"], MAST_SCAN)]
+        raw = guide[0]
+    feeler = _feeler_from_end(pieces, {"pos": raw, "key": end["key"]}, feelers)
+    rail_z = float(raw[2])
+    pos = raw
+    heads = []
+    for reverse, leaving in ((True, False), (False, True)):
+        path = {
+            "speed": SPEED_RESTRICTED if leaving else SPEED_FULL,
+            "divergence": False,
+            "switchlist": {},
+        }
+        if leaving:
+            if feeler is not None:
+                path["feeler"] = feeler
+        else:
+            path["block"] = block["name"]
+        which = "out" if leaving else "in"
+        heads.append(
+            {
+                "kind": "master",
+                "role": "interlocking",
+                "interlocking": True,
+                "ordinal": 2 if leaving else 1,
+                "reverse_face": reverse,
+                "entrance": ("jn", block["id"], end_index, 1 if leaving else 0),
+                "dest": ("dark", block["id"], end_index) if leaving else ("block", block["id"]),
+                "aligned": True,
+                "center_head": True,
+                "slot": 0,
+                "head_offset": (float(HEAD_AHEAD), 0.0),
+                "rung": HEAD_TOP_Z,
+                "face": _unit(end["into"]),
+                "guide": guide,
+                "exit_pos": pos,
+                "rail_z": rail_z,
+                "mast_key": (720000 + block["id"], end_index, 1 if leaving else 0),
+                "mast": (pos[0], pos[1], rail_z - MAST_DROP),
+                "pos": (pos[0], pos[1], rail_z + HEAD_TOP_Z),
+                "bracket": (pos[0], pos[1], rail_z + HEAD_TOP_Z - 8),
+                "yaw": 0.0,
+                "cs_pos": _rail_cs(pos),
+                "path": path,
+                "stand": (block["id"], end_index),
+                "enter_end": None if leaving else end_index,
+                "leg": end_index,
+                "switch_index": None,
+                "diverging": False,
+                "name": "sig_bd_%s_%s" % (block["number"], which),
+            }
         )
-        master = group[0]
-        linked = group[1 : 1 + MAX_SLAVES]
-        master["kind"] = "master"
-        master["slave_names"] = []
-        esw, eleg = master["entrance"]
-        dsw, dleg = master["dest"]
-        master["name"] = "sig_ix_%s_%s_%s_%s" % (esw, eleg, dsw, dleg)
-        for extra in group[1 + MAX_SLAVES :]:
-            extra["kind"] = "master"
-            extra["slave_names"] = []
-            extra["name"] = "sig_ix_%s_%s_%s_%s" % (
-                extra["entrance"][0],
-                extra["entrance"][1],
-                extra["dest"][0],
-                extra["dest"][1],
-            )
-        seen = {}
-        for head in [master] + group[1 + MAX_SLAVES :]:
-            count = seen.get(head["name"], 0)
-            seen[head["name"]] = count + 1
-            if count:
-                head["name"] = "%s_%s" % (head["name"], count + 1)
-        for slot, slave in enumerate(linked):
-            slave["kind"] = "slave"
-            slave["master"] = master
-            slave["name"] = master["name"] + ("_slave" if slot == 0 else "_slave%d" % (slot + 1))
-            master["slave_names"].append(slave["name"])
+    return heads
+
+
+def _depart(pieces, links, group, index, leg):
+
+    # A diamond would be another piece kind here. Switches stay three legs
+    # and plain pieces stay two ends until that exists.
+    if _port_leads_out(pieces, links, group, index, leg):
+        return [("exit", (index, leg), 0.0)]
+    travel = _travel_out(pieces[index], leg)
+    steps = []
+    for ni, nleg in links.get(pieces[index]["ends"][leg], []):
+        if (ni, nleg) == (index, leg):
+            continue
+        if ni not in group:
+            steps.append(("exit", (index, leg), 0.0))
+            continue
+        other = pieces[ni]
+        if other["switch"]:
+            into = _neg(_outward_port(other, nleg))
+            if _dot(travel, into) <= 0.2:
+                continue
+            steps.append(("enter", (ni, nleg), 0.0))
+            continue
+        into = _unit(other["outward"][nleg])
+        if _dot(travel, into) <= 0.2:
+            continue
+        steps.append(("enter", (ni, nleg), 0.0))
+    if not steps:
+        steps.append(("exit", (index, leg), 0.0))
+    return steps
+
+
+def _port_span(piece, entered, leave):
+
+    if not piece["switch"]:
+        return _polyline_length(_centerline(piece))
+    leg = leave or entered
+    if not leg:
+        return 0.0
+    return _polyline_length(_leg_polyline(piece, leg)[0])
+
+
+def _routes_from(pieces, links, group, start):
+
+    found = {}
+
+    def walk(index, entered, used, length, levers):
+        piece = pieces[index]
+        if piece["switch"]:
+            leaves = (1, 2) if entered == 0 else (0,)
+        else:
+            leaves = (1 - entered,)
+        for leg in leaves:
+            span = _port_span(piece, entered, leg)
+            thrown = bool(piece["switch"] and (leg == 2 or entered == 2))
+            base = dict(levers)
+            if piece["switch"] and piece["lever"]:
+                base[piece["lever"]] = thrown
+            for kind, payload, extra in _depart(pieces, links, group, index, leg):
+                if kind == "exit":
+                    if payload == start:
+                        continue
+                    total = length + span + extra
+                    item = found.get(payload)
+                    if item is None or total < item["length"]:
+                        found[payload] = {
+                            "dest": payload,
+                            "length": total,
+                            "switchlist": base,
+                        }
+                    continue
+                nxt, nleg = payload
+                if nxt in used:
+                    continue
+                walk(nxt, nleg, used | {nxt}, length + span + extra, base)
+
+    walk(start[0], start[1], {start[0]}, 0.0, {})
+    return list(found.values())
 
 
 def _pose_at(points, distance):
@@ -2771,18 +2430,65 @@ def _track_clear(point, segments):
     return True
 
 
-def _choose_mast_spot(guide, face, segments):
+def _choose_mast_spot(guide, face, segments, reverse=False):
 
     # Every right-side station, near to far, before any left-side station.
     # A pushed-back right spot therefore beats a nearer left spot.
+    # ``reverse`` keeps the stations on the same track but aims the mast
+    # the other way, so the right-hand side flips with the train.
     stations = list(_mast_stations(guide, face))
     for side in (1.0, -1.0):
         for point, tangent in stations:
-            normal = (tangent[1] * side, -tangent[0] * side)
+            aim = _neg(tangent) if reverse else tangent
+            if aim == (0.0, 0.0):
+                aim = _unit(face) or (1.0, 0.0)
+            normal = (aim[1] * side, -aim[0] * side)
             mast = (point[0] + normal[0] * MAST_CLEAR, point[1] + normal[1] * MAST_CLEAR)
             if _track_clear(mast, segments):
-                return mast, tangent
+                return mast, aim
     return None
+
+
+def _nearest_clearance(point, segments):
+
+    best = 1e9
+    for segment in segments:
+        for left, right in zip(segment, segment[1:]):
+            best = min(best, _xy_seg_dist(point, left, right))
+    return best
+
+
+def _choose_dwarf_spot(guide, face, segments, reverse=False):
+
+    # Same stations and right-then-left order as the mast, but a dwarf may
+    # sit closer than 128 as long as it is off the rails.
+    stations = list(_mast_stations(guide, face))
+    best = None
+    best_clear = -1.0
+    for offset in (64.0, 80.0, 96.0, 112.0, 144.0):
+        for side in (1.0, -1.0):
+            for point, tangent in stations:
+                aim = _neg(tangent) if reverse else tangent
+                if aim == (0.0, 0.0):
+                    aim = _unit(face) or (1.0, 0.0)
+                normal = (aim[1] * side, -aim[0] * side)
+                spot = (point[0] + normal[0] * offset, point[1] + normal[1] * offset)
+                clear = _nearest_clearance(spot, segments)
+                if clear > best_clear:
+                    best_clear = clear
+                    best = (spot, aim)
+                if clear >= HULL_HALF_WIDTH:
+                    return spot, aim
+    if best is not None and best_clear >= 32.0:
+        return best
+    if not stations:
+        return None
+    point, tangent = stations[-1]
+    aim = _neg(tangent) if reverse else tangent
+    if aim == (0.0, 0.0):
+        aim = _unit(face) or (1.0, 0.0)
+    normal = (aim[1], -aim[0])
+    return (point[0] + normal[0] * 96.0, point[1] + normal[1] * 96.0), aim
 
 
 def _dwarf_bounds(origin, face, rail_z, half_lat):
@@ -2833,12 +2539,8 @@ def _apply_dwarf(group, origin, face, rail_z):
         head["bracket"] = None
         _seat_head(head)
         head["dwarf_brush"] = brush
-        cs = _point_from(head["pos"], head["face"], CS_DISTANCE)
-        head["cs_pos"] = (
-            _snap_component(cs[0]),
-            _snap_component(cs[1]),
-            int(round(rail_z)),
-        )
+        cs = _point_from((ox, oy, rail_z), head["face"], CS_DISTANCE)
+        head["cs_pos"] = _rail_cs((cs[0], cs[1], rail_z))
 
 
 def _place_interlocking_group(group, segments):
@@ -2847,18 +2549,23 @@ def _place_interlocking_group(group, segments):
     face = sample.get("face") or (1.0, 0.0)
     guide = sample.get("guide") or [sample.get("exit_pos") or sample["mast"]]
     rail_z = float(sample.get("rail_z") or 0.0)
-    spot = _choose_mast_spot(guide, face, segments)
+    reverse = bool(sample.get("reverse_face"))
+    spot = _choose_mast_spot(guide, face, segments, reverse)
     if spot is None:
-        _apply_dwarf(group, sample.get("exit_pos") or guide[0], face, rail_z)
+        dwarf = _choose_dwarf_spot(guide, face, segments, reverse)
+        if dwarf is None:
+            return
+        spot_xy, aim = dwarf
+        _apply_dwarf(group, spot_xy, aim, rail_z)
         return
-    mast_xy, tangent = spot
-    yaw = _angle(_yaw_facing(tangent))
+    mast_xy, aim = spot
+    yaw = _angle(_yaw_facing(aim))
     mx = _snap_component(mast_xy[0])
     my = _snap_component(mast_xy[1])
     for head in group:
         head["dwarf"] = False
         head["yaw"] = yaw
-        head["face"] = tangent
+        head["face"] = aim
         z = rail_z + float(head.get("rung") or HEAD_TOP_Z)
         head["mast"] = (mx, my, rail_z - MAST_DROP)
         head["pos"] = (mx, my, z)
@@ -2867,12 +2574,7 @@ def _place_interlocking_group(group, segments):
         extra = 0.0 if abs(dy) < 1e-6 else (90.0 if dy > 0 else -90.0)
         head["bracket_yaw"] = _angle(yaw + extra)
         _seat_head(head)
-        cs = _point_from((mx, my, rail_z), tangent, CS_DISTANCE)
-        head["cs_pos"] = (
-            _snap_component(cs[0]),
-            _snap_component(cs[1]),
-            int(round(z)),
-        )
+        head["cs_pos"] = _rail_cs(_cs_along(guide, (mx, my, rail_z), aim, reverse))
 
 
 def _append_interlocking_entities(entities, brushes, group, group_key):
@@ -2918,45 +2620,29 @@ def _append_interlocking_entities(entities, brushes, group, group_key):
         entities.append(_head_entity(head))
 
 
+def _cs_along(guide, origin, aim, reverse):
+
+    # The cab point is on the approach, ahead of the signal. A reversed
+    # head looks off the signaled guide, so its approach is a straight
+    # step along the aim at the joint's grade.
+    if reverse or not guide or len(guide) < 2:
+        return _point_from(origin, aim, CS_DISTANCE)
+    pose = _pose_at(guide, min(float(CS_DISTANCE), _polyline_length(guide)))
+    if pose is None:
+        return _point_from(origin, aim, CS_DISTANCE)
+    return pose[0]
+
+
 def _nudge_masts(pieces, heads):
 
-    # One pusher. An interlocking mast walks the exit track, right side
-    # first, and stays parallel to the local tangent. Anything else still
-    # steps forward off a rail it landed on. Heads are reseated from the
-    # mast plus the unsnapped offset either way.
+    # Every mast walks its approach, right side first, and stays parallel
+    # to the local tangent. A miss becomes a dwarf off the rails.
     segments = _track_segments(pieces)
     grouped = {}
     for head in heads:
         grouped.setdefault(head["mast_key"], []).append(head)
-    if not segments:
-        for group in grouped.values():
-            if group[0].get("interlocking"):
-                _place_interlocking_group(group, [])
-            else:
-                for head in group:
-                    _seat_head(head)
-        return
     for group in grouped.values():
-        if group[0].get("interlocking"):
-            _place_interlocking_group(group, segments)
-            continue
-        face = group[0].get("face") or (1.0, 0.0)
-        for _step in range(40):
-            blocked = False
-            for head in group:
-                if _on_track(head["mast"], segments) or _on_track(head["pos"], segments):
-                    blocked = True
-                    break
-            if not blocked:
-                break
-            for head in group:
-                mast = head["mast"]
-                head["mast"] = (
-                    _snap_component(mast[0] + face[0] * 16),
-                    _snap_component(mast[1] + face[1] * 16),
-                    mast[2],
-                )
-                _seat_head(head)
+        _place_interlocking_group(group, segments)
 
 
 def _yaw_facing(direction):
@@ -3052,12 +2738,25 @@ def _snap_component(value):
 
 def _snap_point(point):
 
-    # XY stays on the hammer grid. Z is the railhead; snapping it to 16
-    # lifted graded nodes (and int() then made a negative grade even higher).
+    # XY stays on the hammer grid. Z is the railhead. The RSG mesh puts
+    # that railhead RAILHEAD_BELOW_ORIGIN below the prop origin; snapping
+    # Z onto the 16-grid lifted graded nodes.
     return (
         _snap_component(point[0]),
         _snap_component(point[1]),
-        int(round(float(point[2]))),
+        int(round(float(point[2]) - RAILHEAD_BELOW_ORIGIN)),
+    )
+
+
+def _rail_cs(point):
+
+    # Cab signal sits on the railhead between the rails. The XY is the
+    # track point; its z is that point's grade, then the same railhead drop
+    # the nodes use. It is not the signal head's height.
+    return (
+        _snap_component(point[0]),
+        _snap_component(point[1]),
+        int(round(float(point[2]) - RAILHEAD_BELOW_ORIGIN)),
     )
 
 
