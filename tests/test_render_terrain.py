@@ -10,7 +10,13 @@ import unittest
 
 import numpy as np
 
-from tools.render_terrain import displacement_vertices, parse_displacements
+from tools.render_terrain import (
+    _polyline,
+    _raster_one,
+    choose_sweep_spots,
+    displacement_vertices,
+    parse_displacements,
+)
 
 
 def _face():
@@ -197,6 +203,47 @@ class DisplacementVertexTests(unittest.TestCase):
         self.assertEqual(len(grids), 1)
         self.assertTrue(np.allclose(grids[0][0, 0], (0, 0, 25)))
         self.assertTrue(np.allclose(grids[0][0, 4], (80, 0, 16)))
+
+
+class HeightRasterTests(unittest.TestCase):
+
+    def test_bilinear_sample_follows_the_vertex_plane(self):
+
+        # A 5 by 5 displacement whose height is 10 + 2x + 3y. Pixel centers
+        # on a 20-unit grid must land on that plane, not on a triangle facet.
+        count = 5
+        grid = np.zeros((count, count, 3))
+        for row, y in enumerate(np.linspace(0, 80, count)):
+            for col, x in enumerate(np.linspace(0, 80, count)):
+                grid[row, col] = (x, y, 10 + 2 * x + 3 * y)
+        height_sum = np.zeros((4, 4))
+        height_count = np.zeros((4, 4), dtype=np.int32)
+        _raster_one(grid, height_sum, height_count, np.array([0.0, 0.0]), 20.0)
+        height = height_sum / np.maximum(height_count, 1)
+        # Center of cell (0, 0) is (10, 10): 10 + 20 + 30 = 60.
+        self.assertGreater(height_count[0, 0], 0)
+        self.assertAlmostEqual(height[0, 0], 60.0, places=4)
+        # Center of cell (3, 2) is x=70, y=50: 10 + 140 + 150 = 300.
+        self.assertAlmostEqual(height[2, 3], 300.0, places=4)
+
+    def test_sweep_spots_are_stable_and_prefer_the_varied_ground(self):
+
+        cell = 100.0
+        height = np.zeros((40, 80))
+        height[:, 50:] = np.linspace(0, 800, 30)
+        height[:, 65:] = np.nan
+        points = [np.array([x, 2000.0, 0.0]) for x in np.linspace(400, 7000, 12)]
+        poly = _polyline(points)
+        first = choose_sweep_spots(poly, height, np.array([0.0, 0.0]), cell, count=5)
+        second = choose_sweep_spots(poly, height, np.array([0.0, 0.0]), cell, count=5)
+        self.assertGreaterEqual(len(first), 4)
+        self.assertEqual([spot["distance"] for spot in first], [spot["distance"] for spot in second])
+        self.assertTrue(all(1500.0 <= spot["eye_height"] <= 4000.0 for spot in first))
+        self.assertTrue(all(25.0 <= spot["pitch"] <= 45.0 for spot in first))
+        # The ramp and the hole are on the high-X side of the rail.
+        self.assertGreater(max(spot["pos"][0] for spot in first), 4000.0)
+        gaps = np.diff([spot["distance"] for spot in first])
+        self.assertTrue(np.all(gaps > 0))
 
 
 if __name__ == "__main__":

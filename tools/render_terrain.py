@@ -7,9 +7,11 @@ does, so a file from any revision can be drawn with the same camera.
 
     python3 tools/render_terrain.py map.vmf --out renders/ --label current
 
-Writes overview.png, sections.png, and cab_*.png. Prints how often the
-horizon is hidden from the rail, and how far the ground rises within
-256, 512, and 1024 units of the rails.
+Writes overview.png, sections.png, and sweep_*.png. The overview is the
+displacement surface. Cross-sections follow the longest path through the
+track props in the file. Sweep views look down across that path from a
+raised camera. Prints how often the horizon is hidden from rail height,
+and how far the ground rises within 256, 512, and 1024 of the rails.
 
 Side by side, after two renders:
 
@@ -26,24 +28,22 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
-from scipy.interpolate import griddata
+from scipy import ndimage
 
-# Shared by every render in a comparison. Changing one of these moves the
-# cross-sections and the cab cameras, so both versions have to use these.
+# One cell size and one set of section stations, so a later render of the
+# same file hits the same places. Sweep cameras are chosen from the height
+# grid by a fixed score, not by a random draw.
 CELL = 32.0
 SECTION_COUNT = 8
 SECTION_HALF = 2000.0
 EYE = 64.0
-CAB_COUNT = 3
-CAB_FOV = 90.0
-CAB_NEAR = 32.0
-CAB_FAR = 8192.0
-CAB_STEP = 16.0
-CAB_WIDTH = 480
-CAB_HEIGHT = 270
-# Which of the eight section stations also get a cab view. Same arc length,
-# so the profile and the view are the same place on the rail.
-CAB_SECTION_INDEX = (1, 4, 6)
+SWEEP_COUNT = 5
+SWEEP_FOV = 80.0
+SWEEP_WIDTH = 720
+SWEEP_HEIGHT = 405
+SWEEP_NEAR = 64.0
+SWEEP_FAR = 12000.0
+SWEEP_STEP = 48.0
 HORIZON_FAN = 35.0
 HORIZON_FAR = 8192.0
 RISE_RADII = (256.0, 512.0, 1024.0)
@@ -793,45 +793,78 @@ def parse_sectors(text, blocks=None):
 
 
 def _raster_one(grid, height_sum, height_count, origin, cell):
-    """Paint one displacement onto the height accumulators.
+    """Paint one displacement by bilinear interpolation on its own grid.
 
-    The vertices are a regular grid on a quad, so a linear griddata fill
-    stays inside that quad. It does not invent ground between sectors the
-    way one griddata call on the whole map would. Cells painted by two
-    displacements (the shared edge) are averaged, and a shared edge
-    already has the same height on both sides.
+    The vertices are already in world space, in Hammer's row and column
+    order. Row 0 and column 0 meet at one corner, and for these brushes
+    those two edges are straight, so a world (x, y) turns into a fractional
+    row and column with one 2x2 solve. Height is the bilinear value of the
+    four surrounding vertices. That is the displacement surface itself.
+
+    A Delaunay fill of the same points splits every cell on a diagonal and
+    drops pixels that land just inside an edge, which reads as facets and
+    seams even when the vertex heights are smooth. Shared edges are
+    averaged, and a shared edge already carries the same height on both
+    displacements. Nothing is invented in the gap between sectors.
     """
 
-    pts = grid.reshape(-1, 3)
-    xy = pts[:, :2]
-    span_x = float(xy[:, 0].max() - xy[:, 0].min())
-    span_y = float(xy[:, 1].max() - xy[:, 1].min())
-    if span_x < 1.0 or span_y < 1.0:
+    count = grid.shape[0]
+    if count < 2:
         return
-    ix0 = int(math.floor((xy[:, 0].min() - origin[0]) / cell))
-    ix1 = int(math.floor((xy[:, 0].max() - origin[0]) / cell))
-    iy0 = int(math.floor((xy[:, 1].min() - origin[1]) / cell))
-    iy1 = int(math.floor((xy[:, 1].max() - origin[1]) / cell))
-    ix0 = max(ix0, 0)
-    iy0 = max(iy0, 0)
-    ix1 = min(ix1, height_sum.shape[1] - 1)
-    iy1 = min(iy1, height_sum.shape[0] - 1)
+    corner = grid[0, 0, :2]
+    axis_col = grid[0, -1, :2] - corner
+    axis_row = grid[-1, 0, :2] - corner
+    det = float(axis_col[0] * axis_row[1] - axis_col[1] * axis_row[0])
+    if abs(det) < 1.0:
+        return
+    corners = np.stack(
+        [grid[0, 0, :2], grid[0, -1, :2], grid[-1, 0, :2], grid[-1, -1, :2]]
+    )
+    min_xy = corners.min(axis=0)
+    max_xy = corners.max(axis=0)
+    ix0 = max(int(math.floor((min_xy[0] - origin[0]) / cell)), 0)
+    iy0 = max(int(math.floor((min_xy[1] - origin[1]) / cell)), 0)
+    ix1 = min(int(math.floor((max_xy[0] - origin[0]) / cell)), height_sum.shape[1] - 1)
+    iy1 = min(int(math.floor((max_xy[1] - origin[1]) / cell)), height_sum.shape[0] - 1)
     if ix1 < ix0 or iy1 < iy0:
         return
     xs = origin[0] + (np.arange(ix0, ix1 + 1) + 0.5) * cell
     ys = origin[1] + (np.arange(iy0, iy1 + 1) + 0.5) * cell
-    query_x, query_y = np.meshgrid(xs, ys)
-    try:
-        sampled = griddata(xy, pts[:, 2], (query_x, query_y), method="linear")
-    except Exception:
+    qx, qy = np.meshgrid(xs, ys)
+    dx = qx - corner[0]
+    dy = qy - corner[1]
+    # [axis_col axis_row] @ [u, v] = (dx, dy), with u along columns and v along rows.
+    along_col = (dx * axis_row[1] - dy * axis_row[0]) / det
+    along_row = (axis_col[0] * dy - axis_col[1] * dx) / det
+    inside = (
+        (along_col >= -1e-4)
+        & (along_col <= 1.0 + 1e-4)
+        & (along_row >= -1e-4)
+        & (along_row <= 1.0 + 1e-4)
+    )
+    if not np.any(inside):
         return
-    if sampled is None:
-        return
-    valid = np.isfinite(sampled)
-    if not np.any(valid):
-        return
-    height_sum[iy0 : iy1 + 1, ix0 : ix1 + 1][valid] += sampled[valid]
-    height_count[iy0 : iy1 + 1, ix0 : ix1 + 1][valid] += 1
+    along_col = np.clip(along_col, 0.0, 1.0)
+    along_row = np.clip(along_row, 0.0, 1.0)
+    col_f = along_col * (count - 1)
+    row_f = along_row * (count - 1)
+    col0 = np.minimum(np.floor(col_f).astype(int), count - 2)
+    row0 = np.minimum(np.floor(row_f).astype(int), count - 2)
+    col_frac = col_f - col0
+    row_frac = row_f - row0
+    heights = grid[:, :, 2]
+    row_i = row0[inside]
+    col_i = col0[inside]
+    tc = col_frac[inside]
+    tr = row_frac[inside]
+    sampled = (
+        heights[row_i, col_i] * (1.0 - tc) * (1.0 - tr)
+        + heights[row_i, col_i + 1] * tc * (1.0 - tr)
+        + heights[row_i + 1, col_i] * (1.0 - tc) * tr
+        + heights[row_i + 1, col_i + 1] * tc * tr
+    )
+    height_sum[iy0 : iy1 + 1, ix0 : ix1 + 1][inside] += sampled
+    height_count[iy0 : iy1 + 1, ix0 : ix1 + 1][inside] += 1
 
 
 def build_height(displacements, cell):
@@ -1042,19 +1075,219 @@ def terrain_stats(height, origin, cell, poly):
     return stats
 
 
-def _render_cab(height, origin, cell, pos, tangent, label, distance, path):
-    """One view from rail height, looking along the track.
+def _terrain_masks(height, cell):
+    """Slope magnitude, and cells that sit on the edge of the height field.
 
-    Each column of the image is a ray in the horizontal plane, the way the
-    old Comanche renderer walks a height field. Marching near to far, a
-    terrain sample projects to a row:
+    A border cell is ground with an empty neighbor. That is the edge of a
+    displacement patch, which is where one terrain system stops. Slope
+    comes from a Sobel filter so a smooth ramp and a step are both visible
+    to the camera picker. Empty cells stay NaN and do not pull the slope.
+    """
 
-        row = horizon - (terrain_z - eye_z) * focal / distance
+    finite = np.isfinite(height)
+    work = np.where(finite, height, 0.0)
+    gx = ndimage.sobel(work, axis=1, mode="nearest") / (8.0 * cell)
+    gy = ndimage.sobel(work, axis=0, mode="nearest") / (8.0 * cell)
+    slope = np.hypot(gx, gy)
+    slope[~finite] = np.nan
+    empty = ~finite
+    # Dilate the empty set by one cell. Ground that the dilation newly
+    # covers is the border. The outer frame of the array counts as empty
+    # so the map edge is a border too.
+    padded = np.pad(empty, 1, constant_values=True)
+    nearby_empty = ndimage.binary_dilation(padded)[1:-1, 1:-1]
+    border = finite & nearby_empty
+    return slope, border
 
-    The column is filled from that row down to the nearest ground already
-    drawn, so a near ridge hides what is behind it. The horizon line is
-    the row where a point at eye height would land at infinite distance.
-    Terrain drawn above that line is ground that hides the horizon.
+
+def _window_score(height, origin, cell, slope, border, pos):
+    """How much is going on around one point on the rail.
+
+    The window is 4000 units across. Score prefers a place that has all
+    of: a wide height range, slopes that are not all the same, terrain
+    edge close to the rail, and terrain edge farther out. A flat pad next
+    to a mountainside outranks either one alone. The numbers are fixed,
+    so the same grid always picks the same points.
+    """
+
+    radius = 4000.0
+    reach = int(math.ceil(radius / cell))
+    cx = int(round((pos[0] - origin[0]) / cell - 0.5))
+    cy = int(round((pos[1] - origin[1]) / cell - 0.5))
+    y0 = max(cy - reach, 0)
+    y1 = min(cy + reach + 1, height.shape[0])
+    x0 = max(cx - reach, 0)
+    x1 = min(cx + reach + 1, height.shape[1])
+    if y1 <= y0 or x1 <= x0:
+        return None
+    window = height[y0:y1, x0:x1]
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    world_x = origin[0] + (xx + 0.5) * cell
+    world_y = origin[1] + (yy + 0.5) * cell
+    dist = np.hypot(world_x - pos[0], world_y - pos[1])
+    inside = dist <= radius
+    values = window[inside & np.isfinite(window)]
+    if values.size < 8:
+        return None
+    height_range = float(values.max() - values.min())
+    slopes = slope[y0:y1, x0:x1]
+    slope_values = slopes[inside & np.isfinite(slopes)]
+    slope_std = float(np.std(slope_values)) if slope_values.size else 0.0
+    borders = border[y0:y1, x0:x1]
+    near = borders & inside & (dist <= 800.0)
+    far = borders & inside & (dist >= 1800.0) & (dist <= 4000.0)
+    near_count = int(near.sum())
+    far_count = int(far.sum())
+    near_term = min(near_count / 12.0, 1.0)
+    far_term = min(far_count / 12.0, 1.0)
+    both = 1.0 if near_count > 0 and far_count > 0 else 0.0
+    score = (
+        height_range / 400.0
+        + slope_std / 0.15
+        + 2.0 * near_term
+        + 2.0 * far_term
+        + 1.5 * both
+    )
+    return {
+        "score": float(score),
+        "height_range": height_range,
+        "slope_std": slope_std,
+        "near_borders": near_count,
+        "far_borders": far_count,
+    }
+
+
+def choose_sweep_spots(poly, height, origin, cell, count=SWEEP_COUNT):
+    """Four to six look-down cameras, chosen the same way every time.
+
+    Candidates are stations along the track already in the file, every
+    few hundred units. Each one is scored, then taken in score order as
+    long as it sits far enough along the rail from the ones already
+    taken. The list is returned in track order so sweep_0 is the first
+    spot down the line, not the highest score.
+    """
+
+    if len(poly) < 2 or not np.isfinite(height).any():
+        return []
+    length = float(poly[-1, 0])
+    if length < 1.0:
+        return []
+    step = max(length / 64.0, float(cell) * 8.0)
+    distances = np.arange(step * 0.5, length, step)
+    if distances.size == 0:
+        distances = np.array([length * 0.5])
+    slope, border = _terrain_masks(height, cell)
+    candidates = []
+    for distance in distances:
+        sampled = sample_line(poly, float(distance))
+        if sampled is None:
+            continue
+        pos, tangent = sampled
+        metrics = _window_score(height, origin, cell, slope, border, pos)
+        if metrics is None:
+            continue
+        span = metrics["height_range"]
+        eye_height = 1500.0 + 2500.0 * min(max(span, 0.0) / 2000.0, 1.0)
+        pitch = 25.0 + 20.0 * min(max(metrics["slope_std"], 0.0) / 0.6, 1.0)
+        candidates.append(
+            {
+                "distance": float(distance),
+                "pos": np.asarray(pos, dtype=float),
+                "tangent": np.asarray(tangent, dtype=float),
+                "eye_height": float(eye_height),
+                "pitch": float(pitch),
+                **metrics,
+            }
+        )
+    if not candidates:
+        return []
+    candidates.sort(key=lambda item: (-item["score"], item["distance"]))
+    want = int(min(max(count, 4), 6))
+    if len(candidates) < 4:
+        want = len(candidates)
+    separation = max(length / (want + 1.0), 1200.0)
+    chosen = []
+    for candidate in candidates:
+        if all(abs(candidate["distance"] - other["distance"]) >= separation for other in chosen):
+            chosen.append(candidate)
+        if len(chosen) == want:
+            break
+    if len(chosen) < min(4, len(candidates)):
+        taken = {item["distance"] for item in chosen}
+        for candidate in candidates:
+            if candidate["distance"] in taken:
+                continue
+            chosen.append(candidate)
+            taken.add(candidate["distance"])
+            if len(chosen) == min(4, len(candidates)):
+                break
+    chosen.sort(key=lambda item: item["distance"])
+    for index, spot in enumerate(chosen):
+        eye, look = _sweep_camera(spot["pos"], spot["tangent"], spot["eye_height"], spot["pitch"], index)
+        spot["eye"] = eye
+        spot["look"] = look
+        spot["index"] = index
+    return chosen
+
+
+def _sweep_camera(pos, tangent, eye_height, pitch_deg, index):
+    """Eye and look-at for one oblique view.
+
+    The eye is `eye_height` above the rail, between 1500 and 4000. The
+    look-at sits on the rail ahead, and the horizontal run is
+    eye_height / tan(pitch), so the view is pitched down by `pitch`
+    degrees, between 25 and 45. A small step to the side, alternating
+    by spot index, keeps the rails from hiding under the camera.
+    """
+
+    pitch = math.radians(float(pitch_deg))
+    horizontal = float(eye_height) / math.tan(pitch)
+    back = horizontal * 0.42
+    ahead = horizontal * 0.58
+    side_sign = -1.0 if index % 2 else 1.0
+    side = horizontal * 0.16 * side_sign
+    right = np.array([tangent[1], -tangent[0]], dtype=float)
+    eye = np.array(
+        [
+            pos[0] - tangent[0] * back + right[0] * side,
+            pos[1] - tangent[1] * back + right[1] * side,
+            pos[2] + eye_height,
+        ],
+        dtype=float,
+    )
+    look = np.array(
+        [
+            pos[0] + tangent[0] * ahead + right[0] * side * 0.25,
+            pos[1] + tangent[1] * ahead + right[1] * side * 0.25,
+            pos[2],
+        ],
+        dtype=float,
+    )
+    return eye, look
+
+
+def _camera_basis(eye, look):
+    """Forward, right, and up. Up is the world-up projected off the look."""
+
+    forward = np.asarray(look, dtype=float) - np.asarray(eye, dtype=float)
+    forward = forward / max(float(np.linalg.norm(forward)), 1e-6)
+    world_up = np.array([0.0, 0.0, 1.0])
+    right = np.cross(forward, world_up)
+    if float(np.linalg.norm(right)) < 1e-6:
+        right = np.array([1.0, 0.0, 0.0])
+    right = right / np.linalg.norm(right)
+    up = np.cross(right, forward)
+    up = up / np.linalg.norm(up)
+    return forward, right, up
+
+
+def _render_sweep(height, origin, cell, shade, spot, segments, label, path):
+    """One wide view looking down across the rail and the ground around it.
+
+    Every pixel is a ray from the raised eye through a wide field of view.
+    The ray walks forward until its height drops to the displacement
+    surface. Near ground is drawn first, so a ridge hides what is behind
+    it. The track props are projected on top of that picture.
     """
 
     import matplotlib
@@ -1062,49 +1295,130 @@ def _render_cab(height, origin, cell, pos, tangent, label, distance, path):
     matplotlib.use("Agg", force=False)
     import matplotlib.pyplot as plt
 
-    yaw = math.atan2(float(tangent[1]), float(tangent[0]))
-    eye_z = float(pos[2]) + EYE
-    focal = (CAB_WIDTH / 2.0) / math.tan(math.radians(CAB_FOV) / 2.0)
-    horizon = CAB_HEIGHT / 2.0
-    image = np.zeros((CAB_HEIGHT, CAB_WIDTH, 3), dtype=float)
+    eye = np.asarray(spot["eye"], dtype=float)
+    look = np.asarray(spot["look"], dtype=float)
+    forward, right, up = _camera_basis(eye, look)
+    width, height_px = SWEEP_WIDTH, SWEEP_HEIGHT
+    tan_h = math.tan(math.radians(SWEEP_FOV) / 2.0)
+    tan_v = tan_h * (height_px / width)
+    px = (np.arange(width) - (width - 1) / 2.0) / ((width - 1) / 2.0)
+    py = ((height_px - 1) / 2.0 - np.arange(height_px)) / ((height_px - 1) / 2.0)
+    ndc_x, ndc_y = np.meshgrid(px, py)
+    dirs = (
+        forward
+        + right * ndc_x[..., None] * tan_h
+        + up * ndc_y[..., None] * tan_v
+    )
+    dirs /= np.linalg.norm(dirs, axis=-1, keepdims=True)
+    image = np.zeros((height_px, width, 3), dtype=float)
     image[:] = (0.62, 0.74, 0.84)
+    hit_z = np.full((height_px, width), np.nan)
+    hit_dist = np.full((height_px, width), np.nan)
+    filled = np.zeros((height_px, width), dtype=bool)
     finite = height[np.isfinite(height)]
-    if finite.size:
-        low = float(np.percentile(finite, 2))
-        high = float(np.percentile(finite, 98))
-    else:
-        low, high = 0.0, 1.0
+    low = float(np.percentile(finite, 2)) if finite.size else 0.0
+    high = float(np.percentile(finite, 98)) if finite.size else 1.0
     if high <= low:
         high = low + 1.0
     cmap = matplotlib.colormaps["terrain"]
-    distances = np.arange(CAB_NEAR, CAB_FAR, CAB_STEP)
-    columns = np.linspace(-0.5, 0.5, CAB_WIDTH)
-    for column, across in enumerate(columns):
-        heading = yaw + across * math.radians(CAB_FOV)
-        xs = pos[0] + np.cos(heading) * distances
-        ys = pos[1] + np.sin(heading) * distances
-        heights = sample_many(height, origin, cell, xs, ys)
-        limit = CAB_HEIGHT
-        for step, (dist, hz) in enumerate(zip(distances, heights)):
-            if not np.isfinite(hz):
-                continue
-            row = int(horizon - (hz - eye_z) * focal / dist)
-            row = max(0, min(CAB_HEIGHT, row))
-            if row < limit:
-                shade = 0.45 + 0.55 * (1.0 - dist / CAB_FAR)
-                color = np.array(cmap((hz - low) / (high - low))[:3]) * shade
-                image[row:limit, column] = color
-                limit = row
-            if limit <= 0:
+    steps = np.arange(SWEEP_NEAR, SWEEP_FAR, SWEEP_STEP)
+    band = 36
+    for row0 in range(0, height_px, band):
+        row1 = min(height_px, row0 + band)
+        bundle = dirs[row0:row1]
+        pending = ~filled[row0:row1]
+        for dist in steps:
+            if not np.any(pending):
                 break
-    fig, ax = plt.subplots(figsize=(6.4, 3.6), dpi=100)
-    ax.imshow(np.clip(image, 0, 1), origin="upper")
-    ax.axhline(horizon, color="white", linewidth=0.8, linestyle="--")
-    title = label or "cab"
-    ax.set_title(f"{title}  cab at {distance:.0f} units  eye +{EYE:.0f}")
+            pos = eye + bundle * float(dist)
+            sampled = sample_many(
+                height, origin, cell, pos[:, :, 0].ravel(), pos[:, :, 1].ravel()
+            ).reshape(pos.shape[:2])
+            hit = pending & np.isfinite(sampled) & (pos[:, :, 2] <= sampled)
+            if not np.any(hit):
+                continue
+            # The step that first goes underground is up to SWEEP_STEP too far.
+            # Five bisections put the hit on the surface, so a grazing view
+            # does not draw the march interval as a sawtooth against the sky.
+            lo = np.full(hit.shape, float(dist) - SWEEP_STEP)
+            hi = np.full(hit.shape, float(dist))
+            refined = sampled
+            for _ in range(5):
+                mid = (lo + hi) * 0.5
+                probe = eye + bundle * mid[:, :, None]
+                probed = sample_many(
+                    height, origin, cell, probe[:, :, 0].ravel(), probe[:, :, 1].ravel()
+                ).reshape(probe.shape[:2])
+                under = np.isfinite(probed) & (probe[:, :, 2] <= probed)
+                lo = np.where(under, lo, mid)
+                hi = np.where(under, mid, hi)
+                refined = np.where(under, probed, refined)
+            block_z = hit_z[row0:row1]
+            block_d = hit_dist[row0:row1]
+            block_z[hit] = refined[hit]
+            block_d[hit] = hi[hit]
+            pending[hit] = False
+            filled[row0:row1] = ~pending
+    known = np.isfinite(hit_z)
+    if np.any(known):
+        shade_at = sample_many(
+            shade, origin, cell,
+            # shade is sampled in the same grid as height; reuse hit positions
+            # by walking the stored distance back to XY.
+            (eye[0] + dirs[:, :, 0] * np.where(known, hit_dist, 0.0)).ravel(),
+            (eye[1] + dirs[:, :, 1] * np.where(known, hit_dist, 0.0)).ravel(),
+        ).reshape(hit_z.shape)
+        shade_at = np.where(np.isfinite(shade_at), shade_at, 0.7)
+        tone = (np.clip(hit_z, low, high) - low) / (high - low)
+        color = cmap(np.where(known, tone, 0.0))[..., :3]
+        fog = 0.50 + 0.50 * (1.0 - np.clip(hit_dist / SWEEP_FAR, 0.0, 1.0))
+        lit = (0.35 + 0.65 * shade_at) * fog
+        color *= lit[..., None]
+        image[known] = color[known]
+    fig, ax = plt.subplots(figsize=(8.0, 4.5), dpi=110)
+    ax.imshow(np.clip(image, 0.0, 1.0), origin="upper")
+    # Project the track that is actually in the file. A segment behind the
+    # eye, or off the frame, is dropped.
+    for start, end in segments:
+        count = max(int(np.linalg.norm(end - start) / 64.0), 2)
+        samples = np.linspace(0.0, 1.0, count)
+        screen_x = []
+        screen_y = []
+        for frac in samples:
+            point = start + (end - start) * frac
+            rel = point - eye
+            depth = float(np.dot(rel, forward))
+            if depth < SWEEP_NEAR:
+                if len(screen_x) > 1:
+                    ax.plot(screen_x, screen_y, color="#f4f1ea", linewidth=2.2, solid_capstyle="round")
+                    ax.plot(screen_x, screen_y, color="#8c1d18", linewidth=1.1, solid_capstyle="round")
+                screen_x, screen_y = [], []
+                continue
+            cam_x = float(np.dot(rel, right))
+            cam_y = float(np.dot(rel, up))
+            sx = (width - 1) / 2.0 + (cam_x / depth) / tan_h * ((width - 1) / 2.0)
+            sy = (height_px - 1) / 2.0 - (cam_y / depth) / tan_v * ((height_px - 1) / 2.0)
+            if sx < -40 or sx > width + 40 or sy < -40 or sy > height_px + 40:
+                if len(screen_x) > 1:
+                    ax.plot(screen_x, screen_y, color="#f4f1ea", linewidth=2.2, solid_capstyle="round")
+                    ax.plot(screen_x, screen_y, color="#8c1d18", linewidth=1.1, solid_capstyle="round")
+                screen_x, screen_y = [], []
+                continue
+            screen_x.append(sx)
+            screen_y.append(sy)
+        if len(screen_x) > 1:
+            ax.plot(screen_x, screen_y, color="#f4f1ea", linewidth=2.2, solid_capstyle="round")
+            ax.plot(screen_x, screen_y, color="#8c1d18", linewidth=1.1, solid_capstyle="round")
+    title = label or "sweep"
+    ax.set_title(
+        f"{title}  sweep {spot['index'] + 1}  "
+        f"+{spot['eye_height']:.0f}  pitch {spot['pitch']:.0f}°"
+    )
+    ax.set_xlim(0, width - 1)
+    ax.set_ylim(height_px - 1, 0)
     ax.axis("off")
     fig.tight_layout()
-    fig.savefig(path, dpi=100)
+    fig.savefig(path, dpi=110)
     plt.close(fig)
 
 
@@ -1148,7 +1462,10 @@ def render(vmf_path, out_dir, label="", cell=CELL):
             origin[1],
             origin[1] + height.shape[0] * used_cell,
         ]
-        ax.imshow(colored, origin="lower", extent=extent, interpolation="nearest")
+        # Bilinear display of the 32-unit samples. The samples themselves are
+        # the displacement surface; nearest-neighbor drawing turned each
+        # sample into a hard square.
+        ax.imshow(colored, origin="lower", extent=extent, interpolation="bilinear")
         # The pixels are hillshaded, so the colorbar is the height scale itself.
         fig.colorbar(
             matplotlib.cm.ScalarMappable(norm=normal, cmap="terrain"),
@@ -1174,7 +1491,8 @@ def render(vmf_path, out_dir, label="", cell=CELL):
                 rect[3] - rect[1],
                 fill=False,
                 edgecolor="#123047",
-                linewidth=0.4,
+                linewidth=0.25,
+                alpha=0.35,
             )
         )
     if segments:
@@ -1206,6 +1524,34 @@ def render(vmf_path, out_dir, label="", cell=CELL):
     ax.plot([left, left + bar], [bottom, bottom], color="white", linewidth=1.5, solid_capstyle="butt")
     ax.text(left, bottom + 0.015 * abs(y1 - y0), f"{bar:.0f} units", color="black", fontsize=8)
     title = label or Path(vmf_path).stem
+    spots = choose_sweep_spots(poly, height, origin, used_cell)
+    for spot in spots:
+        number = spot["index"] + 1
+        ax.scatter(
+            [spot["pos"][0]],
+            [spot["pos"][1]],
+            s=36,
+            c="white",
+            edgecolors="black",
+            linewidths=0.6,
+            zorder=6,
+        )
+        ax.annotate(
+            str(number),
+            (spot["pos"][0], spot["pos"][1]),
+            textcoords="offset points",
+            xytext=(4, 4),
+            fontsize=8,
+            color="black",
+            zorder=7,
+        )
+        ax.annotate(
+            "",
+            xy=(spot["look"][0], spot["look"][1]),
+            xytext=(spot["pos"][0], spot["pos"][1]),
+            arrowprops={"arrowstyle": "->", "color": "black", "lw": 0.7},
+            zorder=6,
+        )
     ax.set_title(f"{title}  cell {used_cell:.0f}")
     ax.set_aspect("equal")
     ax.set_xlabel("x")
@@ -1229,6 +1575,7 @@ def render(vmf_path, out_dir, label="", cell=CELL):
         pos, tangent = sampled
         offsets, profile = _profile(height, origin, used_cell, pos, tangent)
         axis.plot(offsets, profile, color="#2f5d50", linewidth=1.0)
+        axis.axhline(pos[2], color="#8c1d18", linewidth=0.6, linestyle=":")
         axis.scatter([0], [pos[2]], color="#8c1d18", s=18, zorder=3)
         axis.set_title(f"{distances[index]:.0f} u")
         axis.set_xlim(-SECTION_HALF, SECTION_HALF)
@@ -1241,21 +1588,16 @@ def render(vmf_path, out_dir, label="", cell=CELL):
     fig.savefig(out / "sections.png")
     plt.close(fig)
 
-    cab_distances = [distances[index] for index in CAB_SECTION_INDEX if index < len(distances)]
-    for index, distance in enumerate(cab_distances):
-        sampled = sample_line(poly, distance)
-        if sampled is None:
-            continue
-        pos, tangent = sampled
-        _render_cab(
+    for spot in spots:
+        _render_sweep(
             height,
             origin,
             used_cell,
-            pos,
-            tangent,
+            shade,
+            spot,
+            segments,
             title,
-            distance,
-            out / f"cab_{index}.png",
+            out / f"sweep_{spot['index']}.png",
         )
 
     stats = terrain_stats(height, origin, used_cell, poly)
@@ -1270,7 +1612,15 @@ def render(vmf_path, out_dir, label="", cell=CELL):
             "cell": used_cell,
             "grid": list(height.shape),
             "sections": distances,
-            "cabs": cab_distances,
+            "sweeps": [
+                {
+                    "distance": spot["distance"],
+                    "eye_height": spot["eye_height"],
+                    "pitch": spot["pitch"],
+                    "score": spot["score"],
+                }
+                for spot in spots
+            ],
             "height_min": float(finite.min()) if finite.size else float("nan"),
             "height_max": float(finite.max()) if finite.size else float("nan"),
         }
@@ -1294,7 +1644,11 @@ def _format_stats(stats):
         f"track segments: {stats['segments']}  sectors: {stats['sectors']}",
         f"mainline: {stats['mainline']:.1f}",
         f"sections: {', '.join(f'{item:.1f}' for item in stats['sections'])}",
-        f"cabs: {', '.join(f'{item:.1f}' for item in stats['cabs'])}",
+        "sweeps: "
+        + ", ".join(
+            f"{item['distance']:.0f}(+{item['eye_height']:.0f}/{item['pitch']:.0f}°)"
+            for item in stats.get("sweeps", [])
+        ),
         f"horizon hidden: {hidden_text}  ({stats['samples']} samples)",
         f"mean blocked fraction: {stats['horizon_blocked_fraction']:.3f}"
         if np.isfinite(stats["horizon_blocked_fraction"])
