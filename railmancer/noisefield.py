@@ -27,6 +27,8 @@ sample_spec / sample_named return the raw fbm value, roughly -1 to 1.
 
 import math
 
+import numpy as np
+
 from railmancer.perlin import pnoise3
 
 from railmancer import cfg
@@ -69,8 +71,10 @@ def sample_spec(spec, seed, x, y, z=0.0):
             * math.pi
         )
 
-    ca = math.cos(angle)
-    sa = math.sin(angle)
+    # math for one point, so a scalar sample stays on the same path it
+    # always used. A grid (the basin flow and slope fields) takes the
+    # array path; each entry matches the scalar call.
+    ca, sa = _cos_sin(angle)
     xr = (x * ca - y * sa) / long_scale
     yr = (x * sa + y * ca) / short_scale
     zr = z / long_scale
@@ -90,6 +94,14 @@ def sample_spec(spec, seed, x, y, z=0.0):
         lacunarity=lacunarity,
         base=base + 409,
     )
+
+
+def _cos_sin(angle):
+
+    if np.ndim(angle) == 0:
+        value = float(angle)
+        return math.cos(value), math.sin(value)
+    return np.cos(angle), np.sin(angle)
 
 
 def _long_scale(spec):

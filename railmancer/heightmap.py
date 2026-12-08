@@ -4,9 +4,11 @@ from railmancer import lines, sectors, tools, terrain, cfg, noisefield
 
 # Grid helpers plus the sector height field.
 # Each grid value lives in a one-element list so sectors.merge_edges can make
-# two sectors share a vertex by sharing the list. The height itself is a
-# slope-limited ramp away from a smooth track field, inside the floor/ceiling
-# envelope. Query helpers (query_field, query_alpha) still interpolate those grids.
+# two sectors share a vertex by sharing the list. The virgin surface is the
+# river basin (basin.py), clamped into this floor/ceiling envelope. The older
+# slope-limited ramp is still here when virgin_terrain is "ramp". Cut-and-fill
+# then cuts channels and fills embankments. Query helpers (query_field,
+# query_alpha) still interpolate those grids.
 
 
 def get_four_nearest_noise_values(
@@ -770,12 +772,38 @@ def clamp_existing_height(sector_data, noise_x, noise_y, terrain_block, height):
     return tools.clamped(height, lo, hi)
 
 
-def cut_and_fill_sector_heightmaps():
+def virgin_terrain_mode(terrain_block=None):
 
-    # The ramp and the carve. Each node keeps the clamp window just applied,
-    # so the relax passes do not rebuild the track field to put it back.
+    # "basin" is the river basin. "ramp" keeps the slope-limited ramp in
+    # height_at_node as the surface this pass writes. Anything else is the basin.
+    if terrain_block is None:
+        terrain_block = terrain.get()
+    mode = str(terrain_block.get("virgin_terrain", "basin")).strip().lower()
+    if mode in ("ramp", "legacy"):
+        return "ramp"
+    return "basin"
+
+
+def generate_virgin_terrain():
+
+    # Writes the height grid inside the floor/ceiling envelope. The carve
+    # runs after this and is what cuts channels and fills embankments.
+    # Ramp mode leaves the grid alone; cut-and-fill still builds that surface.
+    if virgin_terrain_mode() != "basin":
+        tools.stopwatch_click("submodule", "Virgin terrain left to the ramp")
+        return
+    from railmancer import basin
+
+    basin.apply(terrain.get())
+    tools.stopwatch_click("submodule", "Virgin terrain done")
+
+
+def _ramp_and_carve(terrain_block):
+
+    # The older virgin surface: slope-limited ramp, then the rail carve.
+    # Each node keeps the clamp window just applied, so the relax passes
+    # do not rebuild the track field to put it back.
     global _surface_ready
-    terrain_block = terrain.get()
     ordered = list(sectors.get_all().values())
     contours = tools.progress("Contours", len(ordered))
 
@@ -794,6 +822,58 @@ def cut_and_fill_sector_heightmaps():
     contours.finish()
     _surface_ready = True
     tools.stopwatch_click("submodule", "Contours Pass completed")
+
+
+def _carve_existing_surface(terrain_block):
+
+    # The virgin surface is already in the height grid. Pull every node
+    # into the track windows: ground above the window is cut into a channel,
+    # ground below it is filled into an embankment. A deep dip stays fill.
+    # The window is stored the same way the ramp pass stored it, so relax
+    # can clamp without asking the track field again.
+    global _surface_ready
+    ordered = list(sectors.get_all().values())
+    contours = tools.progress("Contours", len(ordered))
+
+    for index, sector_data in enumerate(ordered, 1):
+
+        height = sector_data["grid"]["height"]
+        span = range(len(height))
+
+        for noise_x in span:
+            for noise_y in span:
+                real_x, real_y = convert_noise_to_real_pos(
+                    noise_x, noise_y, sector_data
+                )
+                info = track_field(sector_data, real_x, real_y, terrain_block)
+                lo, hi = _node_limits(sector_data, noise_x, noise_y, terrain_block)
+                value = tools.clamped(height[noise_x][noise_y][0], lo, hi)
+                value = carve_to_tracks(value, info["tracks"], terrain_block)
+                value = tools.clamped(value, lo, hi)
+                height[noise_x][noise_y][0] = value
+                _store_clamp_window(
+                    sector_data,
+                    noise_x,
+                    noise_y,
+                    lo,
+                    hi,
+                    info["tracks"],
+                    terrain_block,
+                )
+        contours(index)
+
+    contours.finish()
+    _surface_ready = True
+    tools.stopwatch_click("submodule", "Contours Pass completed")
+
+
+def cut_and_fill_sector_heightmaps():
+
+    terrain_block = terrain.get()
+    if virgin_terrain_mode(terrain_block) == "basin":
+        _carve_existing_surface(terrain_block)
+        return
+    _ramp_and_carve(terrain_block)
 
 
 def clamp_heightmaps(terrain_block=None, on_sector=None):
