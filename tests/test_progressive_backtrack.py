@@ -1,9 +1,10 @@
 """Progressive rewind: one more block of backup costs one more draw.
 
 The old search spent 12 times the work to retreat another fixed distance.
-A streak now asks for 0, then one block, then two, and a new record past
-the standoff clears that streak. An empty landing draws again. Only an
-empty root is a real death.
+A streak now asks for 0, then one block, then two. The streak is measured
+from the landing: progress past the standoff clears it, and a wiggle inside
+the standoff does not. An empty landing draws again. An empty root is
+redrawn a few times, and then the search dies.
 """
 
 import io
@@ -79,12 +80,18 @@ class ProgressiveBacktrackTests(unittest.TestCase):
 
         profile = [[(0, 0), 100000, FLAT]]
         _steps, log, stats = _search(profile, self._wall, limit=500)
-        self.assertEqual(stats["rewind_requests"], [0, 512, 1024, 1536], log[-600:])
-        self.assertEqual(stats["max_streak"], 4)
+        requests = stats["rewind_requests"]
+        # The first failures still grow by one block. Refilling the root
+        # continues that same streak, because the standoff never clears.
+        self.assertEqual(requests[:4], [0, 512, 1024, 1536], log[-800:])
+        self.assertEqual(requests, [512 * i for i in range(len(requests))])
+        self.assertGreaterEqual(stats["max_streak"], 4)
         self.assertEqual(stats["resets"], 0)
         self.assertEqual(stats["died"], 1)
         self.assertEqual(stats["stuck"], 0)
+        self.assertEqual(stats["root_refills"], trackhammer.ROOT_REFILL_LIMIT)
         self.assertIn("TRACKHAMMER DIED", log)
+        self.assertIn("Start pool ran out", log)
 
     def test_empty_landing_draws_again_instead_of_dying(self):
 
@@ -109,8 +116,14 @@ class ProgressiveBacktrackTests(unittest.TestCase):
         self.assertEqual(stats["stuck"], 0)
         self.assertEqual(stats["fresh_draws"], 0)
         self.assertEqual(stats["rewind_requests"], [])
+        self.assertEqual(stats["root_returns"], 0)
+        self.assertEqual(stats["root_refills"], trackhammer.ROOT_REFILL_LIMIT)
+        self.assertEqual(stats["reject_reasons"]["border"], stats["rejected"])
         self.assertIn("TRACKHAMMER DIED", log)
-        self.assertIn("Trapped", log)
+        self.assertIn("Start pool ran out", log)
+        self.assertNotIn("every departure from the start was tried", log)
+        self.assertIn("Trackhammer travel", log)
+        self.assertIn("trouble: none", log)
 
     def test_attempt_cap_is_stuck_not_died(self):
 
@@ -147,7 +160,7 @@ class ProgressiveBacktrackTests(unittest.TestCase):
         self.assertGreaterEqual(stats["resets"], 1)
         self.assertGreaterEqual(steps[-1]["length"], 11000)
 
-    def test_draw_tries_mild_grades_first(self):
+    def test_draw_pops_the_steep_end_first(self):
 
         manifest = load_manifest()
         chosen = {}
@@ -174,7 +187,17 @@ class ProgressiveBacktrackTests(unittest.TestCase):
             grades.append(track.track_model_library[model]["GradeLevel"])
         self.assertEqual(grades, sorted(grades, key=abs))
         self.assertEqual(grades[0], 0)
-        self.assertIn(3, grades)
+        self.assertEqual(grades[-1], 3)
+        # Same consumption as the search. The early try is the steep end.
+        consumed = []
+        while options:
+            consumed.append(options.pop())
+        consumed_grades = [
+            track.track_model_library[model]["GradeLevel"] for model in consumed
+        ]
+        self.assertEqual(consumed_grades[0], 3)
+        self.assertEqual(consumed_grades[-1], 0)
+        self.assertEqual(consumed_grades, list(reversed(grades)))
 
 
 class ProfileAndClearanceTests(unittest.TestCase):

@@ -359,6 +359,7 @@ def main():
     # same breath as the file, after the sector log has scrolled past the
     # first warning.
     trackhammer.announce_incomplete()
+    trackhammer.print_travel_summary()
 
     # Compile brush, entity, and brushentity data into a VMF text file and save.
     with tools.stage("Writing the VMF"):
