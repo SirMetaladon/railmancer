@@ -119,6 +119,38 @@ class AutomatonTests(unittest.TestCase):
         self.assertEqual(stats["births"], stats["cap"])
         self.assertEqual(stats["wet"], int(wet.sum()) - stats["deaths"] + stats["births"])
 
+    def test_birth_budget_grows_without_deaths_and_prefers_low_flow(self):
+
+        # Nothing dies, so the gain cap cannot grow the block. A per-round
+        # budget can, and "flow" spends it on the lower shore cell.
+        wet = np.zeros((7, 7), dtype=bool)
+        wet[2:5, 2:5] = True
+        flow = np.ones((7, 7))
+        flow[1, 3] = 0.0
+        flow[3, 1] = 0.2
+        source = np.full((7, 7), 0.5)
+        dist = np.zeros((7, 7))
+        updated, stats = self._step(wet, flow, source, dist, tolerance=2.0, gain=1.3)
+        self.assertEqual(stats["deaths"], 0)
+        self.assertEqual(stats["births"], 0)
+
+        updated, stats = basin.automaton_step(
+            wet,
+            flow,
+            source,
+            dist,
+            2.0,
+            1.3,
+            1.0e9,
+            birth_budget=1,
+            prefer="flow",
+        )
+        self.assertEqual(stats["cap"], 1)
+        self.assertEqual(stats["births"], 1)
+        self.assertTrue(updated[1, 3])
+        self.assertFalse(updated[3, 1])
+        self.assertTrue(np.array_equal(updated[2:5, 2:5], wet[2:5, 2:5]))
+
     def test_hard_cap_blocks_cells_far_from_the_seeds(self):
 
         wet = np.zeros((5, 8), dtype=bool)

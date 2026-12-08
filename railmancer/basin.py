@@ -32,12 +32,12 @@ _FINE_FACTOR = 4
 # Used when the terrain block does not name a flow or slope field. Same
 # shape as the other noise_fields entries.
 _FLOW_SPEC = {
-    "scale_sectors": 2.0,
+    "scale_sectors": 0.5,
     "anisotropy": 0.65,
-    "octaves": 2,
+    "octaves": 3,
     "persistence": 0.55,
     "lacunarity": 2.0,
-    "warp": 0.2,
+    "warp": 0.45,
     "rotation_sectors": 3.0,
     "seed_offset": 71,
 }
@@ -70,7 +70,7 @@ def resolve_settings(terrain_block):
     # That walk is 8-connected, so a diagonal of `rounds` is longer than
     # rounds * cell. The cap is Euclidean and uses the straight-line figure.
     cell = _number(terrain_block, "basin_cell_size", 128, 32, 4096)
-    rounds = int(_number(terrain_block, "basin_rounds", 4, 0, 32))
+    rounds = int(_number(terrain_block, "basin_rounds", 6, 0, 32))
     max_distance = _number(terrain_block, "basin_max_distance", 0, 0, 1.0e7)
     if max_distance <= 0.0:
         max_distance = rounds * cell
@@ -83,10 +83,16 @@ def resolve_settings(terrain_block):
         "seed_radius": _number(terrain_block, "basin_seed_radius", 150, 0, 8192),
         "rounds": rounds,
         "gain": _number(terrain_block, "basin_gain", 1.3, 0, 8),
-        # The flow field is low-frequency, so a cell is only a little above
-        # the nearby seed mean. A small tolerance is what dries a hump and
-        # frees the birth budget to walk into lower ground.
-        "death_tolerance": _number(terrain_block, "basin_death_tolerance", 0.06, 0, 8),
+        # Fraction of the original seed count that may be born each round.
+        # Above 0, births are not funded by deaths. 0 keeps deaths * gain.
+        "birth_fraction": _number(terrain_block, "basin_birth_fraction", 0.05, 0, 2),
+        # "flow" births the lowest shore cells first (the basin walks into
+        # low ground). "neighbors" fills the thickest bays first.
+        "birth_prefer": _prefer(terrain_block),
+        # How far above the nearby seed mean a wet cell has to sit before it
+        # dries. The flow field varies over about half a sector, so 0.1 is
+        # a hump and not the ordinary wiggle from cell to cell.
+        "death_tolerance": _number(terrain_block, "basin_death_tolerance", 0.10, 0, 8),
         "max_distance": max_distance,
         "source_blur": _number(terrain_block, "basin_source_blur", 6, 0, 64),
         "water_offset": _number(terrain_block, "basin_water_offset", -48, -4096, 4096),
@@ -95,12 +101,20 @@ def resolve_settings(terrain_block):
         "slope_min_deg": slope_min,
         "slope_max_deg": slope_max,
         "slope_run": _number(terrain_block, "basin_slope_run", 1280, 1, 65536),
-        "noise_amplitude": _number(terrain_block, "basin_noise_amplitude", 1, 0, 8),
+        "noise_amplitude": _number(terrain_block, "basin_noise_amplitude", 1.7, 0, 8),
         "edge_amplitude": _number(terrain_block, "basin_edge_amplitude", 1.15, 0, 8),
         "edge_fade": _number(terrain_block, "basin_edge_fade", 4096, 0, 65536),
         "flow_height": _number(terrain_block, "basin_flow_height", 640, 0, 65536),
         "mask_blur": _number(terrain_block, "basin_mask_blur", 0.85, 0, 8),
     }
+
+
+def _prefer(terrain_block):
+
+    prefer = str(terrain_block.get("basin_birth_prefer", "flow")).strip().lower()
+    if prefer not in ("flow", "neighbors"):
+        return "flow"
+    return prefer
 
 
 def _spec(terrain_block, name, default):
@@ -161,12 +175,23 @@ def neighbor_counts(wet):
     )
 
 
-def automaton_step(wet, flow, source, seed_dist, tolerance, gain, max_distance):
+def automaton_step(
+    wet,
+    flow,
+    source,
+    seed_dist,
+    tolerance,
+    gain,
+    max_distance,
+    birth_budget=None,
+    prefer="neighbors",
+):
 
     # One simultaneous round. Births and deaths are both decided from this
-    # grid, then applied together. Births are capped at deaths * gain and
-    # the cells with more wet neighbors are kept first. A cell past
-    # max_distance from the original seeds cannot be wet.
+    # grid, then applied together. A cell past max_distance from the original
+    # seeds cannot be wet. birth_budget is an absolute cap for the round
+    # (a fraction of the seed count). Leaving it unset funds births from
+    # deaths * gain, which stalls once the humps have already dried.
     wet = np.asarray(wet, dtype=bool)
     flow = np.asarray(flow, dtype=float)
     source = np.asarray(source, dtype=float)
@@ -176,13 +201,22 @@ def automaton_step(wet, flow, source, seed_dist, tolerance, gain, max_distance):
     death = wet & ((neighbors <= 1) | (flow > source + tolerance) | too_far)
     birth_ok = (~wet) & (~too_far) & (neighbors >= 3) & (flow < source)
     deaths = int(np.count_nonzero(death))
-    cap = int(math.floor(deaths * float(gain) + 1e-9))
+    if birth_budget is None:
+        cap = int(math.floor(deaths * float(gain) + 1e-9))
+    else:
+        cap = max(int(birth_budget), 0)
     ys, xs = np.nonzero(birth_ok)
     if cap <= 0 or len(ys) == 0:
         chosen_y = np.empty(0, dtype=int)
         chosen_x = np.empty(0, dtype=int)
     else:
-        order = np.lexsort((xs, ys, flow[ys, xs], -neighbors[ys, xs].astype(float)))
+        # "flow" walks into the lowest open ground. "neighbors" fattens bays.
+        flow_key = flow[ys, xs]
+        neighbor_key = -neighbors[ys, xs].astype(float)
+        if prefer == "flow":
+            order = np.lexsort((xs, ys, neighbor_key, flow_key))
+        else:
+            order = np.lexsort((xs, ys, flow_key, neighbor_key))
         take = order[: min(cap, len(order))]
         chosen_y = ys[take]
         chosen_x = xs[take]
@@ -197,13 +231,32 @@ def automaton_step(wet, flow, source, seed_dist, tolerance, gain, max_distance):
     }
 
 
-def run_automaton(wet, flow, source, seed_dist, rounds, tolerance, gain, max_distance):
+def run_automaton(
+    wet,
+    flow,
+    source,
+    seed_dist,
+    rounds,
+    tolerance,
+    gain,
+    max_distance,
+    birth_budget=None,
+    prefer="neighbors",
+):
 
     current = np.asarray(wet, dtype=bool).copy()
     history = []
     for index in range(int(rounds)):
         current, stats = automaton_step(
-            current, flow, source, seed_dist, tolerance, gain, max_distance
+            current,
+            flow,
+            source,
+            seed_dist,
+            tolerance,
+            gain,
+            max_distance,
+            birth_budget=birth_budget,
+            prefer=prefer,
         )
         stats = dict(stats)
         stats["round"] = index + 1
@@ -477,6 +530,12 @@ def apply(terrain_block=None):
     )
     source = _local_source(flow, seeds, settings["source_blur"])
     seed_dist = _seed_distance(seeds, cell)
+    seed_count = int(np.count_nonzero(seeds))
+    fraction = settings["birth_fraction"]
+    if fraction > 0.0:
+        birth_budget = int(math.floor(fraction * seed_count + 1e-9))
+    else:
+        birth_budget = None
     wet, history = run_automaton(
         seeds,
         flow,
@@ -486,6 +545,8 @@ def apply(terrain_block=None):
         settings["death_tolerance"],
         settings["gain"],
         settings["max_distance"],
+        birth_budget=birth_budget,
+        prefer=settings["birth_prefer"],
     )
 
     wetness, distance_px = _upsample_mask(wet, settings["mask_blur"])
@@ -503,7 +564,6 @@ def apply(terrain_block=None):
     }
     _write_heights(terrain_block, settings, fields)
 
-    seed_count = int(np.count_nonzero(seeds))
     print(f"Basin seeds: {seed_count} wet cells, cell {cell:.0f}.")
     for stats in history:
         print(
