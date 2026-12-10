@@ -1,4 +1,4 @@
-from railmancer import tools
+from railmancer import settings, tools
 import os
 import random, math
 
@@ -161,11 +161,15 @@ def initialize(path: str):
     CFG["build_sheds_enabled"] = _flag(CFG.get("build_sheds_enabled", True), True)
     # ABS files and signal entities. False leaves the map as it was.
     CFG["abs_signalling_enabled"] = _flag(CFG.get("abs_signalling_enabled", True), True)
-    # Empty writes the lua trees next to the output VMF. A GMod addon folder
-    # is the other usual place, for example
-    # C:\Program Files (x86)\Steam\steamapps\common\GarrysMod\garrysmod\addons\gm_cascadia
+    # A path in config.json still wins. Empty or omitted uses settings
+    # (env, then settings.local.json, then the addon folder on this machine).
+    # An empty settings value writes the lua trees next to the output VMF.
     data_dir = CFG.get("abs_data_dir", "")
-    CFG["abs_data_dir"] = data_dir.strip() if isinstance(data_dir, str) else ""
+    if isinstance(data_dir, str) and data_dir.strip():
+        CFG["abs_data_dir"] = data_dir.strip()
+    else:
+        configured = settings.get("abs_data_dir")
+        CFG["abs_data_dir"] = configured.strip() if isinstance(configured, str) else ""
     # How far a feeler follows unsignaled track past the switch. 0 keeps the
     # lunar-only path with no extra block. block_backoff pulls a block end
     # back from each switch by this many units (256 is four mast offsets).

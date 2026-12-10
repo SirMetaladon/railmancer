@@ -159,9 +159,8 @@ def enabled():
 def data_directory(output_dir=None):
     """Folder the three lua trees are written under.
 
-    An explicit directory wins, then ``abs_data_dir`` when it is set.
-    Otherwise the files sit next to the output VMF, which is the previous
-    behavior.
+    An explicit directory wins, then ``abs_data_dir`` from config or settings.
+    An empty value writes the files next to the output VMF.
     """
 
     if output_dir:
