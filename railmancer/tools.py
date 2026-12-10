@@ -117,16 +117,36 @@ class _Progress:
         if self.total <= 0:
             return
         now = time.perf_counter()
-        if self._shown and done < self.total and (now - self._stamp) < 0.2:
+        # A file gets a line about once a second, plus the final count.
+        # A terminal still rewrites one line a few times a second.
+        interval = 0.2 if _console_is_tty() else 1.0
+        if self._shown and done < self.total and (now - self._stamp) < interval:
             return
         self._shown = True
         self._stamp = now
-        print(f"\r{self.label} {done}/{self.total}", end="", flush=True)
+        line = f"{self.label} {done}/{self.total}"
+        if _console_is_tty():
+            print(f"\r{line}", end="", flush=True)
+        else:
+            print(line, flush=True)
 
     def finish(self):
 
-        if self._shown:
+        if self._shown and _console_is_tty():
             print(flush=True)
+
+
+def _console_is_tty():
+
+    # A redirected run has no carriage-return line to rewrite. The counter
+    # then prints a full line so the log shows how far the stage got.
+    isatty = getattr(sys.stdout, "isatty", None)
+    if not callable(isatty):
+        return False
+    try:
+        return bool(isatty())
+    except Exception:
+        return False
 
 
 def progress(label, total):

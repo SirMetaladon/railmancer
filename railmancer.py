@@ -1,3 +1,4 @@
+import os
 import random
 from railmancer import (
     profile,
@@ -30,6 +31,9 @@ def main():
     # RAILMANCER_* variables override these; otherwise Metaladon's paths.
     trackpack_directory = settings.get("track_library")
     vmf_input_path = settings.get("vmf_input")
+    output_dir = settings.get("vmf_output_dir")
+    print(f"input: {vmf_input_path}")
+    print(f"output dir: {output_dir}")
 
     # Starts a few stopwatches for showing time progression.
     tools.stopwatch_click("total", "Start!")
@@ -42,6 +46,7 @@ def main():
     # Needs the .mdl folder or the built-in manifest. Leaves the track library.
     with tools.stage("Building the track library"):
         track.build_track_library(trackpack_directory, ".mdl")
+    print(f"track library: {track.library_source}")
 
     # Needs the input VMF. Leaves imported props and the base map. Empty path starts bare.
     with tools.stage("Importing the VMF"):
@@ -387,10 +392,15 @@ def main():
 
     # Needs the brushes and entities left above. Leaves the VMF file.
     # Compile brush, entity, and brushentity data into a VMF text file and save.
+    output_path = os.path.join(output_dir, output_vmf)
     with tools.stage("Writing the VMF"):
-        vmfpy.write_to_vmf(output_vmf)
+        wrote = vmfpy.write_to_vmf(output_vmf)
 
     tools.stopwatch_click("total", "Railmancer Finished")
+    print(
+        f"summary: {'wrote' if wrote else 'did not write'} {output_path}; "
+        f"{track.library_source or 'no track library'}"
+    )
 
 
 if __name__ == "__main__":
