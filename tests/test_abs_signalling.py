@@ -402,7 +402,10 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertEqual(len(signaled), 1)
         xs = [node[0] for node in signaled[0]["nodes"]]
         self.assertIn(2048, xs)
-        self.assertIn(-2048, xs)
+        # The dark joint at x=-2048 is a 128-unit span, so the chain stops
+        # one gap short of that joint.
+        self.assertIn(-1920, xs)
+        self.assertNotIn(-2048, xs)
         self.assertNotIn(-4096, xs)
         self.assertEqual(len(xs), 2)
 

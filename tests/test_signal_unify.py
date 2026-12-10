@@ -8,11 +8,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from railmancer import cfg
 from railmancer.signalling import (
     INTERLOCK_SPAN,
+    JOINT_GAP,
     RAILHEAD_BELOW_ORIGIN,
     _segments_polyline,
     _trim_segments,
+    joint_gap,
     plan,
     validate,
 )
@@ -107,7 +110,14 @@ def _polyline(segments):
 
 class PlainJointTests(unittest.TestCase):
 
-    def test_a_dark_end_gets_two_signals_on_the_signaled_side(self):
+    def _pair(self, props, library):
+        result = plan(props, library, signaled_ids=set())
+        self.assertEqual(validate(result), [])
+        entering = result["signals"]["sig_bd_1_in"]
+        leaving = result["signals"]["sig_bd_1_out"]
+        return result, entering, leaving
+
+    def test_a_dark_end_opens_a_gap_between_the_two_signals(self):
         dark = dict(STRAIGHT, Move=[-2048, 0, 0], Length=2048)
         library = dict(LIBRARY)
         library["dark.mdl"] = dark
@@ -115,28 +125,75 @@ class PlainJointTests(unittest.TestCase):
             _straight((4096, 0, 0)),
             _straight((2048, 0, 0), visgroup="9"),
         ]
-        result = plan(props, library, signaled_ids=set())
-        self.assertEqual(validate(result), [])
+        result, entering, leaving = self._pair(props, library)
         self.assertEqual(result["slaves"], [])
-        heads = list(result["signals"].values())
-        self.assertEqual(len(heads), 2)
-        names = {head["name"] for head in heads}
-        self.assertIn("sig_bd_1_in", names)
-        self.assertIn("sig_bd_1_out", names)
-        entering = next(head for head in heads if head["name"] == "sig_bd_1_in")
-        leaving = next(head for head in heads if head["name"] == "sig_bd_1_out")
-        # The signaled straight runs from x=4096 toward x=2048. Both masts
-        # stand on that side of the joint at x=2048.
-        self.assertGreater(entering["mast"][0], 2048)
-        self.assertGreater(leaving["mast"][0], 2048)
+        self.assertEqual(JOINT_GAP, 128)
+        # The signaled straight runs from x=4096 toward the joint at x=2048.
+        # The entering mast stands on that joint and faces the dark. The
+        # leaving mast stands one gap further in and faces the block.
+        self.assertEqual(entering["mast"][0], 2048)
+        self.assertEqual(leaving["mast"][0], 2048 + int(JOINT_GAP))
         self.assertLess(entering["face"][0], 0)
         self.assertGreater(leaving["face"][0], 0)
+        self.assertLess(entering["face"][0] * (leaving["mast"][0] - entering["mast"][0]), 0)
+        self.assertGreater(leaving["face"][0] * (leaving["mast"][0] - entering["mast"][0]), 0)
+        signaled = next(block for block in result["blocks"] if not block.get("feeler"))
+        feeler = next(block for block in result["blocks"] if block.get("feeler"))
+        # Parallel with the block ends: the signaled chain stops on the
+        # leaving mast, the feeler starts on the entering mast, and the
+        # span between them has no nodes.
+        self.assertEqual(min(node[0] for node in signaled["nodes"]), leaving["mast"][0])
+        self.assertEqual(max(node[0] for node in feeler["nodes"]), entering["mast"][0])
+        for node in _nodes(result):
+            self.assertFalse(entering["mast"][0] < node[0] < leaving["mast"][0])
         self.assertEqual(entering["path"]["speed"], 5)
         self.assertEqual(leaving["path"]["speed"], 1)
-        self.assertEqual(entering["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
-        self.assertEqual(leaving["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
-        self.assertTrue(any(block.get("feeler") for block in result["blocks"]))
-        self.assertTrue(all(head["kind"] == "master" for head in heads))
+        self.assertEqual(entering["cs_pos"], (1024, 0, -RAILHEAD_BELOW_ORIGIN))
+        self.assertEqual(leaving["cs_pos"], (3200, 0, -RAILHEAD_BELOW_ORIGIN))
+        self.assertTrue(all(head["kind"] == "master" for head in result["signals"].values()))
+
+    def test_a_fouled_side_keeps_the_pair_a_gap_apart(self):
+        # Dark track 80 off the joint fouls one side for the whole approach.
+        # Both heads used to take that one clear side and share a mast.
+        dark = dict(STRAIGHT, Move=[-2048, 0, 0], Length=2048)
+        library = dict(LIBRARY)
+        library["dark.mdl"] = dark
+        props = [
+            _straight((4096, 0, 0)),
+            _straight((2048, 0, 0), visgroup="9"),
+            _straight((2048, 80, 0), visgroup="9"),
+        ]
+        result, entering, leaving = self._pair(props, library)
+        self.assertEqual(len(result["signals"]), 2)
+        self.assertEqual(leaving["mast"][0] - entering["mast"][0], int(JOINT_GAP))
+        self.assertEqual(entering["mast"][1], leaving["mast"][1])
+        self.assertNotEqual(entering["mast"], leaving["mast"])
+        self.assertLess(entering["mast"][1], 0)
+        self.assertLess(entering["face"][0], 0)
+        self.assertGreater(leaving["face"][0], 0)
+
+    def test_joint_gap_setting_widens_the_span_on_the_grid(self):
+        self.assertEqual(joint_gap(), 128)
+        previous = cfg.CFG
+        cfg.CFG = {"joint_gap": 100}
+        try:
+            self.assertEqual(joint_gap(), 96)
+            cfg.CFG = {"joint_gap": 256}
+            dark = dict(STRAIGHT, Move=[-2048, 0, 0], Length=2048)
+            library = dict(LIBRARY)
+            library["dark.mdl"] = dark
+            props = [
+                _straight((4096, 0, 0)),
+                _straight((2048, 0, 0), visgroup="9"),
+            ]
+            result, entering, leaving = self._pair(props, library)
+        finally:
+            cfg.CFG = previous
+        self.assertEqual(leaving["mast"][0] - entering["mast"][0], 256)
+        signaled = next(block for block in result["blocks"] if not block.get("feeler"))
+        self.assertEqual(min(node[0] for node in signaled["nodes"]), 2048 + 256)
+        feeler = next(block for block in result["blocks"] if block.get("feeler"))
+        self.assertEqual(max(node[0] for node in feeler["nodes"]), 2048)
 
 
 class SpanTests(unittest.TestCase):

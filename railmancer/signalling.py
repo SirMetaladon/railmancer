@@ -9,9 +9,11 @@ Hidden track is already left out of the import.
 One signal system covers every site: each signaled switch, and each joint
 where signaled track meets unsignaled track. Sites joined by signaled
 track shorter than ``INTERLOCK_SPAN`` are one interlocking, including a
-single switch. A plain joint that stands alone gets two signals, both on
-the signaled side of the joint. Nothing else is signaled. A plain end of
-track with no dark track beyond has no signal.
+single switch. A plain joint that stands alone is a short interlocking
+``JOINT_GAP`` long on the signaled side of the joint: no nodes in that
+span, and two signals at its ends facing away from each other. Nothing
+else is signaled. A plain end of track with no dark track beyond has no
+signal.
 
 Each head is its own master and keeps its own path. The aligned route is
 the top head. Diverging routes step down a rung. A head that protects a
@@ -59,6 +61,9 @@ RUNG_DROP = 56.0
 ALIGN_DEG = 2.0
 # Sites joined by less signaled track than this are one interlocking.
 INTERLOCK_SPAN = 512.0
+# Breathing room at a plain joint. The two signals stand this far apart,
+# facing away from the span, and the span has no block nodes.
+JOINT_GAP = 128.0
 # Flat RSG straights and turnouts put their highest rail vertex at local
 # z=-8. The prop origin is that far above the railhead.
 RAILHEAD_BELOW_ORIGIN = 8
@@ -127,6 +132,13 @@ def feeler_length():
 def block_backoff():
 
     return _setting("block_backoff", BLOCK_BACKOFF)
+
+
+def joint_gap():
+
+    # The span is a length of rail, so a configured value stays on the
+    # 16-unit grid the mast and the block end already use.
+    return float(_snap_component(_setting("joint_gap", JOINT_GAP)))
 
 
 def _setting(key, default):
@@ -310,6 +322,10 @@ def compile_network(pieces):
         block["name"] = f"block_sq_{number}"
         block["number"] = number
         block["id"] = number - 1
+    # Open the plain-joint span before any mast guide is copied, so a
+    # switch on the other end of a long block still sees the shortened rail
+    # and cannot stand past the new end.
+    _open_plain_joints(pieces, blocks)
 
     feelers = []
     heads = []
@@ -2234,24 +2250,123 @@ def _plant_heads(pieces, blocks, group, feelers):
     return heads
 
 
+def _open_plain_joints(pieces, blocks):
+
+    # Each dark end of a block that survived interlocking absorption is a
+    # plain joint. Pull that end back before mast guides are copied.
+    for block in blocks:
+        dark_ends = [
+            ei
+            for ei, end in enumerate(block["ends"])
+            if not end.get("switch") and _dark_beyond(pieces, end["key"])
+        ]
+        for ei in sorted(dark_ends, reverse=True):
+            _retreat_block_end(block, ei, joint_gap())
+
+
+def _retreat_block_end(block, end_index, distance):
+
+    # The joint itself stays on ``portal`` so the feeler and the outer
+    # signal still meet the dark track. Nodes start at the new end, so the
+    # span back to the joint has none. A block shorter than the span keeps
+    # a 16-unit stub and still has two nodes.
+    segments = list(block.get("segments") or [])
+    poly = _segments_polyline(segments) if segments else list(block.get("polyline") or [])
+    end = block["ends"][end_index]
+    if len(poly) < 2:
+        end["portal"] = tuple(poly[0]) if poly else tuple(end["pos"])
+        return end["portal"]
+    joint = tuple(poly[-1] if end_index == 1 else poly[0])
+    end["portal"] = joint
+    room = max(0.0, _polyline_length(poly) - 16.0)
+    cut = min(float(distance), room)
+    if cut < 1:
+        return joint
+    source = segments if segments else [(poly, 0)]
+    trimmed = _trim_segments(source, cut, end_index == 1)
+    if not trimmed:
+        return joint
+    new_poly = _segments_polyline(trimmed)
+    if len(new_poly) < 2:
+        return joint
+    into = block["ends"][0].get("into") or (1.0, 0.0)
+    nodes = _chain_nodes(trimmed, into)
+    if len(nodes) < 2:
+        return joint
+    block["segments"] = trimmed
+    block["polyline"] = new_poly
+    block["nodes"] = nodes
+    block["ends"][0]["pos"] = nodes[0]
+    block["ends"][1]["pos"] = nodes[-1]
+    if end_index == 1:
+        a, b = new_poly[-2], new_poly[-1]
+        direction = _unit((a[0] - b[0], a[1] - b[1]))
+    else:
+        a, b = new_poly[0], new_poly[1]
+        direction = _unit((b[0] - a[0], b[1] - a[1]))
+    if direction != (0.0, 0.0):
+        block["ends"][end_index]["into"] = direction
+    return joint
+
+
+def _dark_approach(pieces, key, origin, direction, reach):
+
+    # The outer signal's approach is the dark track. Follow that rail so
+    # the cab point stays on the centerline, and extend the end tangent
+    # when the dark piece is shorter than the cab distance.
+    plains, switches = _dark_at(pieces, key, set())
+    points = None
+    if len(plains) == 1 and not switches:
+        piece, which = plains[0]
+        points = list(_centerline(piece))
+        if which == 1:
+            points = list(reversed(points))
+        if points and _dist(points[0], origin) > 1.5:
+            points = [origin] + points
+    if not points:
+        points = [origin]
+    if len(points) < 2 or _polyline_length(points) + 1 < reach:
+        far = points[-1]
+        step = direction
+        if len(points) >= 2:
+            step = (points[-1][0] - points[-2][0], points[-1][1] - points[-2][1])
+        points = list(points) + [_point_from(far, step, reach)]
+    return points
+
+
 def _plain_joint_heads(pieces, block, end_index, feelers):
 
-    # Two signals, both standing on the signaled side of the joint. One
-    # faces trains coming in from the dark and protects this block. The
-    # other faces trains already on the block and governs the feeler.
+    # The joint is a micro interlocking JOINT_GAP long on the signaled
+    # side. No block nodes sit in that span. The entering head stands at
+    # the joint and faces the dark. The leaving head stands at the new
+    # block end and faces further into the block. Each guide runs away
+    # from the span, so a fouled mast steps that way and the two heads
+    # cannot share a spot or look at each other.
     end = block["ends"][end_index]
-    guide = _exit_guide(block, end_index)
-    # Polyline ends are the prop origins. Block-end nodes are already on
-    # the railhead, so the mast and cab point start from the polyline.
-    raw = guide[0] if guide else end["pos"]
-    if len(guide) < 2:
-        guide = [raw, _point_from(raw, end["into"], MAST_SCAN)]
-        raw = guide[0]
-    feeler = _feeler_from_end(pieces, {"pos": raw, "key": end["key"]}, feelers)
-    rail_z = float(raw[2])
-    pos = raw
+    if end.get("portal") is None:
+        _retreat_block_end(block, end_index, joint_gap())
+    joint = end.get("portal")
+    inner = _exit_guide(block, end_index)
+    if not inner:
+        inner = [joint]
+    into_block = _unit(end.get("into") or (1.0, 0.0)) or (1.0, 0.0)
+    if len(inner) >= 2:
+        step = (inner[1][0] - inner[0][0], inner[1][1] - inner[0][1])
+        if _unit(step) != (0.0, 0.0):
+            into_block = _unit(step)
+    if len(inner) < 2:
+        inner = [inner[0], _point_from(inner[0], into_block, MAST_SCAN)]
+    toward_dark = _neg(into_block)
+    # Polyline points are prop origins. Block nodes are already on the
+    # railhead, so the mast and the cab point start from the polyline.
+    outer = _dark_approach(pieces, end["key"], joint, toward_dark, float(CS_DISTANCE))
+    feeler = _feeler_from_end(pieces, {"pos": joint, "key": end["key"]}, feelers)
+    specs = (
+        (False, outer, toward_dark, joint),
+        (True, inner, into_block, inner[0]),
+    )
     heads = []
-    for reverse, leaving in ((True, False), (False, True)):
+    for leaving, guide, face, pos in specs:
         path = {
             "speed": SPEED_RESTRICTED if leaving else SPEED_FULL,
             "divergence": False,
@@ -2263,13 +2378,15 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
         else:
             path["block"] = block["name"]
         which = "out" if leaving else "in"
+        rail_z = float(pos[2])
         heads.append(
             {
                 "kind": "master",
                 "role": "interlocking",
                 "interlocking": True,
                 "ordinal": 2 if leaving else 1,
-                "reverse_face": reverse,
+                "reverse_face": False,
+                "mast_inset": 0.0,
                 "entrance": ("jn", block["id"], end_index, 1 if leaving else 0),
                 "dest": ("dark", block["id"], end_index) if leaving else ("block", block["id"]),
                 "aligned": True,
@@ -2277,7 +2394,7 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
                 "slot": 0,
                 "head_offset": (float(HEAD_AHEAD), 0.0),
                 "rung": HEAD_TOP_Z,
-                "face": _unit(end["into"]),
+                "face": face,
                 "guide": guide,
                 "exit_pos": pos,
                 "rail_z": rail_z,
@@ -2398,18 +2515,20 @@ def _pose_at(points, distance):
     return None
 
 
-def _mast_stations(guide, face):
+def _mast_stations(guide, face, inset=None):
 
-    # Stations follow the exit track. Past the last rail point there is one
-    # station, 64 out along the end tangent, still parallel to that heading.
-    # The search does not invent a straight ray for the rest of the 512.
+    # Stations follow the exit track. The first one is ``inset`` along it
+    # (64 for a switch, so the mast sits just inside the approach). A plain
+    # joint passes 0 so the mast starts on the block end. The search does
+    # not invent a station past the last rail point.
+    start = float(MAST_OUT if inset is None else inset)
     length = _polyline_length(guide) if guide and len(guide) >= 2 else 0.0
     if length < 1:
         origin = guide[0] if guide else (0.0, 0.0, 0.0)
-        point = _point_from(origin, face, MAST_OUT)
+        point = origin if start <= 0 else _point_from(origin, face, start)
         yield point, (_unit(face) or (1.0, 0.0))
         return
-    distance = float(MAST_OUT)
+    distance = start
     limit = min(float(MAST_SCAN), length)
     while distance <= limit + 1e-6:
         pose = _pose_at(guide, distance)
@@ -2430,13 +2549,13 @@ def _track_clear(point, segments):
     return True
 
 
-def _choose_mast_spot(guide, face, segments, reverse=False):
+def _choose_mast_spot(guide, face, segments, reverse=False, inset=None):
 
     # Every right-side station, near to far, before any left-side station.
     # A pushed-back right spot therefore beats a nearer left spot.
     # ``reverse`` keeps the stations on the same track but aims the mast
     # the other way, so the right-hand side flips with the train.
-    stations = list(_mast_stations(guide, face))
+    stations = list(_mast_stations(guide, face, inset))
     for side in (1.0, -1.0):
         for point, tangent in stations:
             aim = _neg(tangent) if reverse else tangent
@@ -2458,11 +2577,11 @@ def _nearest_clearance(point, segments):
     return best
 
 
-def _choose_dwarf_spot(guide, face, segments, reverse=False):
+def _choose_dwarf_spot(guide, face, segments, reverse=False, inset=None):
 
     # Same stations and right-then-left order as the mast, but a dwarf may
     # sit closer than 128 as long as it is off the rails.
-    stations = list(_mast_stations(guide, face))
+    stations = list(_mast_stations(guide, face, inset))
     best = None
     best_clear = -1.0
     for offset in (64.0, 80.0, 96.0, 112.0, 144.0):
@@ -2550,9 +2669,10 @@ def _place_interlocking_group(group, segments):
     guide = sample.get("guide") or [sample.get("exit_pos") or sample["mast"]]
     rail_z = float(sample.get("rail_z") or 0.0)
     reverse = bool(sample.get("reverse_face"))
-    spot = _choose_mast_spot(guide, face, segments, reverse)
+    inset = sample.get("mast_inset")
+    spot = _choose_mast_spot(guide, face, segments, reverse, inset)
     if spot is None:
-        dwarf = _choose_dwarf_spot(guide, face, segments, reverse)
+        dwarf = _choose_dwarf_spot(guide, face, segments, reverse, inset)
         if dwarf is None:
             return
         spot_xy, aim = dwarf
