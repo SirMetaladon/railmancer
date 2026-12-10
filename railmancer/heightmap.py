@@ -381,25 +381,61 @@ def _blended_track_z(tracks, power):
     return total / weight_sum
 
 
+def _within_horizontal(dx, dy, cluster_xy):
+
+    # numpy.hypot and math.hypot differ by one ulp, and that flips a sample
+    # sitting on cluster_xy. Recheck that band with math.hypot. Pairs away
+    # from the limit already compare the same.
+    dist = np.hypot(dx, dy)
+    within = dist <= cluster_xy
+    if not math.isfinite(cluster_xy):
+        return within
+    band = float(np.spacing(np.float64(cluster_xy))) * 4.0
+    near = np.abs(dist - cluster_xy) <= band
+    if not near.any():
+        return within
+    xs = dx[near]
+    ys = dy[near]
+    checked = np.empty(xs.size, dtype=bool)
+    for index in range(xs.size):
+        checked[index] = (
+            math.hypot(float(xs[index]), float(ys[index])) <= cluster_xy
+        )
+    within[near] = checked
+    return within
+
+
 def _distinct_tracks(samples, cluster_xy, cluster_z, limit, blend):
 
-    # Chain samples into rails. Comparing only against the nearest sample of
-    # a rail splits one tangent into several "tracks" once the chain is longer
-    # than cluster_xy; comparing against every accepted sample lets the chain
-    # run. Stop once we already have enough rails and the next sample is past
-    # the saddle blend — anything further cannot move the smooth distance.
-    tracks = []
-    members = []
+    # Chain samples into rails. A sample joins an earlier rail when it is
+    # within cluster_z and cluster_xy of any earlier sample, not only the
+    # sample that started the rail. Checking only that start splits one
+    # tangent once the chain runs longer than cluster_xy. Stop once we
+    # already have enough rails and this sample is past the saddle blend —
+    # anything further cannot move the smooth distance.
+    #
+    # The joins are one pairwise matrix. Walking them in order keeps the
+    # same acceptance and the same early stop as the per-sample scan.
+    n = len(samples)
+    if n == 0:
+        return []
+    if n == 1:
+        dist, x, y, z = samples[0]
+        return [(dist, x, y, z)]
 
-    for dist, x, y, z in samples:
-        same_track = False
-        for _md, mx, my, mz in members:
-            if abs(z - mz) <= cluster_z and math.hypot(x - mx, y - my) <= cluster_xy:
-                same_track = True
-                break
-        members.append((dist, x, y, z))
-        if same_track:
+    pts = np.asarray(samples, dtype=np.float64)
+    dx = pts[:, 1, None] - pts[None, :, 1]
+    dy = pts[:, 2, None] - pts[None, :, 2]
+    close = np.abs(pts[:, 3, None] - pts[None, :, 3]) <= cluster_z
+    close &= _within_horizontal(dx, dy, cluster_xy)
+    # Earlier rows only. The diagonal would be a sample against itself.
+    joined = np.tril(close, k=-1).any(axis=1)
+
+    tracks = []
+    for index in range(n):
+        if joined[index]:
             continue
+        dist, x, y, z = samples[index]
         tracks.append((dist, x, y, z))
         if len(tracks) >= limit and dist > tracks[0][0] + blend:
             break
