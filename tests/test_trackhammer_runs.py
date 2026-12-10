@@ -291,5 +291,25 @@ class BoundsCheckTests(unittest.TestCase):
         self.assertIsNotNone(trackhammer.iterate_backbone(model, start, (0, 0)))
 
 
+class VariationListTests(unittest.TestCase):
+
+    def test_defaults_are_one_rollback_and_twelve_candidates(self):
+
+        self.assertEqual(trackhammer.normalize_variations(None, None), ([0], [12]))
+        self.assertEqual(trackhammer.normalize_variations([], []), ([0], [12]))
+
+    def test_extra_values_are_kept_and_the_callers_list_is_not_shuffled(self):
+
+        rollbacks = [0, 500]
+        candidates = [4, 12]
+        found_rollbacks, found_candidates = trackhammer.normalize_variations(
+            rollbacks, candidates
+        )
+        self.assertEqual(found_rollbacks, [0, 500])
+        self.assertEqual(found_candidates, [4, 12])
+        found_rollbacks.reverse()
+        self.assertEqual(rollbacks, [0, 500])
+
+
 if __name__ == "__main__":
     unittest.main()

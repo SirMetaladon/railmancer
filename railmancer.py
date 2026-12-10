@@ -75,6 +75,11 @@ def main():
     Warps = [
         # {"mile": 1.4, "name": "warp_squamish"},
     ]
+    # Variation loop. [0] and [12] is the normal search. Add numbers to try
+    # those combinations again; each pair runs, and the last one is written.
+    # Rollback is the old rewind distance. The search grows its own rewind.
+    HammerRollbacks = [0]
+    HammerCandidates = [12]
     # Needs the track library and the block table. Leaves mainline props, curves, and uncollapsed mileposts.
     with tools.stage("Generating the mainline"):
         """trackhammer.generate_mainline(
@@ -247,6 +252,8 @@ def main():
                 ],
             ],
             Warps,
+            HammerRollbacks,
+            HammerCandidates,
         )
 
         """
