@@ -312,9 +312,6 @@ def main():
     # Share edge vertices, including the diagonal corner, so displacements meet.
     with tools.stage("Merging edges"):
         sectors.merge_edges()
-    # Contours write the height surface. Until that runs, compile builds
-    # shells only and skips displacement brushes.
-    """
     # Spread those limits across sector borders at noise_floor_ceiling_spillover_slope
     # until the slope has settled, instead of stopping after a fixed 5 passes.
     with tools.stage("Spreading floor and ceiling"):
@@ -328,7 +325,6 @@ def main():
     # average cannot lift ground over a rail or out through the floor/ceiling.
     with tools.stage("Relaxing the heightmap"):
         heightmap.relax_heightmaps()
-    """
     # profile.start()
     # Turn the raw sector and heightmap data into brushes and displacements.
     with tools.stage("Compiling sectors"):
