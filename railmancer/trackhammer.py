@@ -103,6 +103,9 @@ def announce_incomplete():
 
     # Called when the search stops short. Printing again before the VMF
     # write is deliberate: the first line scrolls away under sector compile.
+    # No search this session means the hammer stage was commented out.
+    if not _search_ran:
+        return
     died = search_stats.get("died")
     stuck = search_stats.get("stuck")
     if not died and not stuck:
@@ -1336,7 +1339,18 @@ def generation_process(
     return steps
 
 
-def create_rail_path(start_node, cumulative_track_profile):
+def normalize_variations(rollbacks, candidates):
+
+    # None or an empty list is the normal search. Copies, so shuffling
+    # below does not reorder the lists in railmancer.py.
+    if not rollbacks:
+        rollbacks = [0]
+    if not candidates:
+        candidates = [12]
+    return list(rollbacks), list(candidates)
+
+
+def create_rail_path(start_node, cumulative_track_profile, rollbacks=None, candidates=None):
 
     ensure_initialized()
     tools.stopwatch_click("trackhammer")
@@ -1346,10 +1360,11 @@ def create_rail_path(start_node, cumulative_track_profile):
     clear_start_footprint(start_node[0])
     clear_start_footprint(point_one_block_ahead(start_node))
 
-    # One candidate count. Rewind distance is not a search parameter: each
-    # consecutive failure adds trackhammer_block_size_horizontal.
-    rollbacks = [0]
-    candidates = [12]
+    # One candidate count is the normal search. Rewind distance is not a
+    # search parameter: each consecutive failure adds
+    # trackhammer_block_size_horizontal. Extra values are the old variation
+    # loop, tried in shuffled order. The last result is the one returned.
+    rollbacks, candidates = normalize_variations(rollbacks, candidates)
     random.shuffle(rollbacks)
     random.shuffle(candidates)
 
@@ -1389,7 +1404,9 @@ def aggregate_track_profile(Runs):
 
 # Taking a node start and target length + parameters, generate a list of track models that coincides with grade, curvature, and block rules.
 # warps is a list of {"mile", "name"} and is not part of the run tuples.
-def generate_mainline(start_node, simple_track_profile, warps=None):
+def generate_mainline(
+    start_node, simple_track_profile, warps=None, rollbacks=None, candidates=None
+):
     # FYI: Nodes are defined as [[x, y, z], "string TP3 direction", base rotation in 90 increments, IsReversed (compile relevant only)]
 
     cumulative_track_profile = aggregate_track_profile(simple_track_profile)
@@ -1403,7 +1420,12 @@ def generate_mainline(start_node, simple_track_profile, warps=None):
         start_node,
     )
 
-    steps_found = create_rail_path(start_node, cumulative_track_profile)
+    steps_found = create_rail_path(
+        start_node,
+        cumulative_track_profile,
+        rollbacks=rollbacks,
+        candidates=candidates,
+    )
 
     display_blocks_in_vmf()
 
