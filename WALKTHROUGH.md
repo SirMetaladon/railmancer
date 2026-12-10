@@ -28,7 +28,7 @@ Copy `railmancer/settings.example.json` to `settings.local.json` to point the sc
 | `switchstands_vmf_input` | `RAILMANCER_SWITCHSTANDS_VMF_INPUT` | Input VMF for `switchstands.py` |
 | `abs_data_dir` | `RAILMANCER_ABS_DATA_DIR` | Folder for the three ABS lua trees |
 
-`config.json` holds map numbers (sector size, grades, the hammer's block standoff, and so on). It does not hold machine paths. A non-empty `abs_data_dir` in that file still overrides the settings value. Empty means the settings path above. If that is empty too, the lua files sit next to the output VMF.
+`config.json` holds map numbers (sector size, grades, the hammer's block standoff, and so on). It does not hold machine paths. A non-empty `abs_data_dir` there still overrides settings. The settings default is the GarrysMod addon folder, which is where the lua files go when nothing overrides it. An empty string does not count as an override in the path lookup, same as the other keys. Point `abs_data_dir` at the output folder when the files should sit beside the VMF.
 
 `config.json` is the file beside the `railmancer` package. A working directory that does not contain `railmancer/config.json` still finds it.
 
