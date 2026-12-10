@@ -1,5 +1,5 @@
 import numpy as np
-import random, itertools, math, time
+import random, math, time
 from railmancer import lines, sectors, tools, terrain, cfg, noisefield
 
 # Grid helpers plus the sector height field.
@@ -98,64 +98,6 @@ def field_interpolator(sector_object, field, noise_x, noise_y):
     )
 
     return output
-
-
-def display_perlin_layers(layers, cmap="viridis"):
-    """Display multiple layers of Perlin noise."""
-    import matplotlib.pyplot as plt
-
-    num_layers = len(layers)
-    fig, axs = plt.subplots(1, num_layers, figsize=(15, 5))
-    for i, layer in enumerate(layers):
-        axs[i].imshow(layer, cmap=cmap)
-        axs[i].set_title(f"Layer {i + 1}")
-        axs[i].axis("off")
-    plt.tight_layout()
-    plt.show()
-
-
-def rescale_heightmap(arr, new_min, new_max):
-
-    current_min = np.min(arr)
-    current_max = np.max(arr)
-
-    # Rescale to percentile range [0, 1]
-    arr_normalized = (arr - current_min) / (current_max - current_min)
-
-    current_min = np.min(arr_normalized)
-    current_max = np.max(arr_normalized)
-
-    # Scale to the new range [new_min, new_max]
-    arr_rescaled = arr_normalized * (new_max - new_min) + new_min
-
-    return arr_rescaled
-
-
-def bleed(data, dir, strength=0.2, iterations=30, size=1):
-    # I forgot I made this! Correlary in sectors.py that concerns the same process.
-
-    data = np.array(data, dtype=float)  # Convert to float for incremental changes
-    rows, cols = data.shape
-    for _ in range(iterations):
-        # Copy the current state to a new array for updates
-        new_data = data.copy()
-        for i in range(0, rows):
-            for j in range(0, cols):
-                # Neighbor values
-                neighbors = data[
-                    max(i - size, 0) : min(i + 1 + size, rows),
-                    max(j - size, 0) : min(j + 1 + size, cols),
-                ]
-                # Propagate higher values only
-                # high_values = neighbors[neighbors > data[i, j]]
-                nearby = list(itertools.chain(*neighbors))
-                if len(nearby):
-                    highest_value = min(nearby) if dir == "min" else max(nearby)
-
-                    increment = strength * (highest_value - data[i, j])
-                    new_data[i, j] += increment
-        data = new_data  # Update the data for the next iteration
-    return data
 
 
 def convert_noise_to_real_pos(noise_x, noise_y, sector_data):
