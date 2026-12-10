@@ -30,16 +30,35 @@ def _fresh_stats():
         "fresh_draws": 0,
         "rewind_requests": [],
         "result_miles": 0.0,
+        "backtracks": 0,
+        "root_returns": 0,
+        "root_refills": 0,
+        "deepest_rewind": 0.0,
+        "deepest_steps": 0,
+        "farthest": 0.0,
+        "reject_reasons": {"border": 0, "height": 0, "other": 0},
+        "trouble": {},
     }
 
 
 search_stats = _fresh_stats()
 
+# The root draw is the whole legal pool. A dead start is shuffled again
+# this many times, then the search stops.
+ROOT_REFILL_LIMIT = 3
+
+# Trouble spots group by a quarter mile along the route.
+_TROUBLE_BIN = 15840.0
+
+_last_reject_reason = "other"
+
 
 def _mild_key(model):
 
-    # Smaller |grade| first, so a draw spends its early tries on the mild
-    # end of the band. Same grade keeps the shuffled order.
+    # Ascending |grade|, and a stable sort, so equal grades keep the
+    # shuffled order. The search pops the tail, so the early tries are the
+    # steep end of the band. Popping the front instead walks the mild
+    # pieces first and stalls against the border.
     data = track.track_model_library.get(model)
     if isinstance(data, list):
         data = data[0] if data else None
@@ -62,10 +81,12 @@ def announce_incomplete():
     miles = search_stats.get("result_miles", 0)
     if died:
         kind = "DIED"
+        refills = int(search_stats.get("root_refills", 0))
+        returns = int(search_stats.get("root_returns", 0))
         reason = (
-            "Trapped: every departure from the start was tried and rewound. "
-            "Nothing legal is left. The file is only the longest stub, "
-            "not a finished mainline."
+            f"Start pool ran out after {refills} refills "
+            f"({returns} returns to the start). "
+            "The file is only the longest stub, not a finished mainline."
         )
     else:
         kind = "STUCK"
@@ -75,6 +96,109 @@ def announce_incomplete():
         )
     line = "!" * 72
     print(f"\n{line}\nTRACKHAMMER {kind} at {miles} miles. {reason}\n{line}\n")
+
+
+def _clearance_failure(points):
+
+    for point in points:
+        if not point_inside_border((int(point[0]), int(point[1]))):
+            return "border"
+    if are_points_blocked(points):
+        return "height"
+    return None
+
+
+def _spot_for(step):
+
+    length = float(step.get("length") or 0.0)
+    bucket = int(length // _TROUBLE_BIN) if _TROUBLE_BIN else 0
+    spots = search_stats["trouble"]
+    spot = spots.get(bucket)
+    if spot is None:
+        spot = {"n": 0, "miles": 0.0, "x": 0, "y": 0, "reasons": {}}
+        spots[bucket] = spot
+    origin = step["node"][0]
+    spot["x"] = int(origin[0])
+    spot["y"] = int(origin[1])
+    spot["miles"] = round(tools.miles(length), 2)
+    return spot
+
+
+def _note_trouble_reject(step, reason):
+
+    spot = _spot_for(step)
+    reasons = spot["reasons"]
+    reasons[reason] = reasons.get(reason, 0) + 1
+
+
+def _note_trouble_backtrack(step):
+
+    spot = _spot_for(step)
+    spot["n"] += 1
+
+
+def _dominant_reason(reasons):
+
+    best = "other"
+    best_n = -1
+    for name in ("border", "height", "other"):
+        count = int(reasons.get(name, 0))
+        if count > best_n:
+            best = name
+            best_n = count
+    if best == "height":
+        return "height table"
+    return best
+
+
+def print_travel_summary():
+
+    # Short end-of-run note. Counters are plain ints updated on reject and
+    # backtrack; nothing here walks the route again.
+    reasons = search_stats.get("reject_reasons") or {}
+    border = int(reasons.get("border", 0))
+    height = int(reasons.get("height", 0))
+    other = int(reasons.get("other", 0))
+    farthest = round(tools.miles(float(search_stats.get("farthest") or 0.0)), 3)
+    final = search_stats.get("result_miles", 0)
+    deep = float(search_stats.get("deepest_rewind") or 0.0)
+    deep_steps = int(search_stats.get("deepest_steps") or 0)
+    step_word = "step" if deep_steps == 1 else "steps"
+    print("Trackhammer travel")
+    print(
+        f"  placements {search_stats.get('placements', 0)}"
+        f"  rejections {search_stats.get('rejected', 0)}"
+    )
+    print(
+        f"  rejections by reason: border {border},"
+        f" height table {height}, other {other}"
+    )
+    print(
+        f"  backtracks {search_stats.get('backtracks', 0)}"
+        f"  deepest rewind {round(tools.miles(deep), 3)} mi"
+        f" ({deep_steps} {step_word})"
+    )
+    print(
+        f"  root returns {search_stats.get('root_returns', 0)}"
+        f"  root refills {search_stats.get('root_refills', 0)}"
+    )
+    print(f"  farthest {farthest} mi  final {final} mi")
+    spots = [
+        spot
+        for spot in (search_stats.get("trouble") or {}).values()
+        if spot.get("n")
+    ]
+    spots.sort(key=lambda spot: spot["n"], reverse=True)
+    shown = spots[:5]
+    if not shown:
+        print("  trouble: none")
+        return
+    print("  trouble (by backtracks):")
+    for spot in shown:
+        print(
+            f"    {spot['miles']} mi near ({spot['x']}, {spot['y']}):"
+            f" {spot['n']} backtracks, mostly {_dominant_reason(spot.get('reasons') or {})}"
+        )
 
 
 # From a set of real coordinates, get a block ID in exclusion block space and return a list of the nearest 2x2 of blocks in a list
@@ -381,10 +505,12 @@ def _piece_samples(current_node, next_node):
 
 def _samples_clear(points):
 
-    for point in points:
-        if not point_inside_border((int(point[0]), int(point[1]))):
-            return False
-    return not are_points_blocked(points)
+    global _last_reject_reason
+    reason = _clearance_failure(points)
+    if reason is None:
+        return True
+    _last_reject_reason = reason
+    return False
 
 
 # From a pair of track nodes representing a piece of rail, return a short list
@@ -486,10 +612,9 @@ def corridor_is_blocked(origin, direction, heading, mode, distance):
                 (end, direction, heading, False),
             )
         )
-    for point in samples:
-        if not point_inside_border((int(point[0]), int(point[1]))):
-            return True
-    return are_points_blocked(samples)
+    # Same border-then-height test as a placed piece. The reason is kept
+    # for the travel summary.
+    return not _samples_clear(samples)
 
 
 def point_inside_border(point_xy):
@@ -734,6 +859,8 @@ def generation_process(
 
         longest_fail_length = new_length
         longest_fail = steps[:]
+        if new_length > search_stats["farthest"]:
+            search_stats["farthest"] = float(new_length)
 
     def determine_current_run_id(length):
 
@@ -746,9 +873,10 @@ def generation_process(
 
         return 0
 
-    # anchor is the length the stuck streak is measured against. It moves
-    # only when the path beats it by the standoff, so a one-piece wiggle
-    # does not clear the streak.
+    # anchor is the length the stuck streak is measured against. A backtrack
+    # rebases it on the landing, so the streak keeps growing only while the
+    # search is still stuck there. Progress past the standoff from that
+    # landing clears it. A one-piece wiggle inside the standoff does not.
     anchor = 0.0
     stuck = 0
     wall_length = None
@@ -775,7 +903,7 @@ def generation_process(
         # block of rewind, measured from the wall that opened the streak,
         # so going back another block costs one more draw and not 12 times
         # the work already done.
-        nonlocal stuck, wall_length
+        nonlocal stuck, wall_length, anchor
 
         current_step = steps[-1]
         existing_length = float(current_step["length"])
@@ -788,6 +916,8 @@ def generation_process(
         distance = (stuck - 1) * quantum
         target_length = wall_length - distance
         search_stats["rewind_requests"].append(distance)
+        search_stats["backtracks"] += 1
+        _note_trouble_backtrack(current_step)
 
         popped = 0
         while len(steps) > 1 and (
@@ -802,10 +932,20 @@ def generation_process(
             )
 
         landed = steps[-1]
-        search_stats["rewound"] += existing_length - float(landed["length"])
+        rewound_now = existing_length - float(landed["length"])
+        search_stats["rewound"] += rewound_now
+        if rewound_now > search_stats["deepest_rewind"]:
+            search_stats["deepest_rewind"] = rewound_now
+            search_stats["deepest_steps"] = popped
+        if len(steps) == 1:
+            search_stats["root_returns"] += 1
+        # The next failure still escalates from the same wall. The streak
+        # clears only after the path beats this landing by the standoff,
+        # so a short dead end cannot rewind all the way to the root.
+        anchor = float(landed["length"])
         # An empty landing would die on the next pass. Draw again, unless
-        # this is the root: the root already holds the full pool, and an
-        # empty root is the trap.
+        # this is the root. An empty root is refilled a few times, then
+        # the search stops.
         if len(steps) > 1 and not landed["candidate_tracks"]:
             landed["candidate_tracks"] = generate_selection_of_possible_tracks(
                 landed["node"],
@@ -923,6 +1063,10 @@ def generation_process(
         # A run already inside its window gets its ladder now, or the next
         # run's parameters when the count does not change. Failure here is
         # a dead end: the caller backtracks. Nothing is laid past the boundary.
+        # A blocked ladder that never touched the border or the height table
+        # counts as other, not as a stale reason from the previous piece.
+        global _last_reject_reason
+        _last_reject_reason = "other"
         run_id = step["current_run_id"]
         if run_id >= len(cumulative_track_profile) - 1:
             return "building"
@@ -949,16 +1093,21 @@ def generation_process(
         )
         return "advanced"
 
-    def _reject(steps, step):
+    def _reject(steps, step, reason="other"):
 
+        if reason not in ("border", "height", "other"):
+            reason = "other"
         search_stats["rejected"] += 1
+        counts = search_stats["reject_reasons"]
+        counts[reason] = counts.get(reason, 0) + 1
+        _note_trouble_reject(step, reason)
         debug_logger(steps, step["length"])
 
     def _place_piece(current_step, steps, mode, mdl_to_test):
 
         result = iterate_backbone(mdl_to_test, current_step["node"], mode)
         if result is None:
-            _reject(steps, current_step)
+            _reject(steps, current_step, _last_reject_reason)
             return False
         result_node, points, track_length = result
         landed = float(current_step.get("run_plain", 0)) + float(track_length)
@@ -987,7 +1136,7 @@ def generation_process(
             # pieces would only cross the boundary. Drop the candidates so
             # a start node that cannot backtrack dies instead of spinning.
             current_step["candidate_tracks"] = []
-            _reject(steps, current_step)
+            _reject(steps, current_step, _last_reject_reason)
             return False
 
         target = _run_target(current_step["current_run_id"])
@@ -1000,7 +1149,7 @@ def generation_process(
             # Past the far side of the window there is no legal ladder site.
             # A shorter candidate may still land; if none can, this is a dead end.
             if plain + piece_length > target + tol:
-                _reject(steps, current_step)
+                _reject(steps, current_step, "other")
                 continue
             if not _place_piece(current_step, steps, mode, mdl_to_test):
                 continue
@@ -1010,7 +1159,7 @@ def generation_process(
                 if state == "blocked":
                     steps.pop()
                     search_stats["placements"] -= 1
-                    _reject(steps, current_step)
+                    _reject(steps, current_step, _last_reject_reason)
                     continue
             update_longest_fail(steps, steps[-1]["length"])
             return True
@@ -1024,7 +1173,7 @@ def generation_process(
             search_stats["attempts"] += 1
             result = iterate_backbone(mdl_to_test, current_step["node"], mode)
             if result is None:
-                _reject(steps, current_step)
+                _reject(steps, current_step, _last_reject_reason)
                 continue
             result_node, points, track_length = result
             new_length = current_step["length"] + track_length
@@ -1057,6 +1206,28 @@ def generation_process(
             return _try_within_tolerance(current_step, steps, mode)
         return _try_unfitted(current_step, steps, mode)
 
+    def _refill_root(step):
+
+        if search_stats["root_refills"] >= ROOT_REFILL_LIMIT:
+            return False
+        drawn = generate_selection_of_possible_tracks(
+            step["node"],
+            99999,
+            step["current_run"],
+        )
+        search_stats["root_refills"] += 1
+        step["candidate_tracks"] = drawn
+        return bool(drawn)
+
+    def _die():
+
+        search_stats["died"] = 1
+        _remember(longest_fail)
+        announce_incomplete()
+        print_travel_summary()
+        seal_written_blocks(steps, longest_fail)
+        return longest_fail
+
     # START OF PROCESS
     steps = new_step(start_node, 0, cumulative_track_profile[0], 0, [], "", True)
 
@@ -1077,15 +1248,14 @@ def generation_process(
             note_progress(float(steps[-1]["length"]))
             continue
 
-        # Root candidates are the full pool, drawn once. Empty means every
-        # departure has been tried and rewound out.
+        # The root holds one full draw. When it is empty, shuffle that pool
+        # again a few times. Dying means those redraws were used up, which
+        # is not the same as every departure having been rewound.
         if len(steps) == 1 and not steps[-1]["candidate_tracks"]:
 
-            search_stats["died"] = 1
-            _remember(longest_fail)
-            announce_incomplete()
-            seal_written_blocks(steps, longest_fail)
-            return longest_fail
+            if _refill_root(steps[-1]):
+                continue
+            return _die()
 
         blocks_current_step_index = backtrack(
             steps,
@@ -1094,11 +1264,9 @@ def generation_process(
 
         if len(steps) == 1 and not steps[-1]["candidate_tracks"]:
 
-            search_stats["died"] = 1
-            _remember(longest_fail)
-            announce_incomplete()
-            seal_written_blocks(steps, longest_fail)
-            return longest_fail
+            if _refill_root(steps[-1]):
+                continue
+            return _die()
 
     # if the process has concluded:
     if debug_overall_count >= debug_maximum_count:
@@ -1112,6 +1280,7 @@ def generation_process(
         search_stats["stuck"] = 1
         _remember(report)
         announce_incomplete()
+        print_travel_summary()
         seal_written_blocks(steps, report)
 
         return report
@@ -1126,6 +1295,8 @@ def generation_process(
         f"{round(steps[-1]["length"]/(12*5280),2)} length, {sec} seconds."
     )
 
+    _remember(steps)
+    print_travel_summary()
     seal_written_blocks(steps, steps)
     return steps
 
