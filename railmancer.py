@@ -305,7 +305,8 @@ def main():
     with tools.stage("Assigning points to sectors"):
         sectors.assign_points_to_sectors()
 
-    # Floor/ceiling limits on each node. Not the ramp; the ramp is cut-and-fill.
+    # Floor/ceiling limits on each node. The virgin surface is written next,
+    # after these limits have spread across sector borders.
     with tools.stage("Generating heightmaps"):
         heightmap.generate_sector_heightmaps()
 
@@ -317,7 +318,11 @@ def main():
     with tools.stage("Spreading floor and ceiling"):
         sectors.blur_min_max_grids()
 
-    # Slope-limited ramp off the smooth track field, then the rail carve.
+    # River basin, or the older ramp when virgin_terrain is "ramp".
+    # Cut-and-fill below still cuts channels and fills embankments.
+    with tools.stage("Virgin terrain"):
+        heightmap.generate_virgin_terrain()
+
     with tools.stage("Contours"):
         heightmap.cut_and_fill_sector_heightmaps()
 

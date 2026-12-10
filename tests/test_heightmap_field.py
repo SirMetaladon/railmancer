@@ -80,6 +80,7 @@ class HeightFieldTests(unittest.TestCase):
                 "track_cluster_distance": 200,
                 "track_cluster_height": 64,
                 "track_carve_count": 3,
+                "virgin_terrain": "ramp",
             }
         )
 
