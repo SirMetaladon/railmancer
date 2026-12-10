@@ -29,8 +29,8 @@ class HeightFieldTests(unittest.TestCase):
     def setUpClass(cls):
 
         cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
-        # display_perlin_layers is the only matplotlib caller, and it
-        # imports pyplot itself. Importing the module must not pull it in.
+        # The height field does not draw. Importing it must not pull pyplot in.
+        # tools/render_terrain.py imports matplotlib itself when it previews.
         assert "matplotlib.pyplot" not in sys.modules
 
     def setUp(self):

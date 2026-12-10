@@ -31,6 +31,12 @@ DEFAULTS = {
         "Source SDK Base 2013 Singleplayer/ep2/custom/trakpak/models/trakpak3_rsg"
     ),
     "switchstands_vmf_input": "vmf inputs/hb_terminal_track.vmf",
+    # ABS lua trees. A path in config.json wins. This default is the addon
+    # folder. Point this at the output folder to keep the files beside the VMF.
+    "abs_data_dir": (
+        "C:/Program Files (x86)/Steam/steamapps/common/GarrysMod/"
+        "garrysmod/addons/gm_cascadia"
+    ),
 }
 
 ENV = {
@@ -39,6 +45,7 @@ ENV = {
     "vmf_output_dir": "RAILMANCER_VMF_OUTPUT_DIR",
     "switchstands_track_library": "RAILMANCER_SWITCHSTANDS_TRACK_LIBRARY",
     "switchstands_vmf_input": "RAILMANCER_SWITCHSTANDS_VMF_INPUT",
+    "abs_data_dir": "RAILMANCER_ABS_DATA_DIR",
 }
 
 

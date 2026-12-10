@@ -26,6 +26,19 @@ _SLOT_NAME = ("N", "E", "S", "W")
 _WALL_PREFERENCE = {"internal": 0, "open": 1, "map-edge": 2}
 
 
+def neighbor_id(sector_data, index):
+
+    # link() stores four sides. Commenting that stage out leaves the list
+    # empty. A missing side is an unlinked side, the same as False.
+    neighbors = sector_data.get("neighbors") or []
+    if index < 0 or index >= len(neighbors):
+        return False
+    found = neighbors[index]
+    if not found:
+        return False
+    return found
+
+
 def _vertical_overlap(first_sector, second_sector):
 
     # Stored floor and ceiling are map units / 16. The overlap is in those
@@ -405,7 +418,7 @@ def _unlinked_wall_segments(sector):
         ((x0, y0), (x0, y1)),
     )
     return [
-        (slot, sides[slot]) for slot in range(4) if sector["neighbors"][slot] is False
+        (slot, sides[slot]) for slot in range(4) if neighbor_id(sector, slot) is False
     ]
 
 
@@ -925,15 +938,15 @@ def _diagonal_neighbor_id(sector_data, dx, dy):
 
     for first, second in ((h_slot, v_slot), (v_slot, h_slot)):
 
-        side_id = sector_data["neighbors"][first]
-        if not side_id or not isinstance(side_id, str):
+        side_id = neighbor_id(sector_data, first)
+        if not isinstance(side_id, str):
             continue
 
         side = Sectors.get(side_id)
         if not side:
             continue
 
-        diag = side["neighbors"][second]
+        diag = neighbor_id(side, second)
         if diag and isinstance(diag, str) and diag in Sectors:
             return diag
 
@@ -1014,8 +1027,8 @@ def share_diagonal_corners():
 
                 h_slot = 1 if dx > 0 else 3
                 v_slot = 0 if dy > 0 else 2
-                side_h = sector_data["neighbors"][h_slot]
-                side_v = sector_data["neighbors"][v_slot]
+                side_h = neighbor_id(sector_data, h_slot)
+                side_v = neighbor_id(sector_data, v_slot)
                 if isinstance(side_h, str) and side_h in Sectors:
                     _remember_corner(slots, Sectors[side_h], -dx, dy, grid_name)
                 if isinstance(side_v, str) and side_v in Sectors:
@@ -1047,13 +1060,13 @@ def merge_edges():
             size = len(grid)
 
             for dir_key, idx in {"N": 0, "E": 1, "S": 2, "W": 3}.items():
-                neighbor_id = sector_data["neighbors"][idx]
-                if not neighbor_id or not isinstance(neighbor_id, str):
+                other_id = neighbor_id(sector_data, idx)
+                if not isinstance(other_id, str):
                     continue
 
-                neighbor = Sectors.get(neighbor_id)
+                neighbor = Sectors.get(other_id)
                 if not neighbor:
-                    print(neighbor_id, "popo")
+                    print(other_id, "popo")
                     continue
 
                 neighbor_grid = neighbor["grid"].get(grid_to_unify[0])

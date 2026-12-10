@@ -117,16 +117,36 @@ class _Progress:
         if self.total <= 0:
             return
         now = time.perf_counter()
-        if self._shown and done < self.total and (now - self._stamp) < 0.2:
+        # A file gets a line about once a second, plus the final count.
+        # A terminal still rewrites one line a few times a second.
+        interval = 0.2 if _console_is_tty() else 1.0
+        if self._shown and done < self.total and (now - self._stamp) < interval:
             return
         self._shown = True
         self._stamp = now
-        print(f"\r{self.label} {done}/{self.total}", end="", flush=True)
+        line = f"{self.label} {done}/{self.total}"
+        if _console_is_tty():
+            print(f"\r{line}", end="", flush=True)
+        else:
+            print(line, flush=True)
 
     def finish(self):
 
-        if self._shown:
+        if self._shown and _console_is_tty():
             print(flush=True)
+
+
+def _console_is_tty():
+
+    # A redirected run has no carriage-return line to rewrite. The counter
+    # then prints a full line so the log shows how far the stage got.
+    isatty = getattr(sys.stdout, "isatty", None)
+    if not callable(isatty):
+        return False
+    try:
+        return bool(isatty())
+    except Exception:
+        return False
 
 
 def progress(label, total):
@@ -447,3 +467,51 @@ def tuple_to_range_list(bounds: tuple[int, int], IsReversed: bool) -> list[int]:
 
 def split_into_parts(number, n_parts):
     return np.linspace(0, number, n_parts + 1)[1:]
+
+
+def reset_shared_state():
+
+    # One clear for a second run in the same process. Imports stay inside
+    # the function so this module does not depend on the rest of the pipeline.
+    from railmancer import (
+        basin,
+        heightmap,
+        lines,
+        parser,
+        profile,
+        sectors,
+        straight_catalog,
+        switches,
+        track,
+        trackhammer,
+        vmfpy,
+    )
+
+    lines.Beziers.clear()
+    lines.sampled_points.clear()
+    lines.staged_points.clear()
+    sectors.Sectors.clear()
+    sectors.sector_lookup_grid.clear()
+    sectors.corkscrew_breaks = 0
+    sectors.corkscrew_errors = 0
+    vmfpy.Brushes.clear()
+    vmfpy.Brush_Group_Keys.clear()
+    vmfpy.Sector_Group_IDs.clear()
+    vmfpy.Brush_Entites.clear()
+    vmfpy.Entities.clear()
+    vmfpy.clear_base_map()
+    track.track_model_library.clear()
+    track.valid_tracks_cache.clear()
+    track.track_straight_cache.clear()
+    track.straight_decomposition_cache.clear()
+    track.library_source = ""
+    trackhammer.reset_session()
+    heightmap.reset_session()
+    parser.lever_id_incrementor = 0
+    switches._CATALOG = None
+    switches._PARSED = None
+    straight_catalog.reset_catalog()
+    basin.last_debug = None
+    profile.profiler = None
+    last_click.clear()
+    _stages.clear()

@@ -1,5 +1,6 @@
 from railmancer import track, lines, tools, vmfpy, vmfparse, cfg, switches
 import numpy as np
+import os
 import re
 import itertools
 import math
@@ -221,9 +222,28 @@ def import_track(path):
         vmfpy.clear_base_map()
         return [], []
 
+    if not os.path.isfile(path):
+        line = "!" * 72
+        print(f"\n{line}")
+        print(f"INPUT VMF NOT FOUND: {path}")
+        print("The import was skipped. Fix vmf_input or RAILMANCER_VMF_INPUT.")
+        print(line)
+        vmfpy.clear_base_map()
+        return [], []
+
     # newline="" keeps the input's own line endings for the passthrough.
-    with open(path, "r", encoding="utf-8", newline="") as file:
-        content = file.read()
+    try:
+        with open(path, "r", encoding="utf-8", newline="") as file:
+            content = file.read()
+    except OSError as exc:
+        line = "!" * 72
+        print(f"\n{line}")
+        print(f"COULD NOT READ INPUT VMF: {path}")
+        print(exc)
+        print("The import was skipped.")
+        print(line)
+        vmfpy.clear_base_map()
+        return [], []
 
     sections = vmfparse.split_vmf_text(content)
 

@@ -1,5 +1,5 @@
 import numpy as np
-import random, itertools, math, time
+import random, math, time
 from railmancer import lines, sectors, tools, terrain, cfg, noisefield
 
 # Grid helpers plus the sector height field.
@@ -100,64 +100,6 @@ def field_interpolator(sector_object, field, noise_x, noise_y):
     return output
 
 
-def display_perlin_layers(layers, cmap="viridis"):
-    """Display multiple layers of Perlin noise."""
-    import matplotlib.pyplot as plt
-
-    num_layers = len(layers)
-    fig, axs = plt.subplots(1, num_layers, figsize=(15, 5))
-    for i, layer in enumerate(layers):
-        axs[i].imshow(layer, cmap=cmap)
-        axs[i].set_title(f"Layer {i + 1}")
-        axs[i].axis("off")
-    plt.tight_layout()
-    plt.show()
-
-
-def rescale_heightmap(arr, new_min, new_max):
-
-    current_min = np.min(arr)
-    current_max = np.max(arr)
-
-    # Rescale to percentile range [0, 1]
-    arr_normalized = (arr - current_min) / (current_max - current_min)
-
-    current_min = np.min(arr_normalized)
-    current_max = np.max(arr_normalized)
-
-    # Scale to the new range [new_min, new_max]
-    arr_rescaled = arr_normalized * (new_max - new_min) + new_min
-
-    return arr_rescaled
-
-
-def bleed(data, dir, strength=0.2, iterations=30, size=1):
-    # I forgot I made this! Correlary in sectors.py that concerns the same process.
-
-    data = np.array(data, dtype=float)  # Convert to float for incremental changes
-    rows, cols = data.shape
-    for _ in range(iterations):
-        # Copy the current state to a new array for updates
-        new_data = data.copy()
-        for i in range(0, rows):
-            for j in range(0, cols):
-                # Neighbor values
-                neighbors = data[
-                    max(i - size, 0) : min(i + 1 + size, rows),
-                    max(j - size, 0) : min(j + 1 + size, cols),
-                ]
-                # Propagate higher values only
-                # high_values = neighbors[neighbors > data[i, j]]
-                nearby = list(itertools.chain(*neighbors))
-                if len(nearby):
-                    highest_value = min(nearby) if dir == "min" else max(nearby)
-
-                    increment = strength * (highest_value - data[i, j])
-                    new_data[i, j] += increment
-        data = new_data  # Update the data for the next iteration
-    return data
-
-
 def convert_noise_to_real_pos(noise_x, noise_y, sector_data):
 
     sector_x, sector_y = sector_data["x"], sector_data["y"]
@@ -208,11 +150,34 @@ def sector_vertical_limits(sector_data, terrain_block):
 # generate_sector_heightmaps is the floor/ceiling envelope plus a blank
 # height field, and displacements would sample zeros.
 _surface_ready = False
+# Basin mode carves the surface generate_virgin_terrain wrote. If that
+# stage was commented out, the grid is still the blank field, and carving
+# it would fill from zero. The ramp is the surface used instead.
+_virgin_written = False
 
 
 def height_surface_ready():
 
     return _surface_ready
+
+
+def reset_session():
+
+    global _surface_ready, _virgin_written
+    _surface_ready = False
+    _virgin_written = False
+
+
+def _height_grids_present():
+
+    # An empty sector map is fine: the loops below just do not run.
+    # A sector with no height grid means generate_sector_heightmaps was
+    # commented out, and the later passes have nothing to write.
+    for sector_data in sectors.get_all().values():
+        grid = sector_data.get("grid") or {}
+        if "height" not in grid:
+            return False
+    return True
 
 
 def generate_sector_heightmaps():
@@ -222,8 +187,9 @@ def generate_sector_heightmaps():
     # (sectors.blur_min_max_grids) then pulls a high floor or a low ceiling
     # across the border at the configured slope.
 
-    global _surface_ready
+    global _surface_ready, _virgin_written
     _surface_ready = False
+    _virgin_written = False
 
     terrain_block = terrain.get()
     span = cfg.get("noise_grid_per_sector")
@@ -825,12 +791,18 @@ def generate_virgin_terrain():
     # Writes the height grid inside the floor/ceiling envelope. The carve
     # runs after this and is what cuts channels and fills embankments.
     # Ramp mode leaves the grid alone; cut-and-fill still builds that surface.
+    global _virgin_written
+    _virgin_written = False
+    if not _height_grids_present():
+        print("Virgin terrain skipped: no height grids.")
+        return
     if virgin_terrain_mode() != "basin":
         tools.stopwatch_click("submodule", "Virgin terrain left to the ramp")
         return
     from railmancer import basin
 
     basin.apply(terrain.get())
+    _virgin_written = True
     tools.stopwatch_click("submodule", "Virgin terrain done")
 
 
@@ -905,8 +877,13 @@ def _carve_existing_surface(terrain_block):
 
 def cut_and_fill_sector_heightmaps():
 
+    if not _height_grids_present():
+        print("Contours skipped: no height grids. Generate heightmaps first.")
+        return
     terrain_block = terrain.get()
-    if virgin_terrain_mode(terrain_block) == "basin":
+    # Basin carves the virgin surface. Without that stage the grid is still
+    # blank, so the older ramp is built instead of filling up from zero.
+    if virgin_terrain_mode(terrain_block) == "basin" and _virgin_written:
         _carve_existing_surface(terrain_block)
         return
     _ramp_and_carve(terrain_block)
@@ -941,6 +918,9 @@ def relax_heightmaps():
     # edge cells, so the next blur sees the cut and the floor/ceiling and
     # pulls the neighbors toward them. The window was stored per sector
     # during contours; rails and the envelope do not move here.
+    if not _height_grids_present():
+        print("Relax skipped: no height grids.")
+        return
     terrain_block = terrain.get()
     passes = max(int(terrain_block.get("height_blur_passes", 3)), 0)
     total = (passes + 1) * len(sectors.get_all())

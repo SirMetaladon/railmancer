@@ -47,6 +47,7 @@ class SettingsTests(unittest.TestCase):
         )
         self.assertTrue(settings.get("track_library").endswith("trakpak3_rsg"))
         self.assertEqual(settings.get("vmf_input"), "vmf inputs/gm_cascadia.vmf")
+        self.assertTrue(settings.get("abs_data_dir").endswith("addons/gm_cascadia"))
 
     def test_local_file_then_env(self):
 
@@ -60,3 +61,5 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(settings.get("vmf_input"), "vmf inputs/gm_cascadia.vmf")
             os.environ["RAILMANCER_VMF_OUTPUT_DIR"] = "/from/env"
             self.assertEqual(settings.get("vmf_output_dir"), "/from/env")
+            os.environ["RAILMANCER_ABS_DATA_DIR"] = "/from/env/addon"
+            self.assertEqual(settings.get("abs_data_dir"), "/from/env/addon")

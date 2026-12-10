@@ -14,7 +14,7 @@ python tools/scan_trakpak3.py --refresh
 
 ## Scan a local copy
 
-Point `--local` at a checkout, an addon, or a Steam `trakpak3_rsg` directory. The folders the scripts use are `track_library` and `switchstands_track_library` in `railmancer/settings.example.json`.
+Point `--local` at a checkout, an addon, or a Steam `trakpak3_rsg` directory. The model folders are `track_library` and `switchstands_track_library` in `railmancer/settings.example.json`. The other machine paths, including `abs_data_dir`, are in that same file.
 
 ```
 python tools/scan_trakpak3.py --local PATH

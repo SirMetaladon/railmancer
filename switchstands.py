@@ -15,10 +15,14 @@ from railmancer import (
 
 def main():
 
+    # Same session clear as railmancer.py, so a second run does not reuse it.
+    tools.reset_shared_state()
+
     # Track library and the input VMF. settings.local.json or the
     # RAILMANCER_SWITCHSTANDS_* variables override these.
     trackpack_directory = settings.get("switchstands_track_library")
     vmf_input_path = settings.get("switchstands_vmf_input")
+    print(f"input: {vmf_input_path}")
 
     # Starts a few stopwatches for showing time progression.
     tools.stopwatch_click("total", "Start!")
@@ -29,6 +33,7 @@ def main():
 
     # Assembles a "library" of track pieces from a directory.
     track.build_track_library(trackpack_directory, ".mdl")
+    print(f"track library: {track.library_source}")
 
     # Import line objects from a VMF, as well as the track entities themselves.
     parser.import_track(vmf_input_path)

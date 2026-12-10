@@ -1,22 +1,53 @@
-from railmancer import tools
+from railmancer import settings, tools
+import os
 import random, math
 
 # This file handles all interactions between Railmancer and the Configuration file, sets defaults, and interpets information.
 CFG: dict = {}
 
 
+def resolve_config_path(path):
+
+    # An absolute path is used as given. A relative path that exists from
+    # the working directory still works. Otherwise the file beside this
+    # module is the config, so the IDE can launch from another folder.
+    if path and os.path.isabs(path):
+        return path
+    here = os.path.dirname(os.path.abspath(__file__))
+    beside = os.path.join(here, "config.json")
+    if path and os.path.isfile(path):
+        return path
+    if os.path.isfile(beside):
+        return beside
+    return path or beside
+
+
+def _loud(title, detail):
+
+    line = "!" * 72
+    print(f"\n{line}\n{title}: {detail}\n{line}")
+
+
 def initialize(path: str):
 
     global CFG
 
+    path = resolve_config_path(path)
+    if not os.path.isfile(path):
+        _loud(
+            "CONFIG NOT FOUND",
+            f"{path}\nExpected railmancer/config.json next to the railmancer package.",
+        )
+        raise SystemExit(1)
+
     CFG = tools.import_json(path)
 
-    try:
-        CFG["Biomes"]
-    except:
-        # no biomes? crash on purpose, you need that!
-        print("Unable to get Biomes from CFG!")
-        print(Exception)
+    if not isinstance(CFG, dict) or not isinstance(CFG.get("Biomes"), dict):
+        _loud(
+            "CONFIG UNUSABLE",
+            f"{path}\nBiomes is missing, so the file did not load as a Railmancer config.",
+        )
+        raise SystemExit(1)
 
     # hardcoded source limit
     CFG["max_mapsize"] = 32768
@@ -130,11 +161,15 @@ def initialize(path: str):
     CFG["build_sheds_enabled"] = _flag(CFG.get("build_sheds_enabled", True), True)
     # ABS files and signal entities. False leaves the map as it was.
     CFG["abs_signalling_enabled"] = _flag(CFG.get("abs_signalling_enabled", True), True)
-    # Empty writes the lua trees next to the output VMF. A GMod addon folder
-    # is the other usual place, for example
-    # C:\Program Files (x86)\Steam\steamapps\common\GarrysMod\garrysmod\addons\gm_cascadia
+    # A path in config.json still wins. Empty or omitted uses settings
+    # (env, then settings.local.json, then the addon folder on this machine).
+    # An empty settings value writes the lua trees next to the output VMF.
     data_dir = CFG.get("abs_data_dir", "")
-    CFG["abs_data_dir"] = data_dir.strip() if isinstance(data_dir, str) else ""
+    if isinstance(data_dir, str) and data_dir.strip():
+        CFG["abs_data_dir"] = data_dir.strip()
+    else:
+        configured = settings.get("abs_data_dir")
+        CFG["abs_data_dir"] = configured.strip() if isinstance(configured, str) else ""
     # How far a feeler follows unsignaled track past the switch. 0 keeps the
     # lunar-only path with no extra block. block_backoff pulls a block end
     # back from each switch by this many units (256 is four mast offsets).

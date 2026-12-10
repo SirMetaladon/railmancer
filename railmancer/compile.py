@@ -494,7 +494,7 @@ def create_scenery_block(sector_data):
 
     for dir in range(4):
 
-        adjacent_sector_id = sector_data["neighbors"][dir]
+        adjacent_sector_id = sectors.neighbor_id(sector_data, dir)
 
         adjacent_sector = sectors.get(adjacent_sector_id, False)
 

@@ -8,6 +8,8 @@ track_model_library: dict = {}
 valid_tracks_cache: dict = {}
 track_straight_cache: dict = {}
 straight_decomposition_cache: dict = {}
+# "scanned <folder> (N pieces)" or "built-in manifest (N pieces)".
+library_source = ""
 
 
 def determine_real_grade(raw_grade):
@@ -574,18 +576,37 @@ def process_file(model, announce=True):
     return []
 
 
+def model_path_from_file(root, filename):
+
+    # The game path starts at the models folder that actually holds the
+    # pack. rsplit keeps a library path that itself contains "models"
+    # earlier, for example a backup folder named models.
+    joined = (root + "/" + filename).replace("\\", "/")
+    parts = joined.rsplit("models", 1)
+    if len(parts) != 2:
+        return None
+    return "models" + parts[1]
+
+
 def build_track_library(directory, extension):
 
-    global track_model_library
+    global track_model_library, library_source
 
-    for root, _, files in os.walk(directory):
-        for file in files:
-            if file.endswith(extension):
+    track_model_library = {}
+    valid_tracks_cache.clear()
+    track_straight_cache.clear()
+    straight_decomposition_cache.clear()
 
-                # why did I do it like this? dunno, it works
-                model = "models" + ((root + "/" + file).split("models")[1]).replace(
-                    "\\", "/"
-                )
+    if directory and os.path.isdir(directory):
+        for root, _, files in os.walk(directory):
+            for file in files:
+                if not file.endswith(extension):
+                    continue
+
+                model = model_path_from_file(root, file)
+                if model is None:
+                    print(f"Track library: skipped {file}; path has no models folder.")
+                    continue
 
                 track_data = process_file(model, announce=False)
 
@@ -599,6 +620,27 @@ def build_track_library(directory, extension):
                     # A switch keeps the whole list: one route dict per leg.
                     track_model_library[model] = track_data
 
+    if track_model_library:
+        library_source = f"scanned {directory} ({len(track_model_library)} pieces)"
+        tools.stopwatch_click("submodule", "Track Library init complete")
+        return
+
+    line = "!" * 72
+    if directory and os.path.isdir(directory):
+        why = f"{directory} contained no track pieces."
+    else:
+        why = f"{directory} is missing."
+    print(f"\n{line}")
+    print(f"TRACK LIBRARY: {why}")
+    print(
+        "Using the built-in library (data/trakpak3_models.json) "
+        "instead of scanning the folder."
+    )
+    print(line)
+    from railmancer.trakpak_manifest import install_manifest_library
+
+    installed = install_manifest_library()
+    library_source = f"built-in manifest ({installed} pieces)"
     tools.stopwatch_click("submodule", "Track Library init complete")
 
 

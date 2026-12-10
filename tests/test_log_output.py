@@ -153,6 +153,17 @@ class LogOutputTests(unittest.TestCase):
         self.assertNotIn("...done", text)
         self.assertEqual(text.count("2.000s"), 1)
 
+    def test_progress_is_a_full_line_when_output_is_not_a_terminal(self):
+
+        bar = tools.progress("Compile", 2)
+        bar(1)
+        bar(2)
+        bar.finish()
+        text = self.buf.getvalue()
+        self.assertIn("Compile 1/2\n", text)
+        self.assertIn("Compile 2/2\n", text)
+        self.assertNotIn("\r", text)
+
     def test_a_failed_stage_ends_the_line_and_restores_stdout(self):
 
         with self.assertRaises(RuntimeError):
