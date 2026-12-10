@@ -1,12 +1,11 @@
 """ABS blocks, signals, and paths on a straight with one switch.
 
-The switch's toe holds a double head: top is the straight leg, lower is the
-diverging leg. The two heels are one signal, master on the main and a slave
-on the siding. A plain end of track has no signal. A head that points into
-a block which merely ends is green, not lunar. Switch position is not part
-of the path. A leg that leaves the network is not signaled: the other two
-legs become one block, and the lever starts thrown when that route is the
-diverging one.
+The switch is a one-switch interlocking. The toe holds a double head: top
+is the straight leg, lower is the diverging leg. Each heel is its own
+master. A plain end of track has no signal. A head that points into a
+block which merely ends is green, not lunar. A leg that leaves the network
+is a feeler, and the lever starts thrown when that route is the diverging
+one.
 """
 
 import json
@@ -31,7 +30,7 @@ from railmancer.signalling import (
     ASPECT_RED,
     ASPECT_YELLOW,
     HEAD_TOP_Z,
-    LATERAL,
+    RAILHEAD_BELOW_ORIGIN,
     SIGNAL_MODEL,
     SPEED_FULL,
     SPEED_RESTRICTED,
@@ -192,54 +191,42 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertEqual(validate(result), [])
         self.assertEqual(result["counts"]["blocks"], 3)
         self.assertEqual(result["thrown_levers"], set())
-        # Toe double head and the heel master. Plain ends have no mast.
-        self.assertEqual(len(result["signals"]), 3)
+        self.assertEqual(len(result["signals"]), 4)
+        self.assertEqual(result["slaves"], [])
         self.assertFalse(any("_out" in name for name in result["signals"]))
         for head in result["signals"].values():
+            self.assertEqual(head["kind"], "master")
             self.assertEqual(head["path"]["speed"], SPEED_FULL)
             self.assertNotIn("nextsignal", head["path"])
-        self.assertEqual(len(result["slaves"]), 1)
+            self.assertEqual(head["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
 
-        toe = [
-            head
-            for head in result["signals"].values()
-            if head["pos"][0] == 2048 + 64 + 16 and head["pos"][1] == LATERAL
-        ]
+        toe = [head for head in result["signals"].values() if head["entrance"] == (1, 0)]
         self.assertEqual(sorted(head["pos"][2] for head in toe), [96, HEAD_TOP_Z])
         top = next(head for head in toe if head["pos"][2] == HEAD_TOP_Z)
         lower = next(head for head in toe if head["pos"][2] == 96)
         self.assertEqual(top["yaw"], 0)
-        # cs_pos is 1024 past the backed-off block end (256 in from the switch).
-        self.assertEqual(top["cs_pos"], (2048 + 256 + 1024, 0, HEAD_TOP_Z))
-        self.assertEqual(lower["cs_pos"], (2048 + 256 + 1024, 0, 96))
+        self.assertEqual(top["mast"][0], 2112)
+        self.assertEqual(top["mast"][1], -128)
+        self.assertEqual(lower["mast"], top["mast"])
+        # Cab point is on the approach centerline, at the railhead.
+        self.assertEqual(top["cs_pos"], (3072, 0, -RAILHEAD_BELOW_ORIGIN))
+        self.assertEqual(lower["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
         self.assertFalse(top["path"]["divergence"])
         self.assertTrue(lower["path"]["divergence"])
-        self.assertEqual(top["path"]["switchlist"], {})
-        self.assertEqual(lower["path"]["switchlist"], {})
-        self.assertEqual(top["path"]["speed"], SPEED_FULL)
+        self.assertEqual(top["path"]["switchlist"], {"switch_1": False})
+        self.assertEqual(lower["path"]["switchlist"], {"switch_1": True})
         self.assertNotEqual(top["path"]["block"], lower["path"]["block"])
 
-        master = next(
-            head
-            for head in result["signals"].values()
-            if head["mast"] == (1024 - 64, LATERAL, -16)
-        )
-        slave = result["slaves"][0]
-        self.assertEqual(master["yaw"], 180)
-        self.assertEqual(master["cs_pos"][0], 1024 - 256 - 1024)
-        self.assertEqual(master["cs_pos"][1], 0)
-        self.assertEqual(slave["name"], master["name"] + "_slave")
-        self.assertEqual(slave["mast"], (1024 - 64, -192 - LATERAL, -16))
-        self.assertEqual(abs(slave["yaw"]), 180)
-        # The heel protects the approach, which is neither leg the toe heads protect.
-        self.assertNotIn(
-            master["path"]["block"],
-            {top["path"]["block"], lower["path"]["block"]},
-        )
-        self.assertEqual(master["slave_names"], [slave["name"]])
+        heels = [head for head in result["signals"].values() if head["dest"] == (1, 0)]
+        self.assertEqual(len(heels), 2)
+        for heel in heels:
+            self.assertEqual(heel["yaw"], 180)
+            self.assertEqual(heel["kind"], "master")
+            self.assertNotIn(heel["path"]["block"], {top["path"]["block"], lower["path"]["block"]})
 
         xs = [node[0] for node in _nodes(result)]
         self.assertTrue(all(x <= 1024 or x >= 2048 for x in xs))
+        self.assertTrue(all(node[2] == -RAILHEAD_BELOW_ORIGIN for node in _nodes(result)))
         for chain in result["chains"].values():
             self.assertEqual(len(chain["Nodes"]), 2)
 
@@ -262,24 +249,24 @@ class SwitchLayoutTests(unittest.TestCase):
         ]
         result = plan(props, library)
         self.assertEqual(validate(result), [])
-        top = _at(result, 80, 96, 152)
-        lower = _at(result, 80, 96, 96)
-        master = _at(result, -848, 96, 152)
-        slave = _at(result, -1616, -288, 152)
-        self.assertEqual(top["mast"], (64, 96, -16))
-        self.assertEqual(top["bracket"][2], 144)
-        self.assertEqual(top["cs_pos"], (256 + 1024, 0, 152))
+        self.assertEqual(result["slaves"], [])
+        heads = list(result["signals"].values())
+        top = next(head for head in heads if head["entrance"] == (1, 0) and not head["diverging"])
+        lower = next(head for head in heads if head["entrance"] == (1, 0) and head["diverging"])
+        main_heel = next(head for head in heads if head["entrance"] == (1, 1))
+        div_heel = next(head for head in heads if head["entrance"] == (1, 2))
+        self.assertEqual(top["mast"], (64, -128, -16))
+        self.assertEqual(top["pos"][2], 152)
+        self.assertEqual(lower["pos"][2], 96)
+        self.assertEqual(lower["mast"], top["mast"])
+        self.assertEqual(top["cs_pos"], (1024, 0, -RAILHEAD_BELOW_ORIGIN))
         self.assertEqual(top["yaw"], 0)
-        self.assertEqual(lower["cs_pos"], (256 + 1024, 0, 96))
-        self.assertEqual(master["mast"], (-832, 96, -16))
-        self.assertEqual(master["bracket"][2], 142)
-        self.assertEqual(master["cs_pos"], (-768 - 256 - 1024, 0, 152))
-        self.assertEqual(master["yaw"], 180)
-        self.assertEqual(slave["kind"], "slave")
-        self.assertEqual(slave["mast"], (-1600, -288, -16))
-        self.assertEqual(slave["name"], master["name"] + "_slave")
-        self.assertIn("sig_sb_", top["name"])
-        self.assertIn("sig_sb_", lower["name"])
+        self.assertEqual(main_heel["mast"], (-832, 128, -16))
+        self.assertEqual(main_heel["yaw"], 180)
+        self.assertEqual(main_heel["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
+        self.assertEqual(div_heel["kind"], "master")
+        self.assertEqual(div_heel["mast"], (-1600, -320, -16))
+        self.assertEqual(div_heel["yaw"], 180)
 
     def test_unsignaled_leg_keeps_the_mast_set_and_a_feeler(self):
 
@@ -289,7 +276,7 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertEqual(validate(result), [])
         self.assertEqual(result["thrown_levers"], set())
         self.assertEqual(sum(1 for block in result["blocks"] if block.get("feeler")), 1)
-        self.assertEqual(len(result["slaves"]), 1)
+        self.assertEqual(result["slaves"], [])
         yard = next(
             head
             for head in result["signals"].values()
@@ -299,10 +286,9 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertTrue(any(block["name"] == feeler and block.get("feeler") for block in result["blocks"]))
         # The yard head stands on the signaled toe, not down the unsignaled leg.
         self.assertGreater(yard["pos"][0], 2000)
-        self.assertGreater(result["slaves"][0]["pos"][0], 400)
         far = [
             head
-            for head in list(result["signals"].values()) + result["slaves"]
+            for head in result["signals"].values()
             if head["pos"][1] < -200 and head["pos"][0] < 400
         ]
         self.assertEqual(far, [])
@@ -313,7 +299,7 @@ class SwitchLayoutTests(unittest.TestCase):
         props[2]["visgroup"] = "9"
         result = plan(props, LIBRARY, signaled_ids=set())
         self.assertEqual(result["thrown_levers"], {"switch_1"})
-        self.assertEqual(len(result["slaves"]), 1)
+        self.assertEqual(result["slaves"], [])
         self.assertTrue(any(block.get("feeler") for block in result["blocks"]))
         self.assertEqual(validate(result), [])
 
@@ -442,12 +428,12 @@ class SwitchLayoutTests(unittest.TestCase):
             props.append(turned)
         result = plan(props, LIBRARY)
         self.assertEqual(validate(result), [])
-        toes = [head for head in result["signals"].values() if head["role"] == "head"]
+        toes = [head for head in result["signals"].values() if head.get("entrance") == (1, 0)]
         self.assertTrue(toes)
-        for head in toes:
-            self.assertEqual(head["yaw"], 90)
-            self.assertEqual(head["pos"][0], head["mast"][0])
-            self.assertGreater(head["pos"][1], head["mast"][1])
+        top = next(head for head in toes if head["slot"] == 0)
+        self.assertEqual(top["yaw"], 90)
+        self.assertEqual(top["pos"][0], top["mast"][0])
+        self.assertGreater(top["pos"][1], top["mast"][1])
 
     def test_graded_nodes_stay_on_the_railhead(self):
 
@@ -475,41 +461,52 @@ class SwitchLayoutTests(unittest.TestCase):
             GradeLevel=236,
         )
         straight = plan([_straight((0, 0, 0), model="grade.mdl")], {"grade.mdl": grade})
-        self.assertEqual(sorted(node[2] for node in _nodes(straight)), [0, 96])
+        # Prop origin grade, then the railhead 8 below it.
+        self.assertEqual(
+            sorted(node[2] for node in _nodes(straight)),
+            [-RAILHEAD_BELOW_ORIGIN, 96 - RAILHEAD_BELOW_ORIGIN],
+        )
         curved = plan([_straight((0, 0, 1000), model="arc.mdl")], {"arc.mdl": arc})
         zs = [node[2] for node in _nodes(curved)]
         self.assertGreater(len(zs), 2)
-        self.assertEqual(min(zs), 1000)
-        self.assertEqual(max(zs), 1152)
+        self.assertEqual(min(zs), 1000 - RAILHEAD_BELOW_ORIGIN)
+        self.assertEqual(max(zs), 1152 - RAILHEAD_BELOW_ORIGIN)
         for zed in zs:
-            self.assertGreaterEqual(zed, 1000)
-            self.assertLessEqual(zed, 1152)
-            # Not snapped up onto the next 16-unit line above the grade.
-            self.assertLess(zed - 1000, 152 + 1)
+            self.assertGreaterEqual(zed, 1000 - RAILHEAD_BELOW_ORIGIN)
+            self.assertLessEqual(zed, 1152 - RAILHEAD_BELOW_ORIGIN)
 
-    def test_a_mast_walks_off_a_rail(self):
+    def test_a_mast_stands_off_the_rail(self):
 
         piece = {
             "switch": False,
             "signaled": True,
-            "positions": [(0.0, 0.0, 0.0), (200.0, 0.0, 0.0)],
+            "positions": [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)],
             "plain": STRAIGHT,
             "yaw": 0.0,
             "radius": 0,
+            "ends": ((0, 0), (1, 0)),
+            "outward": ((1.0, 0.0), (-1.0, 0.0)),
         }
         head = {
-            "mast_key": (1, 0, 2),
+            "mast_key": (1, 0, 0),
+            "interlocking": True,
             "face": (1.0, 0.0),
-            "mast": (64, 0, -16),
-            "bracket": (64, 0, 142),
-            "pos": (80, 0, 152),
+            "guide": [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)],
+            "rail_z": 0.0,
+            "rung": HEAD_TOP_Z,
+            "head_offset": (16.0, 0.0),
+            "slot": 0,
+            "mast": (0.0, 0.0, -16.0),
+            "pos": (0.0, 0.0, HEAD_TOP_Z),
+            "bracket": (0.0, 0.0, HEAD_TOP_Z - 8),
             "yaw": 0,
+            "path": {},
         }
         _nudge_masts([piece], [head])
-        self.assertGreater(head["mast"][0], 200)
-        self.assertEqual(head["mast"][1], 0)
-        self.assertEqual(head["pos"][0] - head["mast"][0], 16)
-        self.assertEqual(head["bracket"][0], head["mast"][0])
+        self.assertEqual(head["mast"][1], -128)
+        self.assertGreater(head["mast"][0], 0)
+        self.assertEqual(head["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
+        self.assertFalse(head.get("dwarf"))
 
     def test_signaling_flag_drops_a_parallel_track(self):
 
@@ -576,15 +573,16 @@ class OutputTests(unittest.TestCase):
         vmfpy.ID = 1000
         text = vmfpy.synthesize_entities(vmfpy.Entities)
         self.assertEqual(text.count('"classname" "tp3_signal_block"'), 3)
-        self.assertEqual(text.count('"classname" "tp3_signal_master"'), 3)
+        self.assertEqual(text.count('"classname" "tp3_signal_master"'), 4)
         mast_keys = [ent.get("group_key") for ent in result["entities"] if ent.get("group_key")]
         self.assertEqual(len(set(mast_keys)), 3)
         self.assertTrue(all(key[0] == "mast" for key in mast_keys))
-        self.assertEqual(text.count('"classname" "tp3_signal_slave"'), 1)
+        self.assertEqual(text.count('"classname" "tp3_signal_slave"'), 0)
         self.assertIn(SIGNAL_MODEL, text)
-        self.assertIn("bracket_1_double.mdl", text)
+        self.assertIn("bracket_1_single.mdl", text)
+        self.assertNotIn("bracket_1_double.mdl", text)
         self.assertIn("mast_type2_12ft.mdl", text)
-        self.assertIn('"slave_1"', text)
+        self.assertNotIn('"slave_1"', text)
         self.assertIn('"visgroupid" "32"', text)
         self.assertIn('"cs_pos"', text)
         self.assertNotIn('"targetname" "switch_1"', text)

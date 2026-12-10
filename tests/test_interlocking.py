@@ -16,13 +16,14 @@ if ROOT not in sys.path:
 
 from railmancer.signalling import (
     HULL_HALF_WIDTH,
+    RAILHEAD_BELOW_ORIGIN,
     _centerline,
+    _choose_dwarf_spot,
     _choose_mast_spot,
     _leg_polyline,
-    _nudge_masts,
-    _placement,
     _prune_aligned,
     _rotate_xy,
+    _seat_head,
     _xy_seg_dist,
     collect_pieces,
     plan,
@@ -142,8 +143,8 @@ class PlantTests(unittest.TestCase):
         self.assertEqual(top["pos"][2], 152)
         self.assertEqual((left_b["pos"][2], left_c["pos"][2]), (96, 40))
         self.assertEqual(left_b["pos"][:2], left_c["pos"][:2])
-        self.assertEqual(top["pos"][:2], (1680.0, 512.0))
-        self.assertEqual(left_b["pos"][:2], (1664.0, 496.0))
+        self.assertEqual(top["mast"], left_b["mast"])
+        self.assertEqual(top["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
 
         # M: top B, right A, left C, both diverging on the second rung.
         self.assertEqual(placed("M", "B")["pos"][2], 152)
@@ -152,60 +153,38 @@ class PlantTests(unittest.TestCase):
         self.assertEqual(placed("M", "A")["pos"][2], 96)
         self.assertEqual(placed("M", "C")["pos"][2], 96)
 
-        # I is one head, and the mast stands on the right of the exit.
+        # I is one head, and the mast stands off the rail on the right.
         only = self._at("I")
         self.assertEqual(len(only), 1)
-        self.assertEqual(only[0]["pos"], (912.0, -320.0, 152))
+        self.assertEqual(only[0]["pos"][2], 152)
         self.assertLess(only[0]["mast"][1], -192)
+        self.assertEqual(only[0]["kind"], "master")
 
         # C has no straight exit, so the two nearer heads share the top rung.
         self.assertFalse(any(head["slot"] == 0 for head in self._at("C")))
-        self.assertEqual(placed("C", "I")["pos"], (-1536.0, -144.0, 152))
-        self.assertEqual(placed("C", "M")["pos"], (-1536.0, -112.0, 152))
-        self.assertEqual(placed("C", "L")["pos"], (-1536.0, -112.0, 96))
+        self.assertEqual(placed("C", "I")["pos"][2], 152)
+        self.assertEqual(placed("C", "M")["pos"][2], 152)
+        self.assertEqual(placed("C", "L")["pos"][2], 96)
+        self.assertEqual(placed("C", "I")["mast"], placed("C", "M")["mast"])
 
-        # A: top L, right M.
-        self.assertEqual(placed("A", "L")["pos"], (-2320.0, 512.0, 152))
-        self.assertEqual(placed("A", "M")["pos"], (-2304.0, 496.0, 96))
+        # A: top L, side M, one mast.
+        self.assertEqual(placed("A", "L")["slot"], 0)
+        self.assertEqual(placed("A", "M")["pos"][2], 96)
+        self.assertEqual(placed("A", "L")["mast"], placed("A", "M")["mast"])
 
-    def test_dwarf_at_b_is_center_and_left(self):
+    def test_every_head_is_its_own_master(self):
+        self.assertEqual(self.result["slaves"], [])
+        self.assertTrue(self.heads)
+        for head in self.heads:
+            self.assertEqual(head["kind"], "master")
+            self.assertIn(head["name"], self.result["paths"])
+            self.assertEqual(head["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
+
+    def test_b_stands_off_the_rail(self):
         heads = self._at("B")
-        self.assertTrue(all(head.get("dwarf") for head in heads))
-        center = next(head for head in heads if _PORT[head["dest"]] == "M")
-        left = next(head for head in heads if _PORT[head["dest"]] == "L")
-        self.assertEqual(center["slot"], 0)
-        self.assertEqual(left["slot"], -1)
-        self.assertEqual(center["pos"][:2], (-1472.0, 192.0))
-        self.assertEqual(left["pos"][1] - center["pos"][1], 16.0)
-        self.assertEqual(len(self.result["brushes"]), 1)
-        brush = self.result["brushes"][0]
-        self.assertEqual(brush["x1"] - brush["x0"], 16)
-        self.assertEqual(brush["y1"] - brush["y0"], 48)
-        self.assertEqual(brush["z1"] - brush["z0"], 24)
-        self.assertEqual(brush["z1"], -16)
-        self.assertEqual(brush["faces"]["top"], "CONCRETE/CONCRETEFLOOR009A")
-        self.assertEqual(brush["faces"]["bottom"], "TOOLS/TOOLSNODRAW")
-        self.assertEqual(brush["group_key"], center["group_key"])
-
-    def test_one_master_per_destination(self):
-        # Straight-through head when there is one, otherwise the single top
-        # head. Each destination here fits in the two slave slots.
-        expect = {
-            "A": ("L", {"M"}),
-            "B": ("M", {"L"}),
-            "C": ("I", {"L", "M"}),
-            "I": ("C", set()),
-            "L": ("A", {"B", "C"}),
-            "M": ("B", {"A", "C"}),
-        }
-        for dest, (master_from, slaves_from) in expect.items():
-            group = [head for head in self.heads if _PORT[head["dest"]] == dest]
-            masters = [head for head in group if head["kind"] == "master"]
-            slaves = [head for head in group if head["kind"] == "slave"]
-            self.assertEqual(len(masters), 1, dest)
-            self.assertEqual(_PORT[masters[0]["entrance"]], master_from)
-            self.assertEqual({_PORT[head["entrance"]] for head in slaves}, slaves_from)
-            self.assertEqual(set(masters[0]["slave_names"]), {head["name"] for head in slaves})
+        self.assertTrue(heads)
+        self.assertTrue(all(not head.get("dwarf") for head in heads))
+        self.assertLess(heads[0]["mast"][1], 192)
 
     def test_each_signal_is_one_editor_group(self):
         keys = {head["group_key"] for head in self.heads}
@@ -217,7 +196,30 @@ class PlantTests(unittest.TestCase):
         self.assertIn("bracket_1_single.mdl", " ".join(entity.get("mdl", "") for entity in self.result["entities"]))
         self.assertNotIn("bracket_1_double.mdl", " ".join(entity.get("mdl", "") for entity in self.result["entities"]))
         dwarfs = [entity for entity in self.result["entities"] if "dwarf_rx" in entity.get("mdl", "")]
-        self.assertEqual(len(dwarfs), 2)
+        self.assertEqual(dwarfs, [])
+
+
+class DwarfClearanceTests(unittest.TestCase):
+
+    def test_a_fouled_mast_search_puts_the_dwarf_off_the_rails(self):
+        guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)]
+        # Rails 40 either side foul every 128 offset and leave a 64-96 gap.
+        segments = [
+            guide,
+            [(0.0, -40.0, 0.0), (800.0, -40.0, 0.0)],
+            [(0.0, 40.0, 0.0), (800.0, 40.0, 0.0)],
+        ]
+        self.assertIsNone(_choose_mast_spot(guide, (1.0, 0.0), segments))
+        spot = _choose_dwarf_spot(guide, (1.0, 0.0), segments)
+        self.assertIsNotNone(spot)
+        point, _aim = spot
+        self.assertGreater(abs(point[1]), 48)
+        nearest = min(
+            _xy_seg_dist(point, left, right)
+            for segment in segments
+            for left, right in zip(segment, segment[1:])
+        )
+        self.assertGreaterEqual(nearest, HULL_HALF_WIDTH)
 
 
 class MastSearchTests(unittest.TestCase):
@@ -290,45 +292,20 @@ class CarryOverTests(unittest.TestCase):
 
     def test_head_orbit_is_not_snapped_at_15_or_45(self):
         for yaw in (15, 45):
-            rad = math.radians(yaw)
-            into = (math.cos(rad), math.sin(rad))
-            block = {
-                "id": 0,
-                "ends": [
-                    {
-                        "into": into,
-                        "pos": (0.0, 0.0, 0.0),
-                        "joint": (0.0, 0.0, 0.0),
-                    }
-                ],
-                "polyline": [(0.0, 0.0, 0.0), (4000.0, 0.0, 0.0)],
+            placed = {
+                "mast": (10.0, 20.0, -16.0),
+                "pos": (0.0, 0.0, 152.0),
+                "yaw": yaw,
+                "head_offset": (16.0, 0.0),
+                "bracket": (10.0, 20.0, 144.0),
             }
-            placed = _placement(block, 0, 152, None, 0, "head")
-            expect = _rotate_xy(16, 0, placed["yaw"])
+            _seat_head(placed)
+            expect = _rotate_xy(16, 0, yaw)
             delta = (placed["pos"][0] - placed["mast"][0], placed["pos"][1] - placed["mast"][1])
             self.assertAlmostEqual(delta[0], expect[0], places=6)
             self.assertAlmostEqual(delta[1], expect[1], places=6)
             self.assertGreater(abs(delta[0]), 1)
             self.assertGreater(abs(delta[1]), 1)
-            # A rail under the mast. The push reseats the head from the offset.
-            face = placed["face"]
-            mast = placed["mast"]
-            piece = {
-                "switch": False,
-                "signaled": True,
-                "positions": [
-                    (mast[0] - face[0] * 80, mast[1] - face[1] * 80, 0.0),
-                    (mast[0] + face[0] * 400, mast[1] + face[1] * 400, 0.0),
-                ],
-                "plain": _straight([-480, 0, 0], 480),
-                "yaw": placed["yaw"],
-                "radius": 0,
-            }
-            _nudge_masts([piece], [placed])
-            expect = _rotate_xy(16, 0, placed["yaw"])
-            delta = (placed["pos"][0] - placed["mast"][0], placed["pos"][1] - placed["mast"][1])
-            self.assertAlmostEqual(delta[0], expect[0], places=6)
-            self.assertAlmostEqual(delta[1], expect[1], places=6)
 
     def test_prune_keeps_a_node_that_is_close_to_only_one_neighbor(self):
         kept = _prune_aligned([(0, 0, 0), (4000, 0, 0), (4100, 0, 0)], 32)
