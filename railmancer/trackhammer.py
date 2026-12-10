@@ -43,6 +43,12 @@ def _fresh_stats():
 
 search_stats = _fresh_stats()
 
+# initialize() sets the block sizes. create_rail_path calls it if the
+# prepare stage was commented out. A search that never ran does not print
+# a travel summary left over from an earlier call.
+_initialized = False
+_search_ran = False
+
 # The root draw is the whole legal pool. A dead start is shuffled again
 # this many times, then the search stops.
 ROOT_REFILL_LIMIT = 3
@@ -68,6 +74,29 @@ def _mild_key(model):
         return abs(int(data.get("GradeLevel", 0)))
     except (TypeError, ValueError):
         return 0
+
+
+def reset_session():
+
+    global HeightTable, search_stats, debug_overall_count, logLength
+    global _border_override, _initialized, _search_ran, _last_reject_reason
+
+    HeightTable = {}
+    _border_override = None
+    debug_overall_count = 0
+    logLength = 0.0
+    search_stats = _fresh_stats()
+    _initialized = False
+    _search_ran = False
+    _last_reject_reason = "other"
+
+
+def ensure_initialized():
+
+    # The prepare stage is the normal place this runs. Calling it again
+    # would drop the blocks exclude_existing just reserved.
+    if not _initialized:
+        initialize()
 
 
 def announce_incomplete():
@@ -154,7 +183,10 @@ def _dominant_reason(reasons):
 def print_travel_summary():
 
     # Short end-of-run note. Counters are plain ints updated on reject and
-    # backtrack; nothing here walks the route again.
+    # backtrack; nothing here walks the route again. No search this session
+    # means the hammer stage was commented out, so there is nothing to say.
+    if not _search_ran:
+        return
     reasons = search_stats.get("reject_reasons") or {}
     border = int(reasons.get("border", 0))
     height = int(reasons.get("height", 0))
@@ -759,10 +791,12 @@ def initialize():
     global BlockHorizontal
     global BlockVertical
     global Block_Standoff_Distance
+    global _initialized
 
     BlockHorizontal = TEST.get("trackhammer_block_size_horizontal")
     BlockVertical = TEST.get("sector_minimum_height") * 1.05
     Block_Standoff_Distance = TEST.get("trackhammer_block_standoff_distance")
+    _initialized = True
 
     clear_occupied()
     set_border_override(None)
@@ -790,9 +824,10 @@ def generation_process(
         f"(legacy distance {backtrack_distance} unused)"
     )
 
-    global debug_overall_count, logLength, search_stats
+    global debug_overall_count, logLength, search_stats, _search_ran
 
     # The attempt limit is per search. A previous call must not spend it.
+    _search_ran = True
     debug_overall_count = 0
     search_stats = _fresh_stats()
 
@@ -1303,6 +1338,7 @@ def generation_process(
 
 def create_rail_path(start_node, cumulative_track_profile):
 
+    ensure_initialized()
     tools.stopwatch_click("trackhammer")
 
     # Clear the start cell and the cell one block ahead, so rails already

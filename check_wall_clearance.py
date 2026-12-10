@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from railmancer import cfg, lines, parser, sectors
+from railmancer import cfg, lines, parser, sectors, tools
 
 
 def main(argv):
@@ -29,11 +29,7 @@ def main(argv):
         return 2
 
     cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
-    lines.Beziers.clear()
-    lines.sampled_points.clear()
-    lines.staged_points.clear()
-    sectors.Sectors.clear()
-    sectors.sector_lookup_grid.clear()
+    tools.reset_shared_state()
 
     parser.import_track(argv[1])
     lines.encode_lines()

@@ -15,6 +15,9 @@ from railmancer import (
 
 def main():
 
+    # Same session clear as railmancer.py, so a second run does not reuse it.
+    tools.reset_shared_state()
+
     # Track library and the input VMF. settings.local.json or the
     # RAILMANCER_SWITCHSTANDS_* variables override these.
     trackpack_directory = settings.get("switchstands_track_library")

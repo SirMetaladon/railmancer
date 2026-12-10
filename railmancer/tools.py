@@ -447,3 +447,50 @@ def tuple_to_range_list(bounds: tuple[int, int], IsReversed: bool) -> list[int]:
 
 def split_into_parts(number, n_parts):
     return np.linspace(0, number, n_parts + 1)[1:]
+
+
+def reset_shared_state():
+
+    # One clear for a second run in the same process. Imports stay inside
+    # the function so this module does not depend on the rest of the pipeline.
+    from railmancer import (
+        basin,
+        heightmap,
+        lines,
+        parser,
+        profile,
+        sectors,
+        straight_catalog,
+        switches,
+        track,
+        trackhammer,
+        vmfpy,
+    )
+
+    lines.Beziers.clear()
+    lines.sampled_points.clear()
+    lines.staged_points.clear()
+    sectors.Sectors.clear()
+    sectors.sector_lookup_grid.clear()
+    sectors.corkscrew_breaks = 0
+    sectors.corkscrew_errors = 0
+    vmfpy.Brushes.clear()
+    vmfpy.Brush_Group_Keys.clear()
+    vmfpy.Sector_Group_IDs.clear()
+    vmfpy.Brush_Entites.clear()
+    vmfpy.Entities.clear()
+    vmfpy.clear_base_map()
+    track.track_model_library.clear()
+    track.valid_tracks_cache.clear()
+    track.track_straight_cache.clear()
+    track.straight_decomposition_cache.clear()
+    trackhammer.reset_session()
+    heightmap.reset_session()
+    parser.lever_id_incrementor = 0
+    switches._CATALOG = None
+    switches._PARSED = None
+    straight_catalog.reset_catalog()
+    basin.last_debug = None
+    profile.profiler = None
+    last_click.clear()
+    _stages.clear()
