@@ -484,6 +484,7 @@ def reset_shared_state():
     track.valid_tracks_cache.clear()
     track.track_straight_cache.clear()
     track.straight_decomposition_cache.clear()
+    track.library_source = ""
     trackhammer.reset_session()
     heightmap.reset_session()
     parser.lever_id_incrementor = 0

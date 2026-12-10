@@ -1,5 +1,5 @@
 import bisect
-import os, re, math
+import os, re, math, sys
 from railmancer import tools, vmfpy, settings
 
 # Interface between VMFs as a file type and the system of blocks, entities, etc. Intended to be generic.
@@ -1743,8 +1743,24 @@ def write_to_vmf(filename):
             with open(full_file_path, "w", encoding="utf-8") as file:
                 file.write(content)
             print(f"File saved successfully: {full_file_path}")
-        except Exception as e:
-            print(f"An error occurred: {e}")
+            return True
+        except Exception as exc:
+            # The map is already built. Say so, and do not raise.
+            line = "!" * 72
+            message = (
+                f"\n{line}\n"
+                f"VMF WRITE FAILED: {full_file_path}\n"
+                f"{exc}\n"
+                "The map was built. The file was not saved.\n"
+                f"{line}\n"
+            )
+            print(message, flush=True)
+            try:
+                sys.stderr.write(message)
+                sys.stderr.flush()
+            except Exception:
+                pass
+            return False
 
 
 # Convert a "raw" displacement + alpha and heights (presampled) into a properly compiled grid of data ready to be inserted into a displacement-brush string
