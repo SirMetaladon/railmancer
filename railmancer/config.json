@@ -32,6 +32,7 @@
   "abs_data_dir": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\GarrysMod\\garrysmod\\addons\\gm_cascadia",
   "feeler_length": 2000,
   "block_backoff": 256,
+  "joint_gap": 128,
   "node_chord_deviation": 32,
   "build_shed_height": 1856,
   "build_shed_return_target": "spawn",
