@@ -1,215 +1,103 @@
-# Parallel tracks: what was wrong, what the PR changes, and how to check it
+# Getting started
 
-This is the write-up for the parallel-track fix on `cursor/parallel-track-alignment-d5df` (pull request 1). It is not merged.
-
-The ground truth for the real route is `c_fully_fixed.vmf`: 2 tracks on the left, 0 on the right, starting at the Vancouver node `(7568, 3552, -13040)`, direction `0fw`, heading `-90`. Metaladon fixed the straights in Hammer, including the two `2rt` fillers, and moved the end frog onto the rail. `check_track_vmf.py` reports **0 unpaired points** on that file. Regenerating the same backbone from this branch produces the same 99 pieces. Comparing endpoint pairs (not origins or angles) finds nothing in one set that is missing from the other. The six marker positions match too, including the end frog at `(12432, -13040, -11020)`.
-
-## (a) How the problem was solved
-
-A parallel run is two steps. Trackhammer walks one centerline piece at a time and records a node. Afterwards `write_track_from_trackhammer_steps` lays the center piece, the copies beside it, and the straight fillers that close the gaps.
-
-The offset table and the step-over were already right. `get_offset_forward_for_parallel_on_right` still returns the hand-tuned pair for one track to the right, stored low angle to high angle. `get_addlength` is unchanged: if the piece is travelled high-angle to low-angle the signs flip, then each end is pushed forward by just enough that every filler length is zero or positive. `move_in_trackspace` is unchanged. Straights still contribute `(0, 0)`, so they tile. The spacing between tracks does not depend on radius.
-
-What was wrong on `main` was where those fillers were drawn.
-
-The exit filler was anchored on the far node. That node is already past the filler. The sideways step used the piece's end direction and `track + 1` (or `track - 1` when reversed), and the straight was drawn backwards (`yaw + 180`). So the filler started at the joint it was supposed to arrive at, ran the wrong way, and the side tracks did not land on the curve end. The entrance filler had the same backwards draw: it started at the curve origin and ran back along `Heading + 180`, instead of starting at the station and running forward to the curve.
-
-Reversed pieces made that worse. The track index was mirrored (`tuple_to_range_list` with the reversed flag) and the prop was also yawed 180°. The yaw already flips prop-right into travel-left. Mirroring the index as well, then measuring the lateral from the far node, put the side tracks on the wrong rail whenever the heading had changed.
-
-`4rt` has no straight model. `main` renamed the file to `4lt` and forced the Y sign negative, but left the prop at the node's heading. The mesh then followed the `4lt` diagonal, not the `4rt` step.
-
-The rule this branch uses:
-
-1. The backbone node is still his offset plus the push from `get_addlength`. Nothing there was rewritten for the families the table already lists.
-2. For a forward piece, each track `t` in `-left .. +right` gets a forward gap and an exit gap from that same table. The curve origin is the start node, plus `move_in_trackspace(forward gap, incoming direction, t)`, rotated by the incoming heading.
-3. If the forward gap is greater than 0, a straight runs from the station (the node plus only the lateral step) forward along the incoming direction for that many units.
-4. If the exit gap is greater than 0, a straight runs from the curve's geometric far end forward along the exit direction. A zero gap places nothing.
-5. A reversed piece is placed from the incoming station, not from the far node. The prop yaw is still plus 180. The track index is not mirrored again. The entrance shim runs from that station; the exit shim runs from the prop origin along the outgoing direction.
-6. A `4rt` straight is the `4lt` model with yaw `heading - 90`. The origins are still stepped with `move_in_trackspace` in `4rt` space at the node's heading. `8lt` and `8rt` straights are `0fw` props; the heading carries the corner.
-7. Every prop stays on the 16-unit grid. Lengths that are not in the straight list are decomposed into the existing lengths (32, 48, 64, 96, ...).
-
-On the Vancouver route the curve endpoints were already the same in the raw file and in the fully fixed file. This branch's curve endpoints match that file. The straights that were scattered in the raw output now meet those curves, and the end frog sits on the main rail.
-
-## (b) Diff against main, file by file
-
-The shim and curve placement changes are in `railmancer/track.py`. `tools.py`, `railmancer.py`, `get_addlength`, `move_in_trackspace`, and `valid_next_tracks` are untouched. `trackhammer.py` inserts a ladder at a track-count change and does not change piece choice otherwise. The chooser is the same: `0fw` is not a stand-in for `8lt` or `8rt` when picking the next model. After an 8 piece the node direction is rewritten to `0fw`, which is what lets the next piece be chosen as `0fw`. Any `4` still chains with any other `4`, because the chooser compares the leading character.
-
-New files, no effect on placement: `railmancer/joincheck.py`, `check_track_vmf.py`, `tests/test_parallel_geometry.py`, `tests/test_hand_fixed_route.py`, this file.
-
-### `get_end_direction`
-
-`main` compared the first character only, so `1lt` and `1rt` (and `2lt` / `2rt`, and the two 4s) counted as the same end. Entering a mirror curve from its end then asked `get_addlength` for a same-direction pair, which is `(0, 0)`, while the mesh was a real direction change. The filler length no longer matched the node.
-
-Now an exact start returns the end, and an exact end returns the start. Only after that does a `4` match the other `4`. This changes the backbone gap for mirror entries. It does not change a same-hand curve entered from its authored start. On the fully fixed route the node positions come out the same as `main`.
-
-### `get_new_node_from_node_and_model`
-
-The 45° hand change used to take its hand from the authored start, and the whole jump (entrance filler, mesh, exit filler) was rotated by the new heading. An `8lt` / `8rt` exit then applied ±90 to the original heading, which dropped a 4-hand change that had happened on the same piece.
-
-Now the hand is the end actually entered. When the heading changes by 45°, the entrance filler stays in the incoming heading and the mesh plus the exit filler use the turned heading. The 8's ±90 is applied on top of that turned heading. Reversed pieces and pieces with no heading change still rotate the whole jump by one heading, and a reversed mesh still uses `(MoveX, MoveY, -MoveZ)`.
-
-This is behavior beyond the shims. A piece that both changes 4-hand and leaves through an 8 no longer loses the 4-hand turn. On the fully fixed route it does not move the nodes.
-
-### `get_offset_forward_for_parallel_on_right`
-
-The hand-tuned rows are the same numbers, for one track to the right, low angle then high angle. `get_addlength` still consumes them.
-
-A direction pair that is not in that hand-tuned table raises `ValueError`. The message names both directions and says to add a hand-made offset in `get_offset_forward_for_parallel_on_right`. Same direction is still `(0, 0)`. That covers same angle number with the other hand (`1lt`↔`1rt`, `4lt`↔`4rt`, `8lt`↔`8rt`), mixed hands (`1lt`↔`4rt`), and anything else the table does not list (`2rt`↔`8rt`, `4rt`↔`8rt`). There is no stagger guess and no snap to the 16-unit grid. New pieces that need a new pair get a row in the table by hand.
-
-### `straight_prop_yaw`, `create_straight`, `convert_length_to_mdl`
-
-`create_straight` still decomposes the length and steps the origins with `move_in_trackspace` at the node's heading. The prop yaw is `straight_prop_yaw`: `heading - 90` when the direction is `4rt`, otherwise the heading.
-
-`convert_length_to_mdl` turns `8lt` and `8rt` into a `0fw` filename, and turns `4rt` into `4lt` before it reads the Y step, so the filename is a real `4lt` piece (`+Lx-Lx`). `main` computed Y from the original direction and then forced the name to `4lt` with a minus sign, and it did not turn the prop.
-
-### `write_track_from_trackhammer_steps`, `_place_reversed_piece`, `_travel_stagger`
-
-This is the shim fix. The track count for a piece is the previous step's run (the count the backbone gap was computed with). Forward pieces use the rule in section (a): curve first, entrance shim from the station, exit shim from the curve's far end. The prop yaw for a piece that leaves through an 8 is the stored heading with that ±90 undone, because the stored heading is already the heading after the corner. Reversed adds 180 on top of that.
-
-Every reversed piece goes through `_place_reversed_piece` and does not also run the forward loop. `_travel_stagger` is the same table, expressed in travel order (high-to-low flips the signs).
-
-`main`'s far loop (`tracks_alt`, `track + 1`, `alt_heading + 180`) is gone. So is the entrance straight drawn backwards from the curve origin.
-
-### What did not change
-
-`valid_next_tracks` is untouched, so the pathfinder still chooses the same curves and straights. Grade limits, radius limits, and the block checks are the same. `move_in_trackspace` and `get_addlength` are the same functions as `main`. `trackhammer.py` only gained the ladder insertion described below. It does not change how a piece is chosen when the track count stays the same.
-
-## (c) What is there now, and how to use it
-
-### `check_track_vmf.py`
-
-No flags. One argument, the VMF path.
+## Setup
 
 ```bash
-python3 check_track_vmf.py path/to/map.vmf
+python3 -m pip install -r requirements.txt
+python3 -m pip install pytest
 ```
 
-Exit 0: every endpoint is shared by exactly two ends. If the file has no frog or cone, the open ends of a run may appear once, and they must be one `move_in_trackspace` step apart. Exit 1: a gap, a junction of three or more, a marker that misses the rail, or open ends that are not on that spacing. Exit 2: the path was omitted.
+Tests: `pytest -q`, or one file such as `pytest -q tests/test_settings.py`. The same suite is `python3 -W error::DeprecationWarning -m unittest discover -s tests`.
 
-It does not read model bytes. Geometry comes from the TrackPack 3 name:
+## Where paths go
 
-- The entity's `model` must contain `trakpak` and `/arcs/`, `/straights/`, `/banked/`, or `/switches/sidings/`. A `tp3_switch` entity is read the same way. Wyes, turnouts that are not sidings, and crossovers are skipped.
-- A straight's direction is the second token (`s2048_0fw_...`). An arc's start is the first token without the leading `a`, and its end is the second token. Banked pieces drop the leading `ab`.
-- The displacement token `+2048x00000x+064up` becomes `Move = [-2048, 0, 64]`. X in the name is mirrored because a 0-yaw prop points down -X. Z is the first four digits of the third component.
-- The two endpoints are the origin, and the origin plus that Move rotated by the yaw. `rot_orth` only turns in 90° steps. A yaw that is not a multiple of 90 is truncated. Pitch and roll are ignored.
-- The heading at each end is `get_heading` of that end's direction, rotated by the same yaw. Opposite headings count as the same joint, so a flipped prop still meets.
+Lookup for each machine path, in order:
 
-Frog (`frog.mdl`) and traffic cone (`trafficcone001a.mdl`) origins are endpoints. A marker on a track end adds one to that end's count, which is how an open end of a finished run becomes 2. A marker that is not on a track end is reported on its own. A marker on a point that has two different headings is reported as ambiguous.
+1. The environment variable, when it is set and not empty.
+2. The same key in `railmancer/settings.local.json` (gitignored).
+3. The default in `railmancer/settings.py`.
 
-A parallel siding counts as three endpoints: the point, the end of the main leg, and the end of the diverging leg. The point is one endpoint, not one per leg, so the rail that arrives there plus the switch is two. Both leg ends have to meet something else.
+Copy `railmancer/settings.example.json` to `settings.local.json` to point the scripts somewhere else. With neither a local file nor variables, the defaults are the paths already used on Metaladon's machine.
 
-Limits: if the filename does not match what `process_file` or the siding parser expects, the script prints the model and exits 1. It will not notice a mesh that disagrees with its own filename. It will not check wyes or crossovers.
-
-### Tests
-
-The suite is `python3 -W error::DeprecationWarning -m unittest discover -s tests`. The three scripts below are the parallel-track checks. `lines.py` no longer imports `turtle`; a few tests still stub it, which does nothing.
-
-```bash
-python3 tests/test_parallel_geometry.py
-python3 tests/test_hand_fixed_route.py
-python3 tests/test_switch_ladders.py
-```
-
-`test_parallel_geometry.py` builds synthetic arcs (no real mdl files) and checks direction changes that are in the hand-tuned offset table, both directions through the piece, headings 0/90/180/270, and every track count from 0 to 3 on each side. Consecutive pieces have to meet in position and heading. At each backbone node, track `t` has to sit on `move_in_trackspace`'s lateral for `t`. It also checks that the hand-tuned table did not drift, and that a pair missing from the table (`2rt`→`8rt`) raises. The run prints the case count and the failure count.
-
-`test_hand_fixed_route.py` rebuilds the fully fixed route. The backbone model list is the center track from that VMF, in order, with mode `(2, 0)` and the Vancouver start node. It asserts:
-
-- the endpoint pair of every generated prop equals `EXPECTED_PIECES`, which was copied from `c_fully_fixed.vmf` (99 pairs, curves and straights)
-- the six frog and cone positions in `EXPECTED_MARKERS` each land on a track end, including the end frog at `(12432, -13040, -11020)`
-- the ordinary joint hash, with the run's open ends allowed, reports nothing
-
-A flipped prop passes, because each pair is sorted. A moved origin or a changed angle fails when the endpoints move.
-
-### Checking a new route
-
-```bash
-python3 check_track_vmf.py path/to/map.vmf
-```
-
-Read `unpaired points`. 0 means every rail end and every frog or cone meets something. A count of 1 is a gap or an open end. A count of 3 or more is three rails on one point. The lines under `problems:` name the position and the heading.
-
-### Adding a regression from a hand-fixed VMF
-
-1. Run the checker on the hand-fixed file and keep it only if the unpaired count is 0, or the only singles are the real open ends.
-2. Walk the center track and write down the backbone models in order (the graded straights and the arcs, not the 0-grade shims). Note the start node and the `(left, right)` mode.
-3. Put that list, the start node, and the mode into a copy of `tests/test_hand_fixed_route.py`.
-4. Generate once, print each prop's two endpoints with `prop_endpoints` in `railmancer/joincheck.py`, sort the pair, and store them. Store frog and cone origins the same way.
-5. The assertion compares those sets. Do not compare origin or yaw. Re-run the script. It exits 1 if any endpoint is only in the file or only in the generated route.
-
-### Pairs the table does not list
-
-`1`↔`8`, the crossed `1`↔`4` pairs, and `8lt`↔`8rt` are not exact on the 16-unit grid, and they are not in the hand-tuned table. Asking for one of them raises, instead of snapping to the nearest 16 or returning `(0, 0)`. A new offset is a hand-made row. The real arc library does not author those pairs, so the pathfinder does not reach them.
-
-### Switch ladders
-
-A ladder is added wherever the parallel count changes. Nothing in the offset table or the shim writer was replaced. `trackhammer.py` notices that the next chosen piece would pass a run boundary whose track count differs. If a shorter piece still fits before that boundary, it keeps looking. If nothing fits, it fills the gap with a level tangent straight (rounded up to the grid step for that direction) and then reserves the ladder. The ladder is flat: Z does not change. There is no flag to turn this off. Crossovers are not built.
-
-The hand comes from which side gained or lost tracks. The model is the condensed parallel siding of that direction and hand: the diverging leg is longer than the main leg, and both ends sit on `move_in_trackspace`. Extended sidings, where the two legs are the same length, are in the catalog and are not used. The catalog is `data/trakpak3_models.json`. Lengths are not stored there. `geometry_from_model` reads the filename.
-
-Chosen models, smallest condensed siding that lands on the grid. Every one of these has main length 768 and diverging length 1536:
-
-| direction | hand | file |
+| Key | Variable | What it is |
 | --- | --- | --- |
-| `0fw` | left | `p0fw_left_minr2048_+0768x00000_+1536x-0192_dv.mdl` |
-| `0fw` | right | `p0fw_right_minr2048_+0768x00000_+1536x+0192_dv.mdl` |
-| `1lt` | left | `p1lt_left_minr2048_+0768x-0192_+1488x-0576_dv.mdl` |
-| `1lt` | right | `p1lt_right_minr2048_+0768x-0192_+1584x-0192_dv.mdl` |
-| `1rt` | left | `p1rt_left_minr2048_+0768x+0192_+1584x+0192_dv.mdl` |
-| `1rt` | right | `p1rt_right_minr2048_+0768x+0192_+1488x+0576_dv.mdl` |
-| `2lt` | left | `p2lt_left_minr3072_+0768x-0384_+1440x-0960_dv.mdl` |
-| `2lt` | right | `p2lt_right_minr3072_+0768x-0384_+1632x-0576_dv.mdl` |
-| `2rt` | left | `p2rt_left_minr3072_+0768x+0384_+1632x+0576_dv.mdl` |
-| `2rt` | right | `p2rt_right_minr3072_+0768x+0384_+1440x+0960_dv.mdl` |
+| `track_library` | `RAILMANCER_TRACK_LIBRARY` | TrakPak3 `.mdl` folder for the map run |
+| `vmf_input` | `RAILMANCER_VMF_INPUT` | Track VMF to import. Empty string starts a bare map |
+| `vmf_output_dir` | `RAILMANCER_VMF_OUTPUT_DIR` | Folder the written VMF goes in |
+| `switchstands_track_library` | `RAILMANCER_SWITCHSTANDS_TRACK_LIBRARY` | Model folder for `switchstands.py` |
+| `switchstands_vmf_input` | `RAILMANCER_SWITCHSTANDS_VMF_INPUT` | Input VMF for `switchstands.py` |
+| `abs_data_dir` | `RAILMANCER_ABS_DATA_DIR` | Folder for the three ABS lua trees |
 
-On a slope the larger filename component is not the along-track length. `p1lt_left` diverges `+1488x-0576`, and 1488 is the larger component, but that point is `move_in_trackspace(1536, "1lt", -1)`. The 1536 is what the ladder steps. For `0fw` the larger component and the station are the same number.
+`config.json` holds map numbers (sector size, grades, the hammer's block standoff, and so on). It does not hold machine paths. A non-empty `abs_data_dir` in that file still overrides the settings value. Empty means the settings path above. If that is empty too, the lua files sit next to the output VMF.
 
-How one ladder is built, for N switches on the left and none on the right. The zone is `N * 1536` long.
+`config.json` is the file beside the `railmancer` package. A working directory that does not contain `railmancer/config.json` still finds it.
 
-1. Switch 0 sits on the current outermost left track, at the start of the zone. Its main leg runs 768 along that track. Its diverging leg ends 1536 ahead and one track further left.
-2. Switch 1 sits on that diverging end. Same pattern. The next switch's point is the previous diverging end, so those two endpoints meet with nothing between them.
-3. The last diverging end is the end of the zone, on the new outer track. No filler past it.
-4. Every other track that already existed gets a straight for the whole zone. A track that holds a switch gets a straight only for the part the main leg does not cover: zone minus the stations already taken. That is the owner's fill: main gets `total - short`, the next track gets `total - long - short`, and the last track is just the long leg.
+If the TrakPak folder is missing or has no pieces, the run uses `data/trakpak3_models.json` and says so. A missing input VMF is reported and skipped. A failed VMF save is reported and does not raise; the rest of the run already finished.
 
-A merge is that ladder run backwards. The points sit at the far end, the heading is plus 180, and the model is the opposite hand, which puts the diverging leg back on the side that is going away. Filler straights still run forward in the direction of travel.
+## Running from the IDE
 
-Both sides at once, from a single track (`0L0R -> 1L1R`), share one zone. The two switches cannot sit on the same point, so the second starts at the end of the first main leg (768). On `0fw` that zone is 2304. A side that is ending and a side that is starting also share one zone: the merge ladder runs backwards in the same stretch the split occupies, so the zone is as long as the longer ladder. On `0fw`, `3L0R -> 0L3R` is 4608 and `2L1R -> 1L2R` is 1536.
+Open `railmancer.py` and run it. The file prints the input path, the output folder, which track library it used, and a one-line summary at the end.
 
-One Hammer entity, `tp3_switch`, carries the `_mn` model and the `_dv` model. The checker counts that entity as three endpoints. `create_straight` now raises if the length is negative or not a multiple of 16. A 1-in-4 filler also has to be a multiple of 64, and a 1-in-2 filler a multiple of 32, or the sideways step leaves the 16-grid. The pathfinder rounds the gap fill up to that step.
+`tools.reset_shared_state()` at the top clears lines, sectors, entities, and track caches so a second run in the same session does not reuse the first. Leave that call in.
 
-A side that is ending and a side that is starting share one zone. `3L0R -> 0L3R` used to be a full left merge and then a full right split, placed end to end. The merge ladder is now the same ladder run backwards in the same stretch the split occupies, so the zone is as long as the longer ladder instead of the sum. `0L0R -> 1L1R` was already one shared zone: both switches cannot sit on the same point, so the second starts at the end of the first main leg (768). That length did not get shorter. `2L1R -> 1L2R` did.
+Starts, the run list, and `Warps` are plain Python next to `generate_mainline`. `HammerRollbacks` and `HammerCandidates` are the old search variations. `[0]` and `[12]` is the normal search. Add numbers to try more pairs; each pair runs, and the last result is the one written. The 3500-unit block standoff stays in `config.json`.
 
-The whole corridor, every parallel track, is bounds-checked before the fill or the zone is accepted. A corridor that leaves the border or hits a block is rejected and the pathfinder backtracks, the same way a normal piece is rejected.
+`switchstands.py` is the same kind of script for the stand pass only.
 
-Each run can say how it joins the previous one. The key sits in the run's parameter dict in `railmancer.py`. Leave it out and every side gets switches, which is the old behavior.
+## Switching stages on and off
 
-```python
-[
-    [(0, 0), 0.3, {"min_radius": 5, "min_grade": 0, "max_grade": 0}],
-    [(3, 0), 1.0, {"min_radius": 2, "min_grade": 3, "max_grade": 3, "join": "switch"}],
-    [(0, 3), 1.0, {"min_radius": 2, "min_grade": 3, "max_grade": 3, "join": {"left": "stub", "right": "switch"}}],
-]
-```
+Each stage is one call inside `main`. Comment the call to skip it. The line above the call says what it needs and what it leaves. These are safe to leave off:
 
-`"stub"` on a side means those tracks just end or begin. Their endpoints stay unpaired, which the checker already allows at a run end. A per-track list would punch a hole in the ladder, because each switch's diverging end is the next switch's point, so the control is per side.
+- consolidating straights
+- switch stands (uncollapsed mileposts and stands are dropped when the VMF is written)
+- ABS signalling
+- staged ground hints
+- linking sectors (walls stay solid, shared edges are not merged)
+- the wall-clearance report
+- merging edges, spreading the floor and ceiling, relaxing the heightmap
+- virgin terrain (the carve then uses the older ramp instead of filling from a blank grid)
+- contours (shells still compile, without displacements)
+- scattering
+- sheds
 
-As a run gets close to its length, pieces that would leave no room for the upcoming zone are skipped, and the gap in front of the zone is filled with a grid-snapped straight that does not round past the target. `trackhammer_fit_run_length` in `config.json` turns that off if you want the old "fill whatever is left, then add the zone" behavior. The corridor check uses the same height reservation as a normal piece. Trackhammer only has that height table now; the old on/off block grid is gone.
+Skipping the track library, the hammer prepare step, encoding lines, or fitting sectors changes what the later stages can see. The prepare step is what keeps new track off track already in the VMF. Encoding lines is what sectors and the height field sample. The hammer's own prepare also samples the imported curves; the later encode is the one that includes the new mainline.
 
-`4lt` and `4rt` sidings do not land on a parallel track. The condensed `4lt` diverging point is 32 units off `move_in_trackspace`. There is no `4rt` siding and no `8lt` / `8rt` siding. A run boundary in those directions does not get a ladder; the pathfinder prints the error and tries another piece. After an 8 piece the node direction is already `0fw`, so the boundary after a corner is a normal `0fw` ladder. A boundary while the train is still on `4lt` or `4rt` is unsolved.
+## Toolbox
 
-```bash
-python3 tests/test_switch_ladders.py
-```
+### The map run
 
-That run is 84 transitions (the count changes in the owner's list, both hands, on `0fw`, `1lt`, `2lt`, and `2rt`, at several headings) plus the writer hook, the length guards, and the model check.
+- `railmancer.py` — the IDE run. Edit this, do not add a command-line parser.
+- `cfg.py` — loads and clamps `config.json`.
+- `settings.py` — machine paths.
+- `parser.py` — reads track props and ground hints out of a VMF.
+- `track.py` — piece library and geometry. Scans a `.mdl` folder, or the built-in manifest when that folder is empty.
+- `trakpak_manifest.py` — loads `data/trakpak3_models.json` into the library.
+- `trackhammer.py` — searches for a mainline that fits the run list.
+- `route_builder.py` — turns a notepad route in `routes/` into a run list to paste into `railmancer.py`. `python3 -m railmancer.route_builder routes/example_vancouver_squamish.txt`
+- `switches.py` — switch ladders where the track count changes.
+- `consolidate_straights.py` — merges collinear straight props. The map run calls it before anything samples the rail.
+- `lines.py` — samples curves into the point set later stages use.
+- `markers.py` — mileposts, markers, and warps.
+- `sectors.py` — fits, links, and groups sectors, and picks a side for switch stands.
+- `heightmap.py` — floor and ceiling, then the height surface.
+- `basin.py` — the river-basin virgin terrain. The older ramp is still selected with `virgin_terrain` set to `ramp`.
+- `terrain.py`, `noisefield.py`, `perlin.py` — biome settings and the noise the ground uses.
+- `compile.py` — sector shells, displacements once a height surface exists, and scattering when that call is uncommented.
+- `build_sheds.py` — sheds in open sector columns. Also runnable on its own.
+- `signalling.py` — ABS blocks, signals, and the three lua files. Off when `abs_signalling_enabled` is false.
+- `vmfpy.py` — brushes, entities, and the VMF write.
+- `vmfparse.py` — reads an existing VMF so the write can keep it and add to it.
+- `tools.py` — stage lines, the stopwatch, and progress counts.
+- `profile.py` — optional `cProfile` around a stage. The calls in `railmancer.py` are commented out.
+- `joincheck.py` — checks that track ends meet. Used by `check_track_vmf.py` and the geometry tests.
+- `straight_catalog.py` — stock straight lengths for the consolidator.
 
-### A full Railmancer run
+### Standalone tools
 
-```bash
-python3 railmancer.py
-```
-
-That is the normal entry point. Terrain noise is `railmancer/perlin.py`. Paths come from `railmancer/settings.local.json` when that file exists, otherwise the defaults in `railmancer/settings.py` (the same paths as `settings.example.json`): the track library, the input VMF, and the output folder. `RAILMANCER_TRACK_LIBRARY`, `RAILMANCER_VMF_INPUT`, and `RAILMANCER_VMF_OUTPUT_DIR` override both. `switchstands.py` uses `switchstands_track_library` and `switchstands_vmf_input`, with `RAILMANCER_SWITCHSTANDS_TRACK_LIBRARY` and `RAILMANCER_SWITCHSTANDS_VMF_INPUT`.
-
-A full run still needs the track-library folder and `vmf inputs/`, which are not in the repo. The unit tests do not. Displacement brushes stay power 3. How many tile a sector is `round(sector_real_size / displacement_target_size)` in `config.json`, moved to a divisor of the 16-unit grid when that count would leave an edge off the grid. The shipped sector, 3264 with a target of 1088, is 3 by 3.
-
-The numbers from the latest run of those scripts, and of the checker on `c_fully_fixed.vmf`, are in the pull request description.
+- `switchstands.py` — import a VMF, place switch stands, write `switchstands_output.vmf`. Use this when you only want stands.
+- `check_track_vmf.py path/to/map.vmf` — every track end should meet another end. Use it after a hand edit or a consolidate.
+- `check_wall_clearance.py path/to/map.vmf` — fit and link that file and print centerline distance to the nearest wall. It does not lay a mainline.
+- `tools/render_terrain.py` — pictures of a finished VMF's ground. Use it to look at a map without opening Hammer. `python3 tools/render_terrain.py map.vmf --out renders/`
+- `tools/scan_trakpak3.py` — refresh or check `data/trakpak3_models.json`. `--refresh` reads filenames from GitHub. `--local PATH` scans a folder. `--check` prints the current manifest. See `tools/README.md`.
+- `tools/consolidate_vmf_straights.py` — the same straight merge on a VMF that is not this run. `python3 tools/consolidate_vmf_straights.py map.vmf --smooth-grade -o map_merged.vmf`
+- `routes/` — notepad routes for `route_builder`. They are not loaded by the map run until you paste the printed list into `railmancer.py`.
