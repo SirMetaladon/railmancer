@@ -52,9 +52,16 @@ CS_DISTANCE = 1024
 MAST_DROP = 16
 HEAD_TOP_Z = 152
 HEAD_LOWER_Z = 96
-# Interlocking masts sit 128 off the rail. The search walks the exit track
-# (local tangent, not a straight push) out to 512. Rungs drop by 56.
+# Interlocking masts sit 128 off the local tangent and are never pushed
+# wider. The 16-grid can pull that spot inward, so a station is kept only
+# when the snapped mast still clears. Own-rail clearance is that tangent
+# offset, so a chord's sagitta cannot reject the mast. The guide is the
+# exit centerline, not a straight ray or a snapped feeler chord. Other
+# centerlines use the same 128 with a float epsilon. Dwarves are the
+# fallback (96, then 80, then 64); every head clears 64. Rungs drop by 56.
 MAST_CLEAR = 128.0
+DWARF_CLEAR = 64.0
+CLEAR_EPS = 1e-4
 MAST_SCAN = 512.0
 MAST_STEP = 16.0
 RUNG_DROP = 56.0
@@ -71,7 +78,6 @@ DWARF_MODEL = "models/trakpak3_us/signals/colorlight/dwarf_rx.mdl"
 DWARF_TOP = 16.0
 DWARF_HEIGHT = 24.0
 DWARF_ALONG = 16.0
-DWARF_ACROSS = 48.0
 CONCRETE_FLOOR = "CONCRETE/CONCRETEFLOOR009A"
 NODRAW = "TOOLS/TOOLSNODRAW"
 
@@ -2087,6 +2093,53 @@ def _outside_block(blocks, pieces, index, leg):
     return None, None
 
 
+def _orient_out(poly, pos, face):
+
+    # Start the polyline at the port, and keep it only when it leaves along
+    # the exit tangent. A leg that only runs back into the plant is not the
+    # exit the mast walks.
+    if not poly or len(poly) < 2:
+        return None
+    if _dist(poly[-1], pos) + 1.0 < _dist(poly[0], pos):
+        poly = list(reversed(poly))
+    if _dist(poly[0], pos) > 8.0:
+        return None
+    step = _unit((poly[1][0] - poly[0][0], poly[1][1] - poly[0][1]))
+    aim = _unit(face) or (1.0, 0.0)
+    if step == (0.0, 0.0) or _dot(step, aim) < 0.5:
+        return None
+    return poly
+
+
+def _port_guide(pieces, piece, leg, pos, face):
+
+    # The other rail on this port, not the snapped feeler chords and not a
+    # straight ray along the end tangent. A ray against the curved exit
+    # makes the mast look foul of its own track.
+    key = piece["ends"][leg]
+    other = None
+    which = None
+    for candidate in pieces:
+        if candidate is piece:
+            continue
+        for index, end in enumerate(candidate["ends"]):
+            if end == key:
+                other = candidate
+                which = index
+                break
+        if other is not None:
+            break
+    poly = None
+    if other is not None and other["switch"] and which in (1, 2):
+        poly = list(_leg_polyline(other, which)[0])
+    elif other is not None and not other["switch"]:
+        poly = list(_centerline(other))
+    oriented = _orient_out(poly, pos, face) if poly else None
+    if oriented is not None:
+        return oriented
+    return [pos, _point_from(pos, face, MAST_SCAN)]
+
+
 def _exit_guide(block, end_index):
 
     points = list(block["polyline"])
@@ -2126,8 +2179,10 @@ def _plant_heads(pieces, blocks, group, feelers):
         face = _travel_out(piece, leg)
         if block is not None:
             guide = _exit_guide(block, end_index)
-        elif feeler is not None and len(feeler.get("nodes") or []) >= 2:
-            guide = [tuple(node) for node in feeler["nodes"]]
+        elif _dark_beyond(pieces, piece["ends"][leg]):
+            # Feeler nodes are snapped chords. Offset a mast from those and
+            # it reads short of the real curve, so both sides fail.
+            guide = _port_guide(pieces, piece, leg, pos, face)
         else:
             guide = [pos, _point_from(pos, face, MAST_SCAN)]
         described.append(
@@ -2537,80 +2592,169 @@ def _mast_stations(guide, face, inset=None):
         distance += MAST_STEP
 
 
-def _track_clear(point, segments):
+def _polyline_hit(point, poly):
 
     best = 1e9
+    for left, right in zip(poly, poly[1:]):
+        best = min(best, _xy_seg_dist(point, left, right))
+    return best
+
+
+def _is_own_rail(segment, guide):
+
+    # The exit polyline and the centerline sample of that same rail.
+    # A parallel track's far vertex does not sit on the guide.
+    if not guide or len(guide) < 2 or not segment or len(segment) < 2:
+        return False
+    return all(_polyline_hit(point, guide) <= 2.0 for point in segment)
+
+
+def _line_lateral(point, station, normal):
+
+    return (float(point[0]) - float(station[0])) * normal[0] + (
+        float(point[1]) - float(station[1])) * normal[1]
+
+
+def _nearest_other(point, segments, guide):
+
+    best = None
     for segment in segments:
+        if _is_own_rail(segment, guide):
+            continue
         for left, right in zip(segment, segment[1:]):
-            best = min(best, _xy_seg_dist(point, left, right))
-            if best < MAST_CLEAR - 0.5:
-                return False
-    return True
+            dist = _xy_seg_dist(point, left, right)
+            best = dist if best is None else min(best, dist)
+    return best
 
 
-def _choose_mast_spot(guide, face, segments, reverse=False, inset=None):
+def _clearance_of(point, segments, guide, station, normal, minimum):
+
+    # Own rail: perpendicular distance to the local tangent. Neighboring
+    # chords of that same polyline can read a unit short of the offset
+    # (sagitta, or 128 minus one ulp) without the mast actually fouling.
+    lateral = _line_lateral(point, station, normal)
+    other = _nearest_other(point, segments, guide)
+    clearance = lateral if other is None else min(lateral, other)
+    ok = lateral >= minimum - CLEAR_EPS and (
+        other is None or other >= minimum - CLEAR_EPS
+    )
+    return ok, clearance
+
+
+def _note_miss(miss, station, clearance):
+
+    if miss is None or station is None:
+        return
+    if clearance > miss.get("clearance", -1.0):
+        miss["clearance"] = float(clearance)
+        miss["station"] = (float(station[0]), float(station[1]))
+
+
+def _aim_normal(tangent, face, reverse, side):
+
+    aim = _neg(tangent) if reverse else tangent
+    if aim == (0.0, 0.0):
+        aim = _unit(face) or (1.0, 0.0)
+    normal = (aim[1] * side, -aim[0] * side)
+    return aim, normal
+
+
+def _choose_mast_spot(guide, face, segments, reverse=False, inset=None, miss=None, placed=None):
 
     # Every right-side station, near to far, before any left-side station.
     # A pushed-back right spot therefore beats a nearer left spot.
+    # The offset stays 128. The 16-grid is what gets tested: on a diagonal
+    # the first station snaps inside the rail and a later one snaps clear.
     # ``reverse`` keeps the stations on the same track but aims the mast
     # the other way, so the right-hand side flips with the train.
     stations = list(_mast_stations(guide, face, inset))
     for side in (1.0, -1.0):
         for point, tangent in stations:
-            aim = _neg(tangent) if reverse else tangent
-            if aim == (0.0, 0.0):
-                aim = _unit(face) or (1.0, 0.0)
-            normal = (aim[1] * side, -aim[0] * side)
-            mast = (point[0] + normal[0] * MAST_CLEAR, point[1] + normal[1] * MAST_CLEAR)
-            if _track_clear(mast, segments):
-                return mast, aim
+            aim, normal = _aim_normal(tangent, face, reverse, side)
+            raw = (
+                point[0] + normal[0] * MAST_CLEAR,
+                point[1] + normal[1] * MAST_CLEAR,
+            )
+            snapped = (_snap_component(raw[0]), _snap_component(raw[1]))
+            ok, clearance = _clearance_of(
+                snapped, segments, guide, point, normal, MAST_CLEAR
+            )
+            if not ok:
+                _note_miss(miss, point, clearance)
+                continue
+            if placed is not None:
+                placed["station"] = point
+                placed["normal"] = normal
+            return snapped, aim
     return None
 
 
-def _nearest_clearance(point, segments):
+def _centered_laterals(count):
 
-    best = 1e9
-    for segment in segments:
-        for left, right in zip(segment, segment[1:]):
-            best = min(best, _xy_seg_dist(point, left, right))
-    return best
+    # 1 head at 0, 2 at -8/+8, 3 at -16/0/+16. Spacing is one head.
+    count = max(int(count), 1)
+    mid = (count - 1) / 2.0
+    return [(index - mid) * float(HEAD_AHEAD) for index in range(count)]
 
 
-def _choose_dwarf_spot(guide, face, segments, reverse=False, inset=None):
+def _dwarf_half(count):
 
-    # Same stations and right-then-left order as the mast, but a dwarf may
-    # sit closer than 128 as long as it is off the rails.
+    # 8 past the outer head center. One head is 16 across, not a fixed 48.
+    laterals = _centered_laterals(count)
+    return max(abs(value) for value in laterals) + 8.0
+
+
+def _dwarf_head_xys(origin, aim, count):
+
+    yaw = _angle(_yaw_facing(aim))
+    points = []
+    for dy in _centered_laterals(count):
+        world = _rotate_xy(0.0, dy, yaw)
+        points.append((float(origin[0]) + world[0], float(origin[1]) + world[1]))
+    return points
+
+
+def _choose_dwarf_spot(
+    guide, face, segments, reverse=False, inset=None, head_count=1, miss=None, placed=None
+):
+
+    # Right side from the exit out to 512, then the left. At each station
+    # try the tie edge and step inward to fit a nook before walking on.
+    # Every head, not the group center, has to clear 64.
     stations = list(_mast_stations(guide, face, inset))
-    best = None
-    best_clear = -1.0
-    for offset in (64.0, 80.0, 96.0, 112.0, 144.0):
-        for side in (1.0, -1.0):
-            for point, tangent in stations:
-                aim = _neg(tangent) if reverse else tangent
-                if aim == (0.0, 0.0):
-                    aim = _unit(face) or (1.0, 0.0)
-                normal = (aim[1] * side, -aim[0] * side)
-                spot = (point[0] + normal[0] * offset, point[1] + normal[1] * offset)
-                clear = _nearest_clearance(spot, segments)
-                if clear > best_clear:
-                    best_clear = clear
-                    best = (spot, aim)
-                if clear >= HULL_HALF_WIDTH:
-                    return spot, aim
-    if best is not None and best_clear >= 32.0:
-        return best
-    if not stations:
-        return None
-    point, tangent = stations[-1]
-    aim = _neg(tangent) if reverse else tangent
-    if aim == (0.0, 0.0):
-        aim = _unit(face) or (1.0, 0.0)
-    normal = (aim[1], -aim[0])
-    return (point[0] + normal[0] * 96.0, point[1] + normal[1] * 96.0), aim
+    count = max(int(head_count), 1)
+    for side in (1.0, -1.0):
+        for point, tangent in stations:
+            aim, normal = _aim_normal(tangent, face, reverse, side)
+            for offset in (96.0, 80.0, 64.0):
+                spot = (
+                    point[0] + normal[0] * offset,
+                    point[1] + normal[1] * offset,
+                )
+                worst = None
+                failed = False
+                for xy in _dwarf_head_xys(spot, aim, count):
+                    ok, clearance = _clearance_of(
+                        xy, segments, guide, point, normal, DWARF_CLEAR
+                    )
+                    worst = clearance if worst is None else min(worst, clearance)
+                    if not ok:
+                        failed = True
+                if failed:
+                    _note_miss(miss, point, -1.0 if worst is None else worst)
+                    continue
+                if placed is not None:
+                    placed["station"] = point
+                    placed["normal"] = normal
+                return spot, aim
+    return None
 
 
 def _dwarf_bounds(origin, face, rail_z, half_lat):
 
+    # vmfpy.brush only emits an axis-aligned solid, so this is the AABB of
+    # the oriented rectangle. On the axes that is the rectangle. On a
+    # diagonal it is the tightest box around the same footprint.
     along = _unit(face) or (1.0, 0.0)
     right = (along[1], -along[0])
     xs = []
@@ -2640,25 +2784,46 @@ def _dwarf_bounds(origin, face, rail_z, half_lat):
 
 def _apply_dwarf(group, origin, face, rail_z):
 
-    yaw = _angle(_yaw_facing(face))
-    outer = max(abs(head.get("slot") or 0) for head in group)
-    half = max(DWARF_ACROSS / 2.0, outer * HEAD_AHEAD + 8.0)
-    brush = _dwarf_bounds(origin, face, rail_z, half)
+    aim = _unit(face) or (1.0, 0.0)
+    yaw = _angle(_yaw_facing(aim))
+    ordered = sorted(
+        group, key=lambda head: ((head.get("slot") or 0), head.get("ordinal") or 0)
+    )
+    laterals = _centered_laterals(len(ordered))
+    brush = _dwarf_bounds(origin, aim, rail_z, _dwarf_half(len(ordered)))
     ox, oy = float(origin[0]), float(origin[1])
-    for head in group:
-        slot = head.get("slot") or 0
+    for head, dy in zip(ordered, laterals):
         head["dwarf"] = True
         head["mdl"] = DWARF_MODEL
-        head["head_offset"] = (0.0, float(HEAD_AHEAD) * slot)
+        head["head_offset"] = (0.0, float(dy))
         head["mast"] = (ox, oy, rail_z)
         head["yaw"] = yaw
-        head["face"] = _unit(face) or (1.0, 0.0)
+        head["face"] = aim
         head["pos"] = (ox, oy, rail_z)
         head["bracket"] = None
         _seat_head(head)
         head["dwarf_brush"] = brush
         cs = _point_from((ox, oy, rail_z), head["face"], CS_DISTANCE)
         head["cs_pos"] = _rail_cs((cs[0], cs[1], rail_z))
+
+
+def _fail_clearance(entrance, station, clearance, heads, placed=False):
+
+    sx = float(station[0]) if station is not None else 0.0
+    sy = float(station[1]) if station is not None else 0.0
+    if placed:
+        reason = "placed signal fouls"
+    else:
+        reason = "no mast (>= %.0f) or dwarf (>= %.0f) within %.0f" % (
+            MAST_CLEAR,
+            DWARF_CLEAR,
+            MAST_SCAN,
+        )
+    raise RuntimeError(
+        "interlocking entrance %s: %s at station (%.1f, %.1f), "
+        "nearest clearance %.2f, heads %d"
+        % (entrance, reason, sx, sy, float(clearance), int(heads))
+    )
 
 
 def _place_interlocking_group(group, segments):
@@ -2669,31 +2834,59 @@ def _place_interlocking_group(group, segments):
     rail_z = float(sample.get("rail_z") or 0.0)
     reverse = bool(sample.get("reverse_face"))
     inset = sample.get("mast_inset")
-    spot = _choose_mast_spot(guide, face, segments, reverse, inset)
-    if spot is None:
-        dwarf = _choose_dwarf_spot(guide, face, segments, reverse, inset)
-        if dwarf is None:
-            return
-        spot_xy, aim = dwarf
-        _apply_dwarf(group, spot_xy, aim, rail_z)
+    entrance = sample.get("entrance")
+    miss = {}
+    placed = {}
+    spot = _choose_mast_spot(guide, face, segments, reverse, inset, miss, placed)
+    if spot is not None:
+        mast_xy, aim = spot
+        yaw = _angle(_yaw_facing(aim))
+        mx = _snap_component(mast_xy[0])
+        my = _snap_component(mast_xy[1])
+        for head in group:
+            head["dwarf"] = False
+            head["yaw"] = yaw
+            head["face"] = aim
+            z = rail_z + float(head.get("rung") or HEAD_TOP_Z)
+            head["mast"] = (mx, my, rail_z - MAST_DROP)
+            head["pos"] = (mx, my, z)
+            head["bracket"] = (mx, my, z - 8)
+            dy = head["head_offset"][1]
+            extra = 0.0 if abs(dy) < 1e-6 else (90.0 if dy > 0 else -90.0)
+            head["bracket_yaw"] = _angle(yaw + extra)
+            _seat_head(head)
+            head["cs_pos"] = _rail_cs(_cs_along(guide, (mx, my, rail_z), aim, reverse))
+        ok, clearance = _clearance_of(
+            (mx, my), segments, guide, placed["station"], placed["normal"], MAST_CLEAR
+        )
+        if not ok:
+            _fail_clearance(entrance, (mx, my), clearance, len(group), placed=True)
         return
-    mast_xy, aim = spot
-    yaw = _angle(_yaw_facing(aim))
-    mx = _snap_component(mast_xy[0])
-    my = _snap_component(mast_xy[1])
+    dwarf = _choose_dwarf_spot(
+        guide,
+        face,
+        segments,
+        reverse,
+        inset,
+        head_count=len(group),
+        miss=miss,
+        placed=placed,
+    )
+    if dwarf is None:
+        station = miss.get("station")
+        if station is None:
+            station = sample.get("exit_pos") or sample.get("mast") or (0.0, 0.0)
+        _fail_clearance(
+            entrance, station, miss.get("clearance", 0.0), len(group), placed=False
+        )
+    spot_xy, aim = dwarf
+    _apply_dwarf(group, spot_xy, aim, rail_z)
     for head in group:
-        head["dwarf"] = False
-        head["yaw"] = yaw
-        head["face"] = aim
-        z = rail_z + float(head.get("rung") or HEAD_TOP_Z)
-        head["mast"] = (mx, my, rail_z - MAST_DROP)
-        head["pos"] = (mx, my, z)
-        head["bracket"] = (mx, my, z - 8)
-        dy = head["head_offset"][1]
-        extra = 0.0 if abs(dy) < 1e-6 else (90.0 if dy > 0 else -90.0)
-        head["bracket_yaw"] = _angle(yaw + extra)
-        _seat_head(head)
-        head["cs_pos"] = _rail_cs(_cs_along(guide, (mx, my, rail_z), aim, reverse))
+        ok, clearance = _clearance_of(
+            head["pos"], segments, guide, placed["station"], placed["normal"], DWARF_CLEAR
+        )
+        if not ok:
+            _fail_clearance(entrance, head["pos"], clearance, len(group), placed=True)
 
 
 def _append_interlocking_entities(entities, brushes, group, group_key):
@@ -2755,7 +2948,8 @@ def _cs_along(guide, origin, aim, reverse):
 def _nudge_masts(pieces, heads):
 
     # Every mast walks its approach, right side first, and stays parallel
-    # to the local tangent. A miss becomes a dwarf off the rails.
+    # to the local tangent. A miss becomes a dwarf. If that misses too,
+    # placement raises instead of planting a foul.
     segments = _track_segments(pieces)
     grouped = {}
     for head in heads:
