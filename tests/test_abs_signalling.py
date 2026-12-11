@@ -226,6 +226,13 @@ class SwitchLayoutTests(unittest.TestCase):
 
         xs = [node[0] for node in _nodes(result)]
         self.assertTrue(all(x <= 1024 or x >= 2048 for x in xs))
+        # Toe portal is x=2048, heel portal is x=1024. Each block end
+        # retreats by the 256 backoff.
+        main = [node[0] for node in _nodes(result) if node[1] == 0]
+        self.assertIn(2304, main)
+        self.assertIn(768, main)
+        self.assertNotIn(2048, main)
+        self.assertNotIn(1024, main)
         self.assertTrue(all(node[2] == -RAILHEAD_BELOW_ORIGIN for node in _nodes(result)))
         for chain in result["chains"].values():
             self.assertEqual(len(chain["Nodes"]), 2)
@@ -402,9 +409,9 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertEqual(len(signaled), 1)
         xs = [node[0] for node in signaled[0]["nodes"]]
         self.assertIn(2048, xs)
-        # The dark joint at x=-2048 is a 128-unit span, so the chain stops
-        # one gap short of that joint.
-        self.assertIn(-1920, xs)
+        # The dark joint at x=-2048. An unfouled mast stands 64 in, and the
+        # block retreats by the 256 backoff, which is further than 64+64.
+        self.assertIn(-1792, xs)
         self.assertNotIn(-2048, xs)
         self.assertNotIn(-4096, xs)
         self.assertEqual(len(xs), 2)
@@ -530,10 +537,11 @@ class SwitchLayoutTests(unittest.TestCase):
         result = plan(props, LIBRARY, signaled_ids=set())
         feeler = next(block for block in result["blocks"] if block.get("feeler"))
         xs = [node[0] for node in feeler["nodes"]]
-        # The switch frog is at x=2048. The feeler starts a backoff down
-        # the unsignaled leg, not on the frog.
+        # The diverging leg ends at x=1024. The feeler starts a backoff
+        # down that leg, not on the frog.
         self.assertNotIn(2048, xs)
-        self.assertTrue(all(x < 2048 - 200 for x in xs))
+        self.assertNotIn(1024, xs)
+        self.assertTrue(all(x <= 1024 - 256 for x in xs))
 
 
 class OutputTests(unittest.TestCase):
