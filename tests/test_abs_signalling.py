@@ -35,12 +35,14 @@ from railmancer.signalling import (
     SPEED_FULL,
     SPEED_RESTRICTED,
     _chord_deviation,
+    _head_entity,
     _nodes_by_deviation,
     _nudge_masts,
     apply,
     aspect,
     chord_limit,
     plan,
+    signal_system,
     validate,
     write_files,
 )
@@ -622,3 +624,45 @@ class OutputTests(unittest.TestCase):
         before = len(vmfpy.Entities)
         self.assertIsNone(apply("tiny", output_dir=tempfile.mkdtemp(), props=vmfpy.Entities, library=LIBRARY))
         self.assertEqual(len(vmfpy.Entities), before)
+
+
+def _signal_head(dwarf):
+
+    return {
+        "name": "sig_1",
+        "yaw": 0.0,
+        "pos": (0.0, 0.0, 0.0),
+        "cs_pos": (128.0, 0.0, -8.0),
+        "path": {},
+        "dwarf": dwarf,
+    }
+
+
+class DwarfSignalTests(unittest.TestCase):
+
+    def test_dwarf_rx_bodygroups_light_both_lenses(self):
+
+        types = signal_system()["sigtypes"]
+        dwarf = types["dwarf_rx"]
+        expected = {
+            ASPECT_RED: "1 0",
+            ASPECT_LUNAR: "0 3",
+            ASPECT_YELLOW: "0 4",
+            ASPECT_FLASHING: "0 5",
+            ASPECT_GREEN: "0 6",
+        }
+        for name, body in expected.items():
+            self.assertEqual(dwarf[name]["bg1"], body)
+            self.assertEqual(dwarf[name]["bg2"], body)
+            self.assertEqual(dwarf[name]["bg3"], body)
+        rx = types["rx"]
+        self.assertEqual(rx[ASPECT_RED]["bg1"], "1")
+        self.assertEqual(rx[ASPECT_LUNAR]["bg1"], "3")
+        self.assertEqual(rx[ASPECT_YELLOW]["bg1"], "4")
+        self.assertEqual(rx[ASPECT_FLASHING]["bg1"], "5")
+        self.assertEqual(rx[ASPECT_GREEN]["bg1"], "6")
+
+    def test_dwarf_heads_use_dwarf_rx(self):
+
+        self.assertEqual(_head_entity(_signal_head(False))["sigtype"], "rx")
+        self.assertEqual(_head_entity(_signal_head(True))["sigtype"], "dwarf_rx")
