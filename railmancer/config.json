@@ -31,6 +31,7 @@
   "abs_signalling_enabled": true,
   "feeler_length": 2000,
   "block_backoff": 256,
+  "min_block_length": 1024,
   "joint_gap": 128,
   "node_chord_deviation": 32,
   "build_shed_height": 1856,

@@ -173,11 +173,14 @@ def initialize(path: str):
     # How far a feeler follows unsignaled track past the switch. 0 keeps the
     # lunar-only path with no extra block. block_backoff pulls a block end
     # back from each switch by this many units (256 is four mast offsets).
+    # min_block_length is the detection track left after that backoff at
+    # both ends. A shorter stretch between two sites is one interlocking.
     # joint_gap is the node-free span between the two signals at a plain
     # joint. It stays on the 16-unit grid.
     for key, default in (
         ("feeler_length", 2000),
         ("block_backoff", 256),
+        ("min_block_length", 1024),
         ("joint_gap", 128),
     ):
         try:
