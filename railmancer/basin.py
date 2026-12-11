@@ -1,18 +1,23 @@
 """River-basin virgin terrain.
 
-The wet mask is one coarse lattice in world coordinates, not a per-sector
-grid. Sector height grids only alias the shared edge vertex, so an
-8-neighbor step cannot see the cell across a border, and the basin cell
-(128) does not divide a sector (3264). The noise fields were already
-world-space and seamless. The basin uses that same idea: one lattice for
-the automaton, sampled into the existing height grid afterwards. The
-floor/ceiling envelope, the carve, and relax are unchanged.
+Working grids live on each sector beside the height field. A cell is a
+one-element list. sectors.merge_grids aliases those lists across linked
+horizontal neighbors (the same edge and diagonal pass as merge_edges), and
+later rounds write them with sectors.overwrite_grid. A stacked or unlinked
+sector is a different grid and is seeded only from its own track points, so
+a river on one layer does not appear on the layer above it.
 
-Edge rise uses sectors._unlinked_wall_segments. A side whose neighbor is
-linked is not a wall. The outer boundary of the connected sectors is.
+The node spacing of the height grid is the basin cell. Automaton rounds,
+water smoothing, and shore distance are per-sector passes: each pass reads
+the shared edge, writes it back in place, and the next sector sees it. Edge
+rise still comes from unlinked walls only.
 
-last_debug is the grid from the latest apply(), for a preview image.
-It is not part of the map.
+Valley noise is added on wet and dry cells, in height units around the water
+level, and is sampled at the sector floor so two layers do not share a bed.
+Cut-and-fill runs after this and is not part of apply().
+
+last_debug is a short summary from the latest apply(). The grids themselves
+stay on the sectors. It is not part of the map.
 """
 
 import math
@@ -20,14 +25,50 @@ import math
 import numpy as np
 from scipy import ndimage
 
-from railmancer import cfg, heightmap, lines, noisefield, sectors, tools
+from railmancer import cfg, heightmap, noisefield, sectors, tools
 
 # Filled by apply(). None until the first basin pass.
 last_debug = None
 
-# Upsample factor from the coarse wet cell to the shore grid. 128 / 4 = 32,
-# finer than the height nodes (~136), which is enough for a soft shore.
-_FINE_FACTOR = 4
+# Distance stored on cells the chamfer has not reached. Large enough that a
+# real step always wins, and finite so a blur cannot turn it into NaN.
+_FAR = 1.0e12
+
+# grid[x][y], first index east, second index north, matching the height grid.
+# Numpy arrays in this module are [y, x] so a row is north and a column is east.
+_WET = "basin_wet"
+_RAIL = "basin_rail"
+_SEED_DIST = "basin_seed_dist"
+_FLOW = "basin_flow"
+_SLOPE = "basin_slope"
+_SOURCE = "basin_source"
+_WATER = "basin_water"
+_SHORE = "basin_shore"
+_WETNESS = "basin_wetness"
+
+# First combine when the edge is aliased. Later passes write the value in place.
+_BASIN_GRIDS = (
+    (_WET, "highest"),
+    (_RAIL, "even"),
+    (_SEED_DIST, "lowest"),
+    (_FLOW, "even"),
+    (_SLOPE, "even"),
+    (_SOURCE, "even"),
+    (_WATER, "even"),
+    (_SHORE, "lowest"),
+    (_WETNESS, "even"),
+)
+
+_STEPS = (
+    (0, 1, 1.0),
+    (0, -1, 1.0),
+    (1, 0, 1.0),
+    (-1, 0, 1.0),
+    (1, 1, math.sqrt(2.0)),
+    (1, -1, math.sqrt(2.0)),
+    (-1, 1, math.sqrt(2.0)),
+    (-1, -1, math.sqrt(2.0)),
+)
 
 # Used when the terrain block does not name a flow or slope field. Same
 # shape as the other noise_fields entries.
@@ -50,6 +91,18 @@ _SLOPE_SPEC = {
     "warp": 0.15,
     "rotation_sectors": 2.0,
     "seed_offset": 83,
+}
+# Used when the terrain block has no detail field. Same shape as detail in
+# the shipped biome, so the bed still varies.
+_VALLEY_SPEC = {
+    "scale_sectors": 0.15,
+    "anisotropy": 1.0,
+    "octaves": 3,
+    "persistence": 0.45,
+    "lacunarity": 2.2,
+    "warp": 0.15,
+    "rotation_sectors": 0.0,
+    "seed_offset": 47,
 }
 
 _NEIGHBORS = np.array([[1, 1, 1], [1, 0, 1], [1, 1, 1]], dtype=np.int16)
@@ -95,7 +148,11 @@ def resolve_settings(terrain_block):
         "death_tolerance": _number(terrain_block, "basin_death_tolerance", 0.10, 0, 8),
         "max_distance": max_distance,
         "source_blur": _number(terrain_block, "basin_source_blur", 6, 0, 64),
-        "water_offset": _number(terrain_block, "basin_water_offset", -48, -4096, 4096),
+        "water_offset": _number(terrain_block, "basin_water_offset", -16, -4096, 4096),
+        # Height units added to the water baseline on wet and dry cells.
+        "valley_noise_amplitude": _number(
+            terrain_block, "basin_valley_noise_amplitude", 72, 0, 65536
+        ),
         "water_blur": _number(terrain_block, "basin_water_blur", 1.5, 0, 32),
         "shore_blend": _number(terrain_block, "basin_shore_blend", 320, 1, 8192),
         "slope_min_deg": slope_min,
@@ -264,63 +321,6 @@ def run_automaton(
     return current, history
 
 
-def _sector_bounds(pad):
-
-    found = list(sectors.get_all().values())
-    if not found:
-        return None
-    size = float(cfg.get("sector_real_size"))
-    min_x = min(sector["x"] for sector in found) * size - pad
-    max_x = max(sector["x"] + 1 for sector in found) * size + pad
-    min_y = min(sector["y"] for sector in found) * size - pad
-    max_y = max(sector["y"] + 1 for sector in found) * size + pad
-    return min_x, min_y, max_x, max_y
-
-
-def _track_points():
-
-    # The placeholder encode_lines uses when the map has no rail is not a rail.
-    points = []
-    for point in lines.get_all_track_points() or ():
-        x = float(point[0])
-        y = float(point[1])
-        z = float(point[2])
-        if x >= 90000.0 and y >= 90000.0:
-            continue
-        points.append((x, y, z))
-    return points
-
-
-def _stamp_seeds(origin_x, origin_y, cell, ny, nx, points, radius):
-
-    seeds = np.zeros((ny, nx), dtype=bool)
-    rail_z = np.full((ny, nx), np.nan)
-    best = np.full((ny, nx), np.inf)
-    if radius < 0.0 or not points:
-        return seeds, rail_z
-    reach = int(math.ceil(radius / cell))
-    limit = radius * radius
-    for x, y, z in points:
-        ix = int(math.floor((x - origin_x) / cell))
-        iy = int(math.floor((y - origin_y) / cell))
-        for dy in range(-reach, reach + 1):
-            cy_i = iy + dy
-            if cy_i < 0 or cy_i >= ny:
-                continue
-            for dx in range(-reach, reach + 1):
-                cx_i = ix + dx
-                if cx_i < 0 or cx_i >= nx:
-                    continue
-                cx = origin_x + (cx_i + 0.5) * cell
-                cy = origin_y + (cy_i + 0.5) * cell
-                dist = (cx - x) * (cx - x) + (cy - y) * (cy - y)
-                if dist <= limit and dist < best[cy_i, cx_i]:
-                    best[cy_i, cx_i] = dist
-                    rail_z[cy_i, cx_i] = z
-                    seeds[cy_i, cx_i] = True
-    return seeds, rail_z
-
-
 def _local_source(flow, seeds, blur):
 
     # Normalized blur of the seed cells' own flow. A cell with no seed
@@ -347,11 +347,13 @@ def _seed_distance(seeds, cell):
     return pixels * float(cell)
 
 
-def _flow_and_slope(terrain_block, settings, xx, yy, edge_dist):
+def _flow_and_slope(terrain_block, settings, xx, yy, edge_dist, z=0.0):
 
+    # z is the layer height. Stacked sectors must not sample one horizontal
+    # slice and grow the same river on every floor.
     seed = terrain_block.get("seed", 0)
     flow_noise = noisefield.sample_spec(
-        _spec(terrain_block, "flow", _FLOW_SPEC), seed, xx, yy, 0.0
+        _spec(terrain_block, "flow", _FLOW_SPEC), seed, xx, yy, z
     )
     flow_noise = np.clip(np.asarray(flow_noise, dtype=float), -1.0, 1.0)
     land = (flow_noise * 0.5 + 0.5) * settings["noise_amplitude"]
@@ -361,72 +363,10 @@ def _flow_and_slope(terrain_block, settings, xx, yy, edge_dist):
     else:
         edge = np.clip(1.0 - edge_dist / fade, 0.0, 1.0) * settings["edge_amplitude"]
     slope_noise = noisefield.sample_spec(
-        _spec(terrain_block, "slope", _SLOPE_SPEC), seed, xx, yy, 0.0
+        _spec(terrain_block, "slope", _SLOPE_SPEC), seed, xx, yy, z
     )
     slope_unit = np.clip(np.asarray(slope_noise, dtype=float) * 0.5 + 0.5, 0.0, 1.0)
     return land + edge, slope_unit
-
-
-def _smooth_water(rail_z, seeds, blur):
-
-    # Nearest seed's rail height, then a light blur, so the water surface
-    # follows the grade instead of stepping per cell.
-    if not np.any(seeds):
-        return np.zeros(seeds.shape, dtype=float)
-    _dist, indices = ndimage.distance_transform_edt(~seeds, return_indices=True)
-    filled = np.asarray(rail_z, dtype=float)[indices[0], indices[1]]
-    if blur > 0.0:
-        filled = ndimage.gaussian_filter(filled, sigma=blur, mode="nearest")
-    return filled
-
-
-def _upsample_mask(wet, blur_cells):
-
-    # Nearest upsample, then a small gaussian, so the shore is a band
-    # instead of a staircase. Distance is 0 inside the 0.5 contour.
-    factor = _FINE_FACTOR
-    fine = np.repeat(np.repeat(wet.astype(np.float64), factor, axis=0), factor, axis=1)
-    sigma = float(blur_cells) * factor
-    if sigma > 0.0:
-        fine = ndimage.gaussian_filter(fine, sigma=sigma, mode="nearest")
-    fine = np.clip(fine, 0.0, 1.0)
-    shore = fine >= 0.5
-    if not np.any(shore):
-        distance = np.full(fine.shape, 1.0e6)
-    else:
-        distance = ndimage.distance_transform_edt(~shore)
-    return fine, distance
-
-
-def _sample(grid, origin_x, origin_y, cell, x, y):
-
-    # grid[y, x] sits on the cell center. Clamped at the border so a node
-    # on the sector edge still gets a value; the lattice is padded past
-    # the sectors, so height nodes land inside it.
-    fx = (float(x) - origin_x) / cell - 0.5
-    fy = (float(y) - origin_y) / cell - 0.5
-    ny, nx = grid.shape
-    if fx < 0.0:
-        fx = 0.0
-    elif fx > nx - 1:
-        fx = float(nx - 1)
-    if fy < 0.0:
-        fy = 0.0
-    elif fy > ny - 1:
-        fy = float(ny - 1)
-    x0 = int(math.floor(fx))
-    y0 = int(math.floor(fy))
-    x1 = x0 + 1 if x0 + 1 < nx else x0
-    y1 = y0 + 1 if y0 + 1 < ny else y0
-    tx = fx - x0
-    ty = fy - y0
-    v00 = float(grid[y0, x0])
-    v10 = float(grid[y0, x1])
-    v01 = float(grid[y1, x0])
-    v11 = float(grid[y1, x1])
-    top = v00 * (1.0 - tx) + v10 * tx
-    bot = v01 * (1.0 - tx) + v11 * tx
-    return top * (1.0 - ty) + bot * ty
 
 
 def rise_from_shore(distance, slope_unit, settings):
@@ -462,109 +402,497 @@ def height_from_samples(water, distance, wetness, flow, slope_unit, settings):
     return float(water) + dry * extra
 
 
-def _write_heights(terrain_block, settings, fields):
+def _ready_sectors():
 
-    origin_x, origin_y = fields["origin"]
-    cell = settings["cell_size"]
-    fine_cell = cell / _FINE_FACTOR
-    for sector_data in sectors.get_all().values():
-        height = sector_data["grid"].get("height")
+    found = []
+    for sector in sectors.get_all().values():
+        grid = sector.get("grid") or {}
+        height = grid.get("height")
+        if height:
+            found.append(sector)
+    return found
+
+
+def _spacing(sector):
+
+    grid = sector.get("grid") or {}
+    height = grid.get("height") or grid.get(_WET) or ()
+    return float(cfg.get("sector_real_size")) / max(len(height) - 1, 1)
+
+
+def _read_array(grid):
+
+    size = len(grid)
+    arr = np.empty((size, size), dtype=float)
+    for y in range(size):
+        for x in range(size):
+            arr[y, x] = grid[x][y][0]
+    return arr
+
+
+def _write_array(grid, arr):
+
+    # overwrite_grid copies [i][j] onto the existing lists, so a linked edge
+    # keeps the alias. arr is [y, x]; the height grid is [x][y].
+    size = len(grid)
+    new_grid = tools.blank_list_grid(2, size, 0.0)
+    for y in range(size):
+        for x in range(size):
+            new_grid[x][y][0] = float(arr[y, x])
+    sectors.overwrite_grid(grid, new_grid)
+
+
+def _fill(name, value):
+
+    for sector in _ready_sectors():
+        grid = sector["grid"].get(name)
+        if not grid:
+            continue
+        _write_array(grid, np.full((len(grid), len(grid)), float(value)))
+
+
+def _copy_grid(src_name, dst_name):
+
+    for sector in _ready_sectors():
+        src = sector["grid"].get(src_name)
+        dst = sector["grid"].get(dst_name)
+        if not src or not dst:
+            continue
+        _write_array(dst, _read_array(src))
+
+
+def _count_cells(name, pred):
+
+    # A shared edge list is one vertex. Count it once.
+    seen = set()
+    total = 0
+    for sector in _ready_sectors():
+        grid = sector["grid"].get(name)
+        if not grid:
+            continue
+        for column in grid:
+            for cell in column:
+                marker = id(cell)
+                if marker in seen:
+                    continue
+                seen.add(marker)
+                if pred(cell[0]):
+                    total += 1
+    return total
+
+
+def _neighbor(arr, dy, dx, fill):
+
+    # out[y, x] is arr[y+dy, x+dx] when that cell exists, otherwise fill.
+    out = np.full(arr.shape, fill, dtype=float)
+    ny, nx = arr.shape
+    y0 = max(0, -dy)
+    y1 = ny - max(0, dy)
+    x0 = max(0, -dx)
+    x1 = nx - max(0, dx)
+    if y0 >= y1 or x0 >= x1:
+        return out
+    out[y0:y1, x0:x1] = arr[y0 + dy : y1 + dy, x0 + dx : x1 + dx]
+    return out
+
+
+def _node_xy(sector, span):
+
+    xs = np.empty(span, dtype=float)
+    ys = np.empty(span, dtype=float)
+    for index in range(span):
+        real_x, _real_y = heightmap.convert_noise_to_real_pos(index, 0, sector)
+        _real_x, real_y = heightmap.convert_noise_to_real_pos(0, index, sector)
+        xs[index] = real_x
+        ys[index] = real_y
+    xx, yy = np.meshgrid(xs, ys)
+    return xx, yy
+
+
+def _layer_z(sector):
+
+    return float(sector.get("floor", 0)) * 16.0
+
+
+def _allocate(ready):
+
+    for sector in ready:
+        span = len(sector["grid"]["height"])
+        for name, _mode in _BASIN_GRIDS:
+            sector["grid"][name] = tools.blank_list_grid(2, span, 0.0)
+
+
+def _write_flow(sector, terrain_block, settings, segments):
+
+    span = len(sector["grid"][_FLOW])
+    xx, yy = _node_xy(sector, span)
+    edge_dist = distance_to_scene_walls(xx, yy, segments)
+    flow, slope = _flow_and_slope(
+        terrain_block, settings, xx, yy, edge_dist, _layer_z(sector)
+    )
+    _write_array(sector["grid"][_FLOW], np.asarray(flow, dtype=float))
+    _write_array(sector["grid"][_SLOPE], np.asarray(slope, dtype=float))
+
+
+def _sector_points(sector):
+
+    # points and the kdtree are this sector plus its linked neighbors.
+    # A stacked sector is a different object and is not in either.
+    points = sector.get("points")
+    if points is None or len(points) == 0:
+        points = sector.get("kdtree_data") or ()
+    return points
+
+
+def _stamp_sector(sector, settings):
+
+    # Closer track wins, including on a shared edge. Writing [0] updates
+    # every sector that aliases that vertex, and a farther point does not
+    # overwrite it.
+    points = _sector_points(sector)
+    if len(points) == 0:
+        return
+    radius = float(settings["seed_radius"])
+    if radius < 0.0:
+        return
+    limit = radius * radius
+    spacing = _spacing(sector)
+    reach = int(math.ceil(radius / max(spacing, 1.0))) + 1
+    wet = sector["grid"][_WET]
+    rail = sector["grid"][_RAIL]
+    dist_grid = sector["grid"][_SEED_DIST]
+    span = len(wet)
+    for point in points:
+        if len(point) < 3:
+            continue
+        px = float(point[0])
+        py = float(point[1])
+        pz = float(point[2])
+        if px >= 90000.0 and py >= 90000.0:
+            continue
+        if not math.isfinite(px) or not math.isfinite(py) or not math.isfinite(pz):
+            continue
+        noise_x, noise_y = heightmap.convert_real_to_noise_pos((px, py, pz), sector)
+        cx = int(round(float(noise_x)))
+        cy = int(round(float(noise_y)))
+        for dy in range(-reach, reach + 1):
+            gy = cy + dy
+            if gy < 0 or gy >= span:
+                continue
+            for dx in range(-reach, reach + 1):
+                gx = cx + dx
+                if gx < 0 or gx >= span:
+                    continue
+                real_x, real_y = heightmap.convert_noise_to_real_pos(gx, gy, sector)
+                dist2 = (real_x - px) * (real_x - px) + (real_y - py) * (real_y - py)
+                if dist2 > limit:
+                    continue
+                dist = math.sqrt(dist2)
+                if dist >= dist_grid[gx][gy][0]:
+                    continue
+                dist_grid[gx][gy][0] = dist
+                rail[gx][gy][0] = pz
+                wet[gx][gy][0] = 1.0
+
+
+def _zero_seed_distances():
+
+    # Chamfer measures distance to the seed cell. The stamp stored distance
+    # to the track point only so a closer rail could win.
+    for sector in _ready_sectors():
+        wet = sector["grid"][_WET]
+        dist = sector["grid"][_SEED_DIST]
+        size = len(wet)
+        new_grid = tools.blank_list_grid(2, size, 0.0)
+        for x in range(size):
+            for y in range(size):
+                value = dist[x][y][0]
+                if wet[x][y][0] >= 0.5:
+                    value = 0.0
+                new_grid[x][y][0] = value
+        sectors.overwrite_grid(dist, new_grid)
+
+
+def _chamfer_pass(dist, rail, spacing):
+
+    new_dist = np.array(dist, dtype=float, copy=True)
+    new_rail = None if rail is None else np.array(rail, dtype=float, copy=True)
+    for dy, dx, scale in _STEPS:
+        cand = _neighbor(dist, dy, dx, _FAR) + spacing * scale
+        better = cand < new_dist
+        if not np.any(better):
+            continue
+        new_dist = np.where(better, cand, new_dist)
+        if new_rail is not None:
+            brought = _neighbor(rail, dy, dx, 0.0)
+            new_rail = np.where(better, brought, new_rail)
+    return new_dist, new_rail
+
+
+def _commit_spread(dist_grid, new_dist, rail_grid, new_rail):
+
+    # Keep the lower distance. A later sector in this pass must not put a
+    # large placeholder back onto an edge the neighbor just lowered.
+    size = len(dist_grid)
+    out_dist = tools.blank_list_grid(2, size, 0.0)
+    out_rail = None if rail_grid is None else tools.blank_list_grid(2, size, 0.0)
+    changed = False
+    for y in range(size):
+        for x in range(size):
+            old_d = float(dist_grid[x][y][0])
+            cand = float(new_dist[y, x])
+            if cand < old_d - 1.0e-6:
+                changed = True
+                out_dist[x][y][0] = cand
+                if out_rail is not None:
+                    out_rail[x][y][0] = float(new_rail[y, x])
+            else:
+                out_dist[x][y][0] = old_d
+                if out_rail is not None:
+                    out_rail[x][y][0] = float(rail_grid[x][y][0])
+    sectors.overwrite_grid(dist_grid, out_dist)
+    if out_rail is not None:
+        sectors.overwrite_grid(rail_grid, out_rail)
+    return changed
+
+
+def _spread(dist_name, rail_name):
+
+    # Fill a sector from the seeds and edges it can already see, then let
+    # the next pass read the shared edge from the neighbor. One inner pass
+    # moves one node; `span` of them crosses the sector.
+    count = max(len(_ready_sectors()), 1)
+    for _outer in range(count + 2):
+        changed = False
+        for sector in _ready_sectors():
+            dist_grid = sector["grid"].get(dist_name)
+            if not dist_grid:
+                continue
+            rail_grid = sector["grid"].get(rail_name) if rail_name else None
+            spacing = _spacing(sector)
+            for _step in range(len(dist_grid)):
+                dist = _read_array(dist_grid)
+                rail = _read_array(rail_grid) if rail_grid is not None else None
+                new_dist, new_rail = _chamfer_pass(dist, rail, spacing)
+                if _commit_spread(dist_grid, new_dist, rail_grid, new_rail):
+                    changed = True
+                else:
+                    break
+        if not changed:
+            break
+
+
+def _write_source(settings):
+
+    blur = float(settings["source_blur"])
+    for sector in _ready_sectors():
+        flow = _read_array(sector["grid"][_FLOW])
+        seeds = _read_array(sector["grid"][_SEED_DIST]) <= 1.0e-6
+        source = _local_source(flow, seeds, blur)
+        _write_array(sector["grid"][_SOURCE], np.asarray(source, dtype=float))
+
+
+def _birth_budget(settings, seed_count, wet_count):
+
+    fraction = float(settings["birth_fraction"])
+    if fraction <= 0.0:
+        return None
+    # Wet cells can arrive on the shared edge of a sector that has no rails
+    # of its own. Fund that the same way as local seeds. One birth when the
+    # fraction would round away, so a narrow river can still cross the wall.
+    support = seed_count if seed_count > 0 else wet_count
+    budget = int(math.floor(fraction * support + 1.0e-9))
+    if budget == 0 and support > 0:
+        budget = 1
+    return budget
+
+
+def _commit_wet(proposals):
+
+    # An edge vertex has neighbors in both sectors, and this grid can see
+    # only one side. Keep it wet when either side's round says so. An
+    # interior cell belongs to one sector, so its own birth or death stands.
+    chosen = {}
+    for sector, proposed in proposals:
+        grid = sector["grid"][_WET]
+        size = len(grid)
+        for y in range(size):
+            for x in range(size):
+                value = 1.0 if proposed[y, x] else 0.0
+                marker = id(grid[x][y])
+                previous = chosen.get(marker)
+                if previous is None or value > previous:
+                    chosen[marker] = value
+    for sector, _proposed in proposals:
+        grid = sector["grid"][_WET]
+        size = len(grid)
+        new_grid = tools.blank_list_grid(2, size, 0.0)
+        for y in range(size):
+            for x in range(size):
+                new_grid[x][y][0] = chosen[id(grid[x][y])]
+        sectors.overwrite_grid(grid, new_grid)
+
+
+def _automaton_rounds(settings):
+
+    history = []
+    rounds = int(settings["rounds"])
+    for index in range(rounds):
+        proposals = []
+        totals = {"round": index + 1, "births": 0, "deaths": 0, "cap": 0}
+        for sector in _ready_sectors():
+            wet = _read_array(sector["grid"][_WET]) >= 0.5
+            flow = _read_array(sector["grid"][_FLOW])
+            source = _read_array(sector["grid"][_SOURCE])
+            seed_dist = _read_array(sector["grid"][_SEED_DIST])
+            seed_count = int(np.count_nonzero(seed_dist <= 1.0e-6))
+            wet_count = int(np.count_nonzero(wet))
+            updated, stats = automaton_step(
+                wet,
+                flow,
+                source,
+                seed_dist,
+                settings["death_tolerance"],
+                settings["gain"],
+                settings["max_distance"],
+                birth_budget=_birth_budget(settings, seed_count, wet_count),
+                prefer=settings["birth_prefer"],
+            )
+            proposals.append((sector, updated))
+            totals["births"] += stats["births"]
+            totals["deaths"] += stats["deaths"]
+            totals["cap"] += stats["cap"]
+        _commit_wet(proposals)
+        totals["wet"] = _count_cells(_WET, lambda value: value >= 0.5)
+        history.append(totals)
+    return history
+
+
+def _init_shore():
+
+    for sector in _ready_sectors():
+        wet = _read_array(sector["grid"][_WET])
+        shore = np.where(wet >= 0.5, 0.0, _FAR)
+        _write_array(sector["grid"][_SHORE], shore)
+
+
+def _average_array(arr):
+
+    # Light blur. Self counts double so one pass does not wash the cell out,
+    # and a missing neighbor past the sector edge is left out of the weight.
+    total = arr * 2.0
+    weight = np.full(arr.shape, 2.0, dtype=float)
+    for dy, dx, _scale in _STEPS:
+        total = total + _neighbor(arr, dy, dx, 0.0)
+        weight = weight + _neighbor(np.ones(arr.shape, dtype=float), dy, dx, 0.0)
+    return total / weight
+
+
+def _blur(name, amount):
+
+    if amount <= 0.0:
+        return
+    passes = max(1, int(math.ceil(float(amount))))
+    for _pass in range(passes):
+        for sector in _ready_sectors():
+            grid = sector["grid"].get(name)
+            if not grid:
+                continue
+            _write_array(grid, _average_array(_read_array(grid)))
+
+
+def _clamp_grid(name, lo, hi):
+
+    for sector in _ready_sectors():
+        grid = sector["grid"].get(name)
+        if not grid:
+            continue
+        _write_array(grid, np.clip(_read_array(grid), lo, hi))
+
+
+def _write_heights(terrain_block, settings):
+
+    # Valley noise sits on the water baseline for every cell. Wet beds pick
+    # it up directly; dry cells pick it up on top of the hillside. The sample
+    # uses the sector floor so a stacked layer is not a copy of the one below.
+    amplitude = float(settings["valley_noise_amplitude"])
+    spec = _spec(terrain_block, "detail", _VALLEY_SPEC)
+    seed = terrain_block.get("seed", 0)
+    offset = float(settings["water_offset"])
+    for sector in _ready_sectors():
+        height = sector["grid"].get("height")
         if not height:
             continue
         span = len(height)
-        for noise_x in range(span):
-            for noise_y in range(span):
-                real_x, real_y = heightmap.convert_noise_to_real_pos(
-                    noise_x, noise_y, sector_data
-                )
-                water = _sample(fields["water"], origin_x, origin_y, cell, real_x, real_y)
-                flow = _sample(fields["flow"], origin_x, origin_y, cell, real_x, real_y)
-                slope = _sample(fields["slope"], origin_x, origin_y, cell, real_x, real_y)
-                distance = _sample(
-                    fields["distance"], origin_x, origin_y, fine_cell, real_x, real_y
-                )
-                wetness = _sample(
-                    fields["wetness"], origin_x, origin_y, fine_cell, real_x, real_y
-                )
+        units = None
+        if amplitude != 0.0:
+            xx, yy = _node_xy(sector, span)
+            sampled = noisefield.sample_spec(spec, seed, xx, yy, _layer_z(sector))
+            units = np.clip(np.asarray(sampled, dtype=float), -1.0, 1.0)
+        for x in range(span):
+            for y in range(span):
+                water = sector["grid"][_WATER][x][y][0] + offset
                 value = height_from_samples(
-                    water, distance, wetness, flow, slope, settings
+                    water,
+                    sector["grid"][_SHORE][x][y][0],
+                    sector["grid"][_WETNESS][x][y][0],
+                    sector["grid"][_FLOW][x][y][0],
+                    sector["grid"][_SLOPE][x][y][0],
+                    settings,
                 )
-                lo, hi = heightmap._node_limits(
-                    sector_data, noise_x, noise_y, terrain_block
-                )
-                height[noise_x][noise_y][0] = tools.clamped(value, lo, hi)
+                if units is not None:
+                    value += amplitude * float(units[y, x])
+                lo, hi = heightmap._node_limits(sector, x, y, terrain_block)
+                height[x][y][0] = tools.clamped(value, lo, hi)
 
 
 def apply(terrain_block=None):
 
-    # Steps 1-7 of the basin, up through the envelope clamp. Cut-and-fill
-    # and relax are the caller's next stages. They are not run here.
+    # Working grids, then the height field, clamped to the envelope.
+    # Cut-and-fill and relax are the caller's next stages.
     global last_debug
     if terrain_block is None:
         terrain_block = {}
     settings = resolve_settings(terrain_block)
-    pad = settings["max_distance"] + settings["seed_radius"] + settings["cell_size"]
-    bounds = _sector_bounds(pad)
-    if bounds is None:
+    ready = _ready_sectors()
+    if not ready:
         last_debug = None
         return None
 
-    min_x, min_y, max_x, max_y = bounds
-    cell = settings["cell_size"]
-    origin_x = math.floor(min_x / cell) * cell
-    origin_y = math.floor(min_y / cell) * cell
-    nx = max(int(math.ceil((max_x - origin_x) / cell)), 1)
-    ny = max(int(math.ceil((max_y - origin_y) / cell)), 1)
+    spacing = _spacing(ready[0])
+    raw_cap = terrain_block.get("basin_max_distance", 0)
+    try:
+        raw_cap = float(raw_cap)
+    except (TypeError, ValueError):
+        raw_cap = 0.0
+    if raw_cap <= 0.0:
+        settings["max_distance"] = settings["rounds"] * spacing
+    settings["cell_size"] = spacing
 
-    xs = origin_x + (np.arange(nx) + 0.5) * cell
-    ys = origin_y + (np.arange(ny) + 0.5) * cell
-    xx, yy = np.meshgrid(xs, ys)
+    _allocate(ready)
+    sectors.merge_grids(_BASIN_GRIDS)
+    _fill(_SEED_DIST, _FAR)
 
     segments = scene_wall_segments()
-    edge_dist = distance_to_scene_walls(xx, yy, segments)
-    flow, slope_unit = _flow_and_slope(terrain_block, settings, xx, yy, edge_dist)
+    for sector in ready:
+        _write_flow(sector, terrain_block, settings, segments)
+    for sector in ready:
+        _stamp_sector(sector, settings)
+    _zero_seed_distances()
+    _spread(_SEED_DIST, _RAIL)
+    _write_source(settings)
+    history = _automaton_rounds(settings)
+    _init_shore()
+    _spread(_SHORE, None)
+    _copy_grid(_RAIL, _WATER)
+    _blur(_WATER, settings["water_blur"])
+    _copy_grid(_WET, _WETNESS)
+    _blur(_WETNESS, settings["mask_blur"])
+    _clamp_grid(_WETNESS, 0.0, 1.0)
+    _write_heights(terrain_block, settings)
 
-    points = _track_points()
-    seeds, rail_z = _stamp_seeds(
-        origin_x, origin_y, cell, ny, nx, points, settings["seed_radius"]
-    )
-    source = _local_source(flow, seeds, settings["source_blur"])
-    seed_dist = _seed_distance(seeds, cell)
-    seed_count = int(np.count_nonzero(seeds))
-    fraction = settings["birth_fraction"]
-    if fraction > 0.0:
-        birth_budget = int(math.floor(fraction * seed_count + 1e-9))
-    else:
-        birth_budget = None
-    wet, history = run_automaton(
-        seeds,
-        flow,
-        source,
-        seed_dist,
-        settings["rounds"],
-        settings["death_tolerance"],
-        settings["gain"],
-        settings["max_distance"],
-        birth_budget=birth_budget,
-        prefer=settings["birth_prefer"],
-    )
-
-    wetness, distance_px = _upsample_mask(wet, settings["mask_blur"])
-    fine_cell = cell / _FINE_FACTOR
-    distance = distance_px * fine_cell
-    water = _smooth_water(rail_z, seeds, settings["water_blur"]) + settings["water_offset"]
-
-    fields = {
-        "origin": (origin_x, origin_y),
-        "water": water,
-        "flow": flow,
-        "slope": slope_unit,
-        "distance": distance,
-        "wetness": wetness,
-    }
-    _write_heights(terrain_block, settings, fields)
-
-    print(f"Basin seeds: {seed_count} wet cells, cell {cell:.0f}.")
+    seed_count = _count_cells(_SEED_DIST, lambda value: value <= 1.0e-6)
+    print(f"Basin seeds: {seed_count} wet cells, cell {spacing:.0f}.")
     for stats in history:
         print(
             f"Basin round {stats['round']}: wet {stats['wet']} "
@@ -572,18 +900,9 @@ def apply(terrain_block=None):
         )
 
     last_debug = {
-        "origin": (origin_x, origin_y),
-        "cell": cell,
-        "seeds": seeds,
-        "wet": wet,
-        "flow": flow,
-        "slope": slope_unit,
+        "cell": spacing,
         "rounds": history,
         "seed_count": seed_count,
-        "track_xy": [(point[0], point[1]) for point in points],
         "settings": settings,
-        "water": water,
-        "distance": distance,
-        "wetness": wetness,
     }
     return last_debug
