@@ -18,6 +18,10 @@ signal.
 Each head is its own master and keeps its own path. The aligned route is
 the top head. Diverging routes step down a rung. A head that protects a
 block which merely ends shows green. Lunar is the path into a feeler.
+An interlocking head leaves its own switchlist empty, so every head on
+the mast stays lit and shows that block or feeler. The route is kept on
+the head for the signal upstream: a block that ends at a multi-head mast
+gets one path per head there, then an empty path that still matches.
 
 Aspects, in order: red when the block ahead is occupied; lunar when the
 path leaves the network; yellow when the next signal is red or lunar;
@@ -348,7 +352,7 @@ def compile_network(pieces):
     for head in heads:
         head["kind"] = "master"
         signals[head["name"]] = head
-        paths[head["name"]] = [head["path"]]
+        paths[head["name"]] = list(head["paths"])
 
     node_index = {}
     node_list = []
@@ -776,6 +780,11 @@ def _name_heads(heads):
 
 def _wire_next(blocks, heads):
 
+    # The head's own path keeps an empty switchlist. When the far end is a
+    # multi-head mast, the upstream signal gets one path per head there,
+    # keyed by that next interlocking, and an empty path last so a mid-throw
+    # still matches. A longer list is listed first so it is not hidden by a
+    # route that names fewer levers. One head, or none, stays a single path.
     by_stand = {}
     for head in heads:
         stand = head.get("stand")
@@ -783,19 +792,65 @@ def _wire_next(blocks, heads):
             by_stand.setdefault(stand, []).append(head)
     named = {block["name"]: block for block in blocks if block.get("name")}
     for head in heads:
-        block = named.get(head["path"].get("block"))
-        enter = head.get("enter_end")
-        if block is None or block.get("feeler") or enter is None:
+        base = head["path"]
+        candidates = _next_candidates(named, by_stand, head)
+        if len(candidates) <= 1:
+            if candidates:
+                base["nextsignal"] = candidates[0]["name"]
+            head["paths"] = [base]
             continue
-        other = 1 - enter
-        chosen = None
-        into = block["ends"][other]["into"]
-        for candidate in by_stand.get((block["id"], other), []):
-            if _dot(candidate.get("face") or (0.0, 0.0), into) > 0.5:
-                chosen = candidate
-                break
-        if chosen:
-            head["path"]["nextsignal"] = chosen["name"]
+        ordered = sorted(
+            enumerate(candidates),
+            key=lambda item: (-len(item[1].get("route_switchlist") or {}), item[0]),
+        )
+        routed = [
+            _routed_path(base, candidate.get("route_switchlist") or {}, candidate["name"])
+            for _index, candidate in ordered
+        ]
+        primary = _primary_candidate(candidates)
+        if primary is not None:
+            base["nextsignal"] = primary["name"]
+        head["paths"] = routed + [base]
+
+
+def _next_candidates(named, by_stand, head):
+
+    block = named.get(head["path"].get("block"))
+    enter = head.get("enter_end")
+    if block is None or block.get("feeler") or enter is None:
+        return []
+    other = 1 - enter
+    into = block["ends"][other]["into"]
+    return [
+        candidate
+        for candidate in by_stand.get((block["id"], other), [])
+        if _dot(candidate.get("face") or (0.0, 0.0), into) > 0.5
+    ]
+
+
+def _primary_candidate(candidates):
+
+    for candidate in candidates:
+        if candidate.get("aligned"):
+            return candidate
+    for candidate in candidates:
+        if candidate.get("center_head"):
+            return candidate
+    return None
+
+
+def _routed_path(base, switchlist, next_name):
+
+    path = {
+        "speed": base["speed"],
+        "divergence": base["divergence"],
+        "switchlist": {key: bool(value) for key, value in switchlist.items()},
+    }
+    if base.get("block"):
+        path["block"] = base["block"]
+    if next_name:
+        path["nextsignal"] = next_name
+    return path
 
 
 def _trim_segments(segments, distance, from_end):
@@ -2192,10 +2247,13 @@ def _plant_heads(pieces, blocks, group, feelers):
             dark = dest["feeler"] is not None or (
                 dest["block"] is None and _dark_beyond(pieces, pieces[dest["port"][0]]["ends"][dest["port"][1]])
             )
+            # The route stays on the head. An empty path switchlist keeps
+            # every head on the mast lit for its own block or feeler.
+            route_switchlist = {key: bool(value) for key, value in item["switchlist"].items()}
             path = {
                 "speed": SPEED_RESTRICTED if dark else SPEED_FULL,
                 "divergence": slot != 0,
-                "switchlist": {key: bool(value) for key, value in item["switchlist"].items()},
+                "switchlist": {},
             }
             if dest["block"] is not None:
                 path["block"] = dest["block"]["name"]
@@ -2238,6 +2296,7 @@ def _plant_heads(pieces, blocks, group, feelers):
                     "yaw": yaw,
                     "cs_pos": _rail_cs(entrance["pos"]),
                     "path": path,
+                    "route_switchlist": route_switchlist,
                     "stand": stand,
                     "enter_end": dest["end_index"] if dest["block"] is not None else None,
                     "leg": eleg,
