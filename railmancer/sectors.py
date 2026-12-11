@@ -1218,12 +1218,102 @@ def _spread_envelope(grid, step, mode):
     return new_grid, changed
 
 
+# vmfpy.wall builds this thick a step on the inside of a linked side when
+# the neighbor's floor is higher or its ceiling is lower. The displacement
+# is linear from the shared edge to the first interior node, so that node
+# has to stay at the step or the surface cuts through the wall.
+_STEP_WALL_THICKNESS = 16.0
+
+
+def _step_shelf_rings(span):
+
+    if span < 3:
+        return 0
+    size = float(cfg.get("sector_real_size"))
+    spacing = size / (span - 1)
+    rings = 1
+    if 0.0 < spacing < _STEP_WALL_THICKNESS:
+        rings = int(math.ceil(_STEP_WALL_THICKNESS / spacing))
+    return min(rings, span - 2)
+
+
+def _shelf_coords(span, slot, ring, index):
+
+    # ring 1 is the first node inside the edge. slot order is N, E, S, W.
+    if slot == 0:
+        return (index, span - 1), (index, span - 1 - ring)
+    if slot == 1:
+        return (span - 1, index), (span - 1 - ring, index)
+    if slot == 2:
+        return (index, 0), (index, ring)
+    return (0, index), (ring, index)
+
+
+def _hold_step_shelves():
+
+    # One grid step is wider than the wall on the shipped lattice, so the
+    # first ring is enough. A finer grid holds every ring that still sits
+    # inside the wall. The shared edge itself is not written.
+    for sector_data in Sectors.values():
+        neighbors = sector_data.get("neighbors") or []
+        minmap = sector_data["grid"].get("minmap")
+        maxmap = sector_data["grid"].get("maxmap")
+        if not minmap:
+            continue
+        span = len(minmap)
+        rings = _step_shelf_rings(span)
+        if rings <= 0:
+            continue
+        for slot in range(4):
+            other_id = neighbors[slot] if slot < len(neighbors) else False
+            if not other_id:
+                continue
+            other = Sectors.get(other_id)
+            if not other:
+                continue
+            floor_step = other["floor"] > sector_data["floor"]
+            ceiling_step = other["ceiling"] < sector_data["ceiling"]
+            if not floor_step and not ceiling_step:
+                continue
+            for ring in range(1, rings + 1):
+                for index in range(span):
+                    (ex, ey), (ix, iy) = _shelf_coords(span, slot, ring, index)
+                    if floor_step:
+                        edge = minmap[ex][ey][0]
+                        if edge > minmap[ix][iy][0]:
+                            minmap[ix][iy][0] = edge
+                    if ceiling_step and maxmap:
+                        edge = maxmap[ex][ey][0]
+                        if edge < maxmap[ix][iy][0]:
+                            maxmap[ix][iy][0] = edge
+
+
+def _envelope_snapshot():
+
+    snap = {}
+    for sector_id, sector_data in Sectors.items():
+        saved = {}
+        for name in ("minmap", "maxmap"):
+            grid = sector_data["grid"].get(name)
+            if not grid:
+                continue
+            saved[name] = tuple(
+                tuple(cell[0] for cell in column) for column in grid
+            )
+        snap[sector_id] = saved
+    return snap
+
+
 def blur_min_max_grids(iterations=None):
 
     # Spread floor and ceiling limits until the slope between neighbors has
     # settled. `iterations` is an optional safety cap. Leaving it out runs
     # long enough to cross the map; the old fixed 5 passes stopped early and
     # left the rest of a tall transition as a cliff.
+    #
+    # A linked floor or ceiling step keeps its first interior ring at the
+    # edge height, and the same slope continues inward from that ring. The
+    # shared edge is left alone so the two displacements still meet.
     spacing = cfg.get("sector_real_size") / max(cfg.get("noise_grid_per_sector") - 1, 1)
     step = cfg.get("noise_floor_ceiling_spillover_slope") * spacing
 
@@ -1245,7 +1335,7 @@ def blur_min_max_grids(iterations=None):
     for _ in range(limit):
 
         passes += 1
-        changed = False
+        before = _envelope_snapshot()
 
         for sector_data in Sectors.values():
 
@@ -1255,12 +1345,12 @@ def blur_min_max_grids(iterations=None):
                 if not grid:
                     continue
 
-                new_grid, did = _spread_envelope(grid, step, mode)
-                if did:
-                    changed = True
+                new_grid, _did = _spread_envelope(grid, step, mode)
                 overwrite_grid(grid, new_grid)
 
-        if not changed:
+        _hold_step_shelves()
+
+        if _envelope_snapshot() == before:
             settled = True
             break
 
