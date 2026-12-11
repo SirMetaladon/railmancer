@@ -336,12 +336,18 @@ class HeightFieldTests(unittest.TestCase):
 
         step = 2.0 * (SIZE / (SPAN - 1))
         edge = SPAN - 1
-        # Ten nodes in from the shared edge: the high floor has arrived,
-        # decayed by exactly the slope, and the original low floor is the bottom.
-        arrived = low["grid"]["minmap"][edge - 8][SPAN // 2][0]
-        beyond = low["grid"]["minmap"][0][SPAN // 2][0]
+        mid = SPAN // 2
+        # The first interior node stays at the step so the displacement
+        # clears the 16-unit step wall. Eight nodes in is seven slope steps.
+        # The shared edge is still the high sector's own floor.
+        self.assertIs(low["grid"]["minmap"][edge][mid], high["grid"]["minmap"][0][mid])
+        arrived = low["grid"]["minmap"][edge - 8][mid][0]
+        second = low["grid"]["minmap"][edge - 2][mid][0]
+        beyond = low["grid"]["minmap"][0][mid][0]
         high_floor = high["grid"]["minmap"][0][0][0]
-        self.assertAlmostEqual(arrived, high_floor - step * 8, delta=1.0)
+        self.assertAlmostEqual(low["grid"]["minmap"][edge - 1][mid][0], high_floor, delta=1e-6)
+        self.assertAlmostEqual(second, high_floor - step, delta=1e-4)
+        self.assertAlmostEqual(arrived, high_floor - step * 7, delta=1.0)
         self.assertAlmostEqual(beyond, 0.0, delta=1e-6)
 
         spacing = SIZE / (SPAN - 1)
