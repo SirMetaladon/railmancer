@@ -90,6 +90,7 @@ MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl"
 BRACKET_SINGLE = "models/trakpak3_us/signals/generic/bracket_1_single.mdl"
 SYSTEM_NAME = "abs"
 SIGNAL_TYPE = "rx"
+DWARF_SIGNAL_TYPE = "dwarf_rx"
 # Color bodygroup, applied by Trakpak3 as SetBodygroup(1, n) because the
 # exploded bg string is 1-indexed. Order is the rx.mdl Color submodels.
 _BODY = {
@@ -98,6 +99,17 @@ _BODY = {
     ASPECT_YELLOW: "4",
     ASPECT_FLASHING: "5",
     ASPECT_GREEN: "6",
+}
+# dwarf_rx.mdl splits the color across two lenses. Bodygroup 1 is only the
+# red lens (off=0, red=1; 3-7 are off). Bodygroup 2 is the other lens
+# (0-2 off, lun=3, yel=4, yel_fl=5, grn=6, grn_fl=7). Trakpak3 splits the
+# bg string on spaces into SetBodygroup(1, n1), SetBodygroup(2, n2).
+_DWARF_BODY = {
+    ASPECT_RED: "1 0",
+    ASPECT_LUNAR: "0 3",
+    ASPECT_YELLOW: "0 4",
+    ASPECT_FLASHING: "0 5",
+    ASPECT_GREEN: "0 6",
 }
 
 SIGNALED_VISGROUP_NAME = "signaled"
@@ -451,14 +463,8 @@ def signal_system():
         "sysname": SYSTEM_NAME,
         "panels": {"nodes": _logic_graph()},
         "sigtypes": {
-            SIGNAL_TYPE: {
-                "test": True,
-                ASPECT_GREEN: _appearance(_BODY[ASPECT_GREEN]),
-                ASPECT_FLASHING: _appearance(_BODY[ASPECT_FLASHING]),
-                ASPECT_YELLOW: _appearance(_BODY[ASPECT_YELLOW]),
-                ASPECT_LUNAR: _appearance(_BODY[ASPECT_LUNAR]),
-                ASPECT_RED: _appearance(_BODY[ASPECT_RED]),
-            }
+            SIGNAL_TYPE: _sigtype(_BODY),
+            DWARF_SIGNAL_TYPE: _sigtype(_DWARF_BODY),
         },
         "tags": {},
         "func_text": _func_text(),
@@ -612,6 +618,18 @@ def _logic_graph():
     }
 
 
+def _sigtype(body):
+
+    return {
+        "test": True,
+        ASPECT_GREEN: _appearance(body[ASPECT_GREEN]),
+        ASPECT_FLASHING: _appearance(body[ASPECT_FLASHING]),
+        ASPECT_YELLOW: _appearance(body[ASPECT_YELLOW]),
+        ASPECT_LUNAR: _appearance(body[ASPECT_LUNAR]),
+        ASPECT_RED: _appearance(body[ASPECT_RED]),
+    }
+
+
 def _appearance(bodygroup):
 
     # bg2 and bg3 stay in the SigEdit schema. Every head is its own master,
@@ -690,7 +708,7 @@ def _head_entity(head):
         "skin": 0,
         "bodygroups": "0 1",
         "sysname": SYSTEM_NAME,
-        "sigtype": SIGNAL_TYPE,
+        "sigtype": DWARF_SIGNAL_TYPE if head.get("dwarf") else SIGNAL_TYPE,
         "block": head["path"].get("block") or "",
         "nextsignal": head["path"].get("nextsignal") or "",
         "automatic": "1",
