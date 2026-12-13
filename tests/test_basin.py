@@ -1,7 +1,7 @@
-"""River-basin rules, scene-wall distance, and a sector-border sample.
+"""River-basin rules, scene-wall distance, and per-sector grids.
 
 No map is built. The automaton tests are arrays. The wall and seam tests
-plant two sectors the same way the height-field tests do.
+plant sectors the same way the height-field tests do.
 """
 
 import math
@@ -313,10 +313,10 @@ class SectorSeamTests(unittest.TestCase):
         sectors.sector_lookup_grid.clear()
         basin.last_debug = None
 
-    def _plant(self, x, y):
+    def _plant(self, x, y, floor=0, ceiling=16000):
 
         before = set(sectors.Sectors)
-        sectors.new_sector(x, y, 0, 16000)
+        sectors.new_sector(x, y, floor, ceiling)
         created = set(sectors.Sectors) - before
         self.assertEqual(len(created), 1)
         data = sectors.Sectors[created.pop()]
@@ -324,6 +324,57 @@ class SectorSeamTests(unittest.TestCase):
         data["points"] = []
         data["kdtree"] = None
         return data
+
+    def _lay(self, sector, z, x0=0.0, x1=None, y=None):
+
+        if x1 is None:
+            x1 = float(self.SIZE)
+        if y is None:
+            y = self.SIZE / 2.0
+        points = []
+        x = float(x0)
+        while x <= float(x1) + 1.0e-6:
+            points.append((x, float(y), float(z)))
+            x += 80.0
+        sector["points"] = points
+        sectors.build_kdtree_for_sector(sector)
+
+    def _apply(self):
+
+        heightmap.generate_sector_heightmaps()
+        sectors.merge_edges()
+        basin.apply(self.terrain)
+
+    def _quiet(self, **over):
+
+        self.terrain.update(
+            {
+                "basin_rounds": 0,
+                "basin_seed_radius": 600,
+                "basin_water_blur": 0,
+                "basin_mask_blur": 0,
+                "basin_slope_min_deg": 0,
+                "basin_slope_max_deg": 0,
+                "basin_flow_height": 0,
+                "basin_noise_amplitude": 0,
+                "basin_edge_amplitude": 0,
+                "basin_valley_noise_amplitude": 0,
+                "seed": 2,
+            }
+        )
+        self.terrain.update(over)
+
+    def _wet_values(self, sector):
+
+        wet = sector["grid"]["basin_wet"]
+        height = sector["grid"]["height"]
+        found = []
+        span = len(wet)
+        for x in range(span):
+            for y in range(span):
+                if wet[x][y][0] >= 0.5:
+                    found.append(height[x][y][0])
+        return found
 
     def test_flow_grid_matches_point_samples(self):
 
@@ -343,76 +394,134 @@ class SectorSeamTests(unittest.TestCase):
             point = noisefield.sample_spec(spec, 3, float(x), float(y), 0.0)
             self.assertAlmostEqual(point, float(value), places=5)
 
-    def test_height_is_the_same_field_across_a_sector_border(self):
+    def test_defaults_are_minus_16_and_valley_72(self):
+
+        settings = basin.resolve_settings({})
+        self.assertEqual(settings["water_offset"], -16.0)
+        self.assertEqual(settings["valley_noise_amplitude"], 72.0)
+        loaded = basin.resolve_settings(terrain.get())
+        self.assertEqual(loaded["water_offset"], -16.0)
+        self.assertEqual(loaded["valley_noise_amplitude"], 72.0)
+        custom = basin.resolve_settings(
+            {"basin_water_offset": -40, "basin_valley_noise_amplitude": 10}
+        )
+        self.assertEqual(custom["water_offset"], -40.0)
+        self.assertEqual(custom["valley_noise_amplitude"], 10.0)
+
+    def test_stacked_layers_keep_separate_basins(self):
+
+        # Same column, different floors, no link. The upper layer must not
+        # become wet just because the lower one has a rail, and each layer's
+        # water follows its own points.
+        lower = self._plant(0, 0, 0, 8000)
+        upper = self._plant(0, 0, 2000, 8000)
+        self._lay(lower, 4000.0)
+        self._quiet()
+        self._apply()
+
+        self.assertGreater(self._wet_count(lower), 0)
+        self.assertEqual(self._wet_count(upper), 0)
+        mid = self.SPAN // 2
+        self.assertAlmostEqual(lower["grid"]["basin_water"][mid][mid][0], 4000.0, delta=1.0)
+        self.assertAlmostEqual(upper["grid"]["basin_water"][mid][mid][0], 0.0, delta=1.0)
+        self.assertIsNot(
+            lower["grid"]["basin_wet"][mid][mid],
+            upper["grid"]["basin_wet"][mid][mid],
+        )
+
+        self._lay(upper, 5200.0)
+        self._apply()
+        self.assertAlmostEqual(lower["grid"]["basin_water"][mid][mid][0], 4000.0, delta=1.0)
+        self.assertAlmostEqual(upper["grid"]["basin_water"][mid][mid][0], 5200.0, delta=1.0)
+        self.assertGreater(self._wet_count(upper), 0)
+
+        # Same rail height, different layer. The bed noise is sampled at the
+        # sector floor, so the two wet surfaces are not the same field.
+        self._lay(lower, 4000.0)
+        self._lay(upper, 4000.0)
+        self._quiet(basin_valley_noise_amplitude=72)
+        self._apply()
+        gap = 0.0
+        span = len(lower["grid"]["height"])
+        for x in range(span):
+            for y in range(span):
+                if lower["grid"]["basin_wet"][x][y][0] < 0.5:
+                    continue
+                if upper["grid"]["basin_wet"][x][y][0] < 0.5:
+                    continue
+                gap = max(
+                    gap,
+                    abs(
+                        lower["grid"]["height"][x][y][0]
+                        - upper["grid"]["height"][x][y][0]
+                    ),
+                )
+        self.assertGreater(gap, 1.0)
+
+    def test_wet_riverbed_is_not_flat(self):
+
+        sector = self._plant(0, 0)
+        self._lay(sector, 4000.0)
+        self._quiet(basin_valley_noise_amplitude=72)
+        self._apply()
+        wet = self._wet_values(sector)
+        self.assertGreaterEqual(len(wet), 3)
+        self.assertGreater(max(wet) - min(wet), 8.0)
+
+        self._quiet(basin_valley_noise_amplitude=0)
+        self._apply()
+        flat = self._wet_values(sector)
+        self.assertGreaterEqual(len(flat), 3)
+        self.assertLess(max(flat) - min(flat), 0.05)
+        self.assertAlmostEqual(flat[0], 4000.0 - 16.0, delta=0.05)
+
+    def test_linked_edge_carries_the_basin_across(self):
 
         left = self._plant(0, 0)
         right = self._plant(1, 0)
         left["neighbors"] = [False, right["id"], False, False]
         right["neighbors"] = [False, False, False, left["id"]]
-        # A rail down the shared border, so both sectors are in one basin.
-        points = []
-        z = 400.0
-        y = -200.0
-        while y <= self.SIZE * 2 + 200.0:
-            points.append((float(self.SIZE), y, z))
-            y += 80.0
-        lines.sampled_points = points
-
-        heightmap.generate_sector_heightmaps()
-        sectors.merge_edges()
-        basin.apply(self.terrain)
-        debug = basin.last_debug
-        self.assertIsNotNone(debug)
-        settings = debug["settings"]
-        origin_x, origin_y = debug["origin"]
-        cell = debug["cell"]
-        fine = cell / basin._FINE_FACTOR
-
-        def expected(sector, noise_x, noise_y):
-            real_x, real_y = heightmap.convert_noise_to_real_pos(
-                noise_x, noise_y, sector
-            )
-            water = basin._sample(debug["water"], origin_x, origin_y, cell, real_x, real_y)
-            flow = basin._sample(debug["flow"], origin_x, origin_y, cell, real_x, real_y)
-            slope = basin._sample(debug["slope"], origin_x, origin_y, cell, real_x, real_y)
-            distance = basin._sample(
-                debug["distance"], origin_x, origin_y, fine, real_x, real_y
-            )
-            wetness = basin._sample(
-                debug["wetness"], origin_x, origin_y, fine, real_x, real_y
-            )
-            value = basin.height_from_samples(
-                water, distance, wetness, flow, slope, settings
-            )
-            lo, hi = heightmap._node_limits(sector, noise_x, noise_y, self.terrain)
-            return tools_clamp(value, lo, hi), real_x, real_y
+        # Rail only on the left, up against the shared wall.
+        self._lay(left, 4000.0, x0=self.SIZE - 400.0, x1=float(self.SIZE))
+        self._quiet()
+        self._apply()
 
         span = len(left["grid"]["height"])
-        for noise_y in range(span):
-            left_value, left_x, left_y = expected(left, span - 1, noise_y)
-            right_value, right_x, right_y = expected(right, 0, noise_y)
-            self.assertAlmostEqual(left_x, right_x, delta=0.01)
-            self.assertAlmostEqual(left_y, right_y, delta=0.01)
-            self.assertAlmostEqual(
-                left["grid"]["height"][span - 1][noise_y][0], left_value, delta=0.05
-            )
-            self.assertAlmostEqual(
-                right["grid"]["height"][0][noise_y][0], right_value, delta=0.05
-            )
-            self.assertAlmostEqual(left_value, right_value, delta=0.05)
+        mid = span // 2
+        spacing = self.SIZE / (span - 1)
+        self.assertIs(
+            left["grid"]["height"][span - 1][mid],
+            right["grid"]["height"][0][mid],
+        )
+        self.assertIs(
+            left["grid"]["basin_water"][span - 1][mid],
+            right["grid"]["basin_water"][0][mid],
+        )
+        self.assertGreaterEqual(left["grid"]["basin_wet"][span - 1][mid][0], 0.5)
+        self.assertAlmostEqual(
+            right["grid"]["basin_water"][span // 2][mid][0], 4000.0, delta=1.0
+        )
+        shore = right["grid"]["basin_shore"][1][mid][0]
+        self.assertGreater(shore, spacing * 0.5)
+        self.assertLess(shore, spacing * 1.5)
+        expected = 4000.0 - 16.0
+        self.assertAlmostEqual(left["grid"]["height"][span - 2][mid][0], expected, delta=0.05)
+        self.assertAlmostEqual(right["grid"]["height"][1][mid][0], expected, delta=0.05)
 
-        # One step inside each sector is the same world field, not a
-        # sector-local copy that jumps at the border.
-        for noise_x, sector in ((span - 2, left), (1, right)):
-            value, _x, _y = expected(sector, noise_x, span // 2)
-            self.assertAlmostEqual(
-                sector["grid"]["height"][noise_x][span // 2][0], value, delta=0.05
-            )
+    def test_unlinked_wall_still_raises_flow(self):
 
+        sector = self._plant(0, 0)
+        self._quiet(basin_edge_amplitude=1.15, basin_edge_fade=4096)
+        self._apply()
+        span = len(sector["grid"]["basin_flow"])
+        corner = sector["grid"]["basin_flow"][0][0][0]
+        center = sector["grid"]["basin_flow"][span // 2][span // 2][0]
+        self.assertGreater(corner, center + 0.2)
 
-def tools_clamp(value, lo, hi):
+    def _wet_count(self, sector):
 
-    return min(max(value, min(lo, hi)), max(lo, hi))
+        wet = sector["grid"]["basin_wet"]
+        return sum(cell[0] >= 0.5 for row in wet for cell in row)
 
 
 if __name__ == "__main__":
