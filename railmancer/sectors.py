@@ -988,18 +988,19 @@ def _alias_slots(slots, mode):
         grid[x][y] = canonical
 
 
-def share_diagonal_corners():
+def share_diagonal_corners(specs=None):
 
     # N/E/S/W edge merges already alias the corners of sectors that share an
     # edge. The sector that only touches at the corner still has its own list,
     # and that unmatched vertex is the exposed displacement corner. Gather
     # every sector that meets at the point and alias them.
 
-    names = (
-        ("minmap", "highest"),
-        ("maxmap", "lowest"),
-        ("height", "highest"),
-    )
+    if specs is None:
+        specs = (
+            ("minmap", "highest"),
+            ("maxmap", "lowest"),
+            ("height", "highest"),
+        )
     seen = set()
 
     for sector_data in Sectors.values():
@@ -1019,7 +1020,7 @@ def share_diagonal_corners():
 
             diag = Sectors[diag_id]
 
-            for grid_name, mode in names:
+            for grid_name, mode in specs:
 
                 slots = []
                 _remember_corner(slots, sector_data, dx, dy, grid_name)
@@ -1037,25 +1038,34 @@ def share_diagonal_corners():
                 _alias_slots(slots, mode)
 
 
-def merge_edges():
+# Floor, ceiling, and the height field. merge_edges aliases these. The basin
+# passes its own working grids through merge_grids so a river can cross a
+# linked wall without a second copy of this loop.
+_HEIGHT_GRIDS = (
+    ("minmap", "highest"),
+    ("maxmap", "lowest"),
+    ("height", "highest"),
+)
 
-    # having agreed on link status, bind all the edges of the grids to each other
-    # roughly, runs through every grid in the 3 different types of grids, seaches for ones that appear in the neighbor lookup, merges info along the shared edge
+
+def merge_grids(specs):
+
+    # Bind each named grid along linked edges, then the diagonal corner.
+    # "highest" / "lowest" / "even" is only the first combine. Afterwards
+    # both sectors hold the same one-element list, and overwrite_grid writes
+    # the value in place so the alias keeps holding.
+
+    standard = {name for name, _mode in _HEIGHT_GRIDS}
 
     for sector_data in Sectors.values():
 
-        grids_to_unify = [
-            ["minmap", "highest"],
-            ["maxmap", "lowest"],
-            ["height", "highest"],
-        ]
-
-        for grid_to_unify in grids_to_unify:
-            grid = sector_data["grid"].get(grid_to_unify[0])
+        for grid_name, mode in specs:
+            grid = sector_data["grid"].get(grid_name)
 
             if grid is None:
-                print(sector_data, "nono")
-                continue  # Skip if maps are missing
+                if grid_name in standard:
+                    print(sector_data, "nono")
+                continue
 
             size = len(grid)
 
@@ -1069,7 +1079,7 @@ def merge_edges():
                     print(other_id, "popo")
                     continue
 
-                neighbor_grid = neighbor["grid"].get(grid_to_unify[0])
+                neighbor_grid = neighbor["grid"].get(grid_name)
 
                 if neighbor_grid is None:
                     continue
@@ -1088,7 +1098,7 @@ def merge_edges():
                 else:  # dir_key == "W":
                     hook = ([-1], l, [0], l)
 
-                # -1 is the south side 0 is the north side
+                # Second index 0 is south, -1 is north. First index 0 is west.
 
                 for x in range(size):
 
@@ -1097,20 +1107,25 @@ def merge_edges():
                     A = neighbor_grid[hook[0][0]][hook[1][0]][0]
                     B = grid[hook[2][0]][hook[3][0]][0]
 
-                    if grid_to_unify[1] == "highest":
+                    if mode == "highest":
                         C = max(A, B)
 
-                    elif grid_to_unify[1] == "lowest":
+                    elif mode == "lowest":
                         C = min(A, B)
 
-                    elif grid_to_unify[1] == "even":
+                    elif mode == "even":
                         C = (A + B) / 2
 
                     grid[hook[2][0]][hook[3][0]][0] = C
                     neighbor_grid[hook[0][0]][hook[1][0]] = grid[hook[2][0]][hook[3][0]]
 
-    share_diagonal_corners()
+    share_diagonal_corners(specs)
 
+
+def merge_edges():
+
+    # Alias floor, ceiling, and height across linked walls.
+    merge_grids(_HEIGHT_GRIDS)
     tools.stopwatch_click("submodule", "Merge edges complete")
 
 

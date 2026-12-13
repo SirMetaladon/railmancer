@@ -5,10 +5,12 @@ from railmancer import lines, sectors, tools, terrain, cfg, noisefield
 # Grid helpers plus the sector height field.
 # Each grid value lives in a one-element list so sectors.merge_edges can make
 # two sectors share a vertex by sharing the list. The virgin surface is the
-# river basin (basin.py), clamped into this floor/ceiling envelope. The older
-# slope-limited ramp is still here when virgin_terrain is "ramp". Cut-and-fill
-# then cuts channels and fills embankments. Query helpers (query_field,
-# query_alpha) still interpolate those grids.
+# river basin (basin.py): it keeps its own working grids on this same sector,
+# aliases them across linked neighbors, and writes the height grid here.
+# A stacked sector is a separate grid. The older slope-limited ramp is still
+# here when virgin_terrain is "ramp". Cut-and-fill then cuts channels and
+# fills embankments. Query helpers (query_field, query_alpha) still
+# interpolate those grids.
 
 
 def get_four_nearest_noise_values(
@@ -788,9 +790,11 @@ def virgin_terrain_mode(terrain_block=None):
 
 def generate_virgin_terrain():
 
-    # Writes the height grid inside the floor/ceiling envelope. The carve
-    # runs after this and is what cuts channels and fills embankments.
-    # Ramp mode leaves the grid alone; cut-and-fill still builds that surface.
+    # Writes the height grid inside the floor/ceiling envelope. Basin mode
+    # builds that surface on per-sector working grids so a stacked layer does
+    # not inherit the river below it. The carve runs after this and is what
+    # cuts channels and fills embankments. Ramp mode leaves the grid alone;
+    # cut-and-fill still builds that surface.
     global _virgin_written
     _virgin_written = False
     if not _height_grids_present():
