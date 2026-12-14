@@ -60,7 +60,6 @@ HEAD_AHEAD = 16
 CS_DISTANCE = 1024
 MAST_DROP = 16
 HEAD_TOP_Z = 152
-HEAD_LOWER_Z = 96
 # Interlocking masts sit 128 off the local tangent and are never pushed
 # wider. The 16-grid can pull that spot inward, so a station is kept only
 # when the snapped mast still clears. Own-rail clearance is that tangent
@@ -349,8 +348,8 @@ def compile_network(pieces):
     """Cut signaled plain track at switches and build the TP3 tables."""
 
     layout, thrown = _layout_switches(pieces)
-    adj, bridges = _plain_adjacency(pieces, {})
-    chains = _walk_chains(pieces, adj, bridges)
+    adj = _plain_adjacency(pieces)
+    chains = _walk_chains(pieces, adj)
     switch_at = _switches_by_end(pieces, layout)
     blocks = []
     for chain in chains:
@@ -423,7 +422,6 @@ def compile_network(pieces):
     result = {
         "blocks": blocks,
         "signals": signals,
-        "slaves": [],
         "paths": paths,
         "nodes": [_fmt(pos) for pos in node_list],
         "chains": chains_out,
@@ -1100,7 +1098,7 @@ def _walk_dark(pieces, key, origin, budget, seen, inset=0.0, fresh=False):
         if points is None:
             return _walk_dark(pieces, far_key, None, budget, seen, inset, fresh)
         clipped, used = _prefix(points, budget)
-        nodes = _sample_nodes(clipped, piece.get("radius") or 0)
+        nodes = _sample_nodes(clipped)
         if nodes and not (fresh or opened):
             nodes = nodes[1:]
         more, more_skips = _walk_dark(
@@ -1122,33 +1120,19 @@ def _walk_dark(pieces, key, origin, budget, seen, inset=0.0, fresh=False):
             budget,
             seen,
             beyond=True,
-            return_last=False,
             inset=inset,
             fresh=fresh,
         )
     return [], []
 
 
-def _toe_polyline(switch):
-
-    # The toe has no route of its own. A short step along the incoming
-    # heading gives the backoff a direction away from the frog.
-    toe = switch["positions"][0]
-    far = switch["positions"][1]
-    direction = (toe[0] - far[0], toe[1] - far[1], toe[2] - far[2])
-    if _dist(toe, far) < 1:
-        direction = (-1.0, 0.0, 0.0)
-    return [toe, _point_from(toe, direction, max(block_backoff(), 16.0))]
-
-
 def _branch_switch(
-    pieces, switch, arrived_leg, budget, seen, beyond, return_last=False, inset=0.0, fresh=False
+    pieces, switch, arrived_leg, budget, seen, beyond, inset=0.0, fresh=False
 ):
 
     # Arriving on a leg: keep going out the tail. The other leg is the one
     # that runs back to the main, and taking it folds the feeler onto track
     # the walk already left. Arriving at the tail still opens both legs.
-    del return_last
     if arrived_leg in (1, 2):
         return _through_tail(pieces, switch, arrived_leg, budget, seen, beyond, inset, fresh)
     base = _snap_point(switch["positions"][0])
@@ -1159,7 +1143,7 @@ def _branch_switch(
             continue
         # A copy, so this leg's pieces do not hide the other leg's rejoin.
         leg_seen = set(seen)
-        points, radius = _leg_polyline(switch, leg)
+        points = _leg_polyline(switch, leg)[0]
         points, leg_inset, opened = _consume_inset(points, inset)
         if points is None:
             extra, extra_skips = ([], [])
@@ -1172,7 +1156,7 @@ def _branch_switch(
         route_len = _polyline_length(points)
         limit = budget if beyond else max(route_len, budget)
         clipped, used = _prefix(points, limit)
-        nodes = _sample_nodes(clipped, radius)
+        nodes = _sample_nodes(clipped)
         if nodes and not opened:
             nodes = nodes[1:]
         extra = []
@@ -1189,7 +1173,7 @@ def _branch_switch(
 
 def _through_tail(pieces, switch, arrived_leg, budget, seen, beyond, inset=0.0, fresh=False):
 
-    points, radius = _leg_polyline(switch, arrived_leg)
+    points = _leg_polyline(switch, arrived_leg)[0]
     points = list(reversed(points))
     points, inset, opened = _consume_inset(points, inset)
     if points is None:
@@ -1199,7 +1183,7 @@ def _through_tail(pieces, switch, arrived_leg, budget, seen, beyond, inset=0.0, 
     route_len = _polyline_length(points)
     limit = budget if beyond else max(route_len, budget)
     clipped, used = _prefix(points, limit)
-    nodes = _sample_nodes(clipped, radius)
+    nodes = _sample_nodes(clipped)
     if nodes and not (fresh or opened):
         nodes = nodes[1:]
     extra = []
@@ -1256,9 +1240,8 @@ def _cat_walk(nodes, more, more_skips):
     return points, skips
 
 
-def _sample_nodes(points, radius):
+def _sample_nodes(points):
 
-    del radius
     if not points:
         return []
     if len(points) == 1 or _polyline_length(points) < 1:
@@ -1316,18 +1299,6 @@ def _dark_at(pieces, key, seen):
     return plains, switches
 
 
-def _cs_from_leg(pieces, switch, leg, face, anchor):
-
-    extra, _skips = _walk_dark(pieces, switch["ends"][leg], switch, CS_DISTANCE, {id(switch)})
-    polyline = [anchor] + list(extra)
-    point, left = _walk_points(polyline, CS_DISTANCE)
-    if point is None:
-        return _point_from(anchor, face, CS_DISTANCE)
-    if left > 1:
-        point = _point_from(point, face, left)
-    return point
-
-
 def _layout_switches(pieces):
     """Switches with two or three signaled legs get the full mast set.
 
@@ -1363,18 +1334,7 @@ def _leg_polyline(piece, leg):
     return _centerline(fake), _route_radius(piece.get("model") or "", route)
 
 
-def _block_of_owner(blocks, owner):
-
-    if owner is None:
-        return None
-    for block in blocks:
-        for end_index, end in enumerate(block["ends"]):
-            if end["owner"] == owner:
-                return block, end_index
-    return None
-
-
-def _plain_adjacency(pieces, absorbed):
+def _plain_adjacency(pieces):
 
     by_end = {}
     signaled = [
@@ -1394,16 +1354,7 @@ def _plain_adjacency(pieces, absorbed):
             continue
         adj[left].append((left_end, right, right_end))
         adj[right].append((right_end, left, left_end))
-    bridges = {}
-    for links in absorbed.values():
-        for owner, (other, geometry) in links.items():
-            piece_index, end_which = owner
-            other_index, other_end = other
-            if piece_index == other_index:
-                continue
-            adj[piece_index].append((end_which, other_index, other_end))
-            bridges[(piece_index, end_which)] = geometry
-    return adj, bridges
+    return adj
 
 
 def _switches_by_end(pieces, layout):
@@ -1417,7 +1368,7 @@ def _switches_by_end(pieces, layout):
     return found
 
 
-def _walk_chains(pieces, adj, bridges):
+def _walk_chains(pieces, adj):
 
     unused = set(adj)
     chains = []
@@ -1429,13 +1380,11 @@ def _walk_chains(pieces, adj, bridges):
             enter = 0
         chain = []
         current = start
-        incoming = None
         while current is not None and current in unused:
             unused.discard(current)
-            chain.append((current, enter, incoming))
+            chain.append((current, enter))
             nxt = None
             next_enter = None
-            incoming = None
             for end_which, other, other_end in adj[current]:
                 if end_which == enter:
                     continue
@@ -1443,7 +1392,6 @@ def _walk_chains(pieces, adj, bridges):
                     continue
                 nxt = other
                 next_enter = other_end
-                incoming = bridges.get((current, end_which))
                 break
             current = nxt
             enter = next_enter
@@ -1468,17 +1416,15 @@ def _block_from_chain(pieces, chain, switch_at):
 
     segments = []
     polyline = []
-    for piece_index, enter, bridge in chain:
-        if bridge:
-            _extend(polyline, segments, bridge["points"], bridge["radius"])
+    for piece_index, enter in chain:
         pts = _centerline(pieces[piece_index])
         if enter == 1:
             pts = list(reversed(pts))
         _extend(polyline, segments, pts, pieces[piece_index]["radius"])
     if len(polyline) < 2:
         return None
-    first_index, first_enter, _bridge = chain[0]
-    last_index, last_enter, _last_bridge = chain[-1]
+    first_index, first_enter = chain[0]
+    last_index, last_enter = chain[-1]
     finish_which = 1 - last_enter
     into_start = pieces[first_index]["outward"][first_enter]
     into_finish = pieces[last_index]["outward"][finish_which]
@@ -1500,7 +1446,7 @@ def _block_from_chain(pieces, chain, switch_at):
         "polyline": polyline,
         "segments": segments,
         "ends": ends,
-        "pieces": [index for index, _enter, _bridge in chain],
+        "pieces": [index for index, _enter in chain],
     }
 
 
@@ -1725,36 +1671,6 @@ def _regrade(points, z0, z1):
         out.append((point[0], point[1], z0 + (z1 - z0) * (traveled / total)))
     out[-1] = (points[-1][0], points[-1][1], z1)
     return out
-
-
-def _inward_rail(block, end_index, distance):
-
-    points = list(block["polyline"])
-    if end_index == 1:
-        points = list(reversed(points))
-    point, left = _walk_points(points, distance)
-    end = block["ends"][end_index]
-    if point is None:
-        return _point_from(end["pos"], end["into"], distance)
-    if left > 1:
-        direction = end["into"]
-        if len(points) > 1:
-            direction = (
-                points[-1][0] - points[-2][0],
-                points[-1][1] - points[-2][1],
-                points[-1][2] - points[-2][2],
-            )
-        point = _point_from(point, direction, left)
-    return point
-
-
-def _outward_rail(block, end_index, distance):
-
-    # The entrance signal's cab point is out where the train is. The block
-    # polyline points the other way, so this walks one unsignaled piece when
-    # one is there and otherwise keeps the outward heading.
-    end = block["ends"][end_index]
-    return _point_from(end["pos"], _neg(end["into"]), distance)
 
 
 def _walk_points(points, distance):
@@ -2014,15 +1930,6 @@ def _track_segments(pieces):
         else:
             segments.append(_centerline(piece))
     return segments
-
-
-def _on_track(point, segments, clearance=48.0):
-
-    for segment in segments:
-        for left, right in zip(segment, segment[1:]):
-            if _xy_seg_dist(point, left, right) < clearance:
-                return True
-    return False
 
 
 def _end_links(pieces):
@@ -2405,7 +2312,6 @@ def _plant_heads(pieces, blocks, group, feelers):
             heads.append(
                 {
                     "kind": "master",
-                    "role": "interlocking",
                     "interlocking": True,
                     "ordinal": ordinal,
                     "entrance": entrance["port"],
@@ -2415,7 +2321,6 @@ def _plant_heads(pieces, blocks, group, feelers):
                     "slot": slot,
                     "head_offset": offset,
                     "rung": rung,
-                    "route_length": item["length"],
                     "angle": item["angle"],
                     "face": entrance["face"],
                     "guide": entrance["guide"],
@@ -2436,8 +2341,6 @@ def _plant_heads(pieces, blocks, group, feelers):
                     "approach_end": entrance["end_index"],
                     "approach_feeler": entrance["feeler"],
                     "enter_end": dest["end_index"] if dest["block"] is not None else None,
-                    "leg": eleg,
-                    "switch_index": esw,
                     "diverging": slot != 0,
                     "name": "sig_%s_%s_%s_%s" % (esw, eleg, dsw, dleg),
                 }
@@ -2628,7 +2531,6 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
         heads.append(
             {
                 "kind": "master",
-                "role": "interlocking",
                 "interlocking": True,
                 "ordinal": 2 if leaving else 1,
                 "reverse_face": False,
@@ -2655,8 +2557,6 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
                 "approach_end": approach_end,
                 "approach_feeler": approach_feeler,
                 "enter_end": None if leaving else end_index,
-                "leg": end_index,
-                "switch_index": None,
                 "diverging": False,
                 "name": "sig_bd_%s_%s" % (block["number"], which),
             }
