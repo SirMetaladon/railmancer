@@ -170,13 +170,19 @@ def initialize(path: str):
     else:
         configured = settings.get("abs_data_dir")
         CFG["abs_data_dir"] = configured.strip() if isinstance(configured, str) else ""
-    # How far a feeler follows unsignaled track after its standoff. 0 keeps
-    # the lunar-only path with no extra block. block_backoff pulls a block
-    # or feeler end back from each switch or joint. A mast that stands
-    # further out wins, so the detection hull never passes the signal.
+
+    # How far a feeler follows unsignaled track past the switch. 0 keeps the
+    # lunar-only path with no extra block. block_backoff pulls a block end
+    # back from each switch by this many units (256 is four mast offsets).
+    # min_block_length is the detection track left after that backoff at
+    # both ends. A shorter stretch between two sites is one interlocking.
+    # joint_gap is the node-free span between the two signals at a plain
+    # joint. It stays on the 16-unit grid.
     for key, default in (
         ("feeler_length", 2000),
         ("block_backoff", 256),
+        ("min_block_length", 1024),
+        ("joint_gap", 128),
     ):
         try:
             amount = float(CFG.get(key, default))

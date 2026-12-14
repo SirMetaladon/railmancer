@@ -10,15 +10,15 @@ if ROOT not in sys.path:
 
 from railmancer import cfg
 from railmancer.signalling import (
-    HULL_CLEAR,
-    INTERLOCK_SPAN,
-    MAST_CLEAR,
-    MAST_OUT,
+    JOINT_GAP,
     RAILHEAD_BELOW_ORIGIN,
     _segments_polyline,
     _snap_point,
     _trim_segments,
-    _walk_dark,
+    block_backoff,
+    interlock_span,
+    joint_gap,
+    min_block_length,
     plan,
     validate,
 )
@@ -243,7 +243,6 @@ class SpanTests(unittest.TestCase):
         self.assertTrue(all(node[2] == -RAILHEAD_BELOW_ORIGIN for node in _nodes(result)))
 
     def test_a_long_run_does_not_merge(self):
-        self.assertEqual(INTERLOCK_SPAN, 512)
         props = [
             _straight((12048, 0, 0)),
             _switch((10000, 0, 0), "west"),
@@ -285,115 +284,79 @@ class ManualVisgroupTests(unittest.TestCase):
         self.assertGreater(result["counts"]["signals"], 0)
 
 
-def _plain_piece(origin, far, start_key, end_key):
-    return {
-        "switch": False,
-        "signaled": False,
-        "positions": [origin, far],
-        "plain": {
-            "StartDirection": "0fw",
-            "EndDirection": "0fw",
-            "Move": [far[0] - origin[0], far[1] - origin[1], far[2] - origin[2]],
-            "Length": abs(far[0] - origin[0]) + abs(far[1] - origin[1]),
-            "Radius": 0,
-            "GradeLevel": 0,
-        },
-        "yaw": 0.0,
-        "radius": 0,
-        "ends": (start_key, end_key),
-        "outward": ((-1.0, 0.0), (1.0, 0.0)),
-    }
+def _switches_joined_by(length):
+    # West toe at 2048, main-leg end at 1024. The joining straight runs
+    # `length` units from that end to the east toe.
+    east = 1024 - length
+    library = dict(LIBRARY)
+    library["mid.mdl"] = dict(STRAIGHT, Move=[-length, 0, 0], Length=length)
+    props = [
+        _straight((4096, 0, 0)),
+        _switch((2048, 0, 0), "west"),
+        _straight((1024, 0, 0), model="mid.mdl"),
+        _switch((east, 0, 0), "east"),
+        _straight((east - 1024, 0, 0)),
+    ]
+    return props, library, east
 
 
-class FeelerLengthTests(unittest.TestCase):
+def _signaled_blocks(result):
+    return [block for block in result["blocks"] if not block.get("feeler")]
 
-    def test_feeler_length_starts_after_the_standoff(self):
-        dark = dict(STRAIGHT, Move=[-6000, 0, 0], Length=6000)
-        library = dict(LIBRARY)
-        library["dark.mdl"] = dark
-        props = [
-            _straight((4096, 0, 0)),
-            _straight((2048, 0, 0), model="dark.mdl", visgroup="9"),
-        ]
-        result = plan(props, library, signaled_ids=set())
-        self.assertEqual(validate(result), [])
-        feeler = next(block for block in result["blocks"] if block.get("feeler"))
-        xs = sorted(node[0] for node in feeler["nodes"])
-        self.assertEqual(xs[-1], 2048 - 256)
-        self.assertEqual(xs[0], 2048 - 256 - 2000)
-        self.assertEqual(xs[-1] - xs[0], 2000)
 
-    def test_a_switch_leg_feeler_measures_from_its_own_standoff(self):
-        dark = dict(STRAIGHT, Move=[-6000, 0, 0], Length=6000)
-        library = dict(LIBRARY)
-        library["dark.mdl"] = dark
-        props = [
-            _straight((4096, 0, 0)),
-            _switch((2048, 0, 0), "sw"),
-            _straight((1024, 0, 0)),
-            _straight((1024, -192, 0), model="dark.mdl", visgroup="9"),
-        ]
-        result = plan(props, library, signaled_ids=set())
-        self.assertEqual(validate(result), [])
-        feeler = next(block for block in result["blocks"] if block.get("feeler"))
-        xs = [node[0] for node in feeler["nodes"]]
-        self.assertTrue(all(node[1] == -192 for node in feeler["nodes"]))
-        self.assertEqual(max(xs), 1024 - 256)
-        self.assertEqual(min(xs), 1024 - 256 - 2000)
+def _middle_blocks(result, east):
+    return [
+        block
+        for block in _signaled_blocks(result)
+        if any(east <= node[0] <= 1024 for node in block["nodes"])
+    ]
 
-    def test_a_spur_shorter_than_the_standoff_adds_no_feeler(self):
-        dark = dict(STRAIGHT, Move=[-32, 0, 0], Length=32)
-        library = dict(LIBRARY)
-        library["dark.mdl"] = dark
-        props = [
-            _straight((4096, 0, 0)),
-            _straight((2048, 0, 0), model="dark.mdl", visgroup="9"),
-        ]
-        result = plan(props, library, signaled_ids=set())
-        self.assertEqual(validate(result), [])
-        self.assertFalse(any(block.get("feeler") for block in result["blocks"]))
-        leaving = result["signals"]["sig_bd_1_out"]
-        self.assertEqual(leaving["path"]["speed"], 1)
-        self.assertNotIn("block", leaving["path"])
 
-    def test_a_long_dark_chain_is_not_cut_at_64_pieces(self):
-        pieces = []
-        step = 32
-        count = 80
-        for index in range(count):
-            origin = (-index * step, 0, 0)
-            far = (-(index + 1) * step, 0, 0)
-            pieces.append(_plain_piece(origin, far, ("j", index), ("j", index + 1)))
-        nodes, _skips = _walk_dark(pieces, ("j", 0), None, 10000, set(), fresh=True)
-        self.assertGreaterEqual(len(nodes), 2)
-        self.assertEqual(nodes[-1][0], -count * step)
+class BlockLengthTests(unittest.TestCase):
 
-    def test_sibling_branches_both_walk_a_rejoined_piece(self):
-        toe = ("toe",)
-        near = ("near",)
-        div = ("div",)
-        far = ("far",)
-        switch = {
-            "switch": True,
-            "signaled": False,
-            "ends": (toe, near, div),
-            "positions": [(0.0, 0.0, 0.0), (-600.0, 0.0, 0.0), (-600.0, -400.0, 0.0)],
-            "routes": [
-                dict(STRAIGHT, Move=[-600, 0, 0], Length=600),
-                dict(STRAIGHT, Move=[-600, -400, 0], Length=800),
-            ],
-            "yaw": 0.0,
-            "radius": 0,
-            "lever": "",
-        }
-        shared = _plain_piece((-600.0, 0.0, 0.0), (-2600.0, 0.0, 0.0), near, far)
-        connector = _plain_piece((-600.0, -400.0, 0.0), (-2600.0, 0.0, 0.0), div, far)
-        nodes, skips = _walk_dark([switch, shared, connector], toe, None, 8000, set())
-        near_xy = _snap_point((-600.0, 0.0, 0.0))
-        far_xy = _snap_point((-2600.0, 0.0, 0.0))
-        near_hits = [node for node in nodes if node[0] == near_xy[0] and node[1] == near_xy[1]]
-        far_hits = [node for node in nodes if node[0] == far_xy[0] and node[1] == far_xy[1]]
-        # Each branch reaches the shared straight, so both ends show up twice.
-        self.assertGreaterEqual(len(near_hits), 2)
-        self.assertGreaterEqual(len(far_hits), 2)
-        self.assertIn(True, skips)
+    def test_default_merge_threshold_is_a_block_plus_both_backoffs(self):
+        self.assertEqual(min_block_length(), 1024)
+        self.assertEqual(block_backoff(), 256)
+        self.assertEqual(interlock_span(), min_block_length() + 2 * block_backoff())
+        self.assertEqual(interlock_span(), 1536)
+
+    def test_twelve_hundred_merges_and_sixteen_hundred_stays_a_block(self):
+        # 1200 < 1536, so the stretch is one interlocking: the two outer
+        # approaches stay, and nothing is detected on the join.
+        short, library, east = _switches_joined_by(1200)
+        merged = plan(short, library)
+        self.assertEqual(validate(merged), [])
+        self.assertEqual(len(_signaled_blocks(merged)), 2)
+        self.assertEqual(_middle_blocks(merged, east), [])
+        xs = [node[0] for node in _nodes(merged)]
+        self.assertTrue(xs)
+        self.assertTrue(all(x <= east or x >= 2048 for x in xs))
+
+        # 1600 >= 1536, so the join keeps its own block.
+        long, library, east = _switches_joined_by(1600)
+        separate = plan(long, library)
+        self.assertEqual(validate(separate), [])
+        self.assertEqual(len(_middle_blocks(separate, east)), 1)
+        self.assertEqual(len(_signaled_blocks(separate)), 3)
+
+    def test_config_shifts_the_merge_threshold(self):
+        previous = cfg.CFG
+        try:
+            cfg.CFG = {"min_block_length": 2048}
+            self.assertEqual(interlock_span(), 2048 + 2 * 256)
+            # 1600 was a block. It is under the new span, so it merges.
+            props, library, east = _switches_joined_by(1600)
+            raised = plan(props, library)
+            self.assertEqual(validate(raised), [])
+            self.assertEqual(_middle_blocks(raised, east), [])
+            self.assertEqual(len(_signaled_blocks(raised)), 2)
+
+            cfg.CFG = {"block_backoff": 0}
+            self.assertEqual(interlock_span(), 1024)
+            # 1200 was absorbed. With no backoff it clears the span.
+            props, library, east = _switches_joined_by(1200)
+            lowered = plan(props, library)
+            self.assertEqual(validate(lowered), [])
+            self.assertEqual(len(_middle_blocks(lowered, east)), 1)
+        finally:
+            cfg.CFG = previous

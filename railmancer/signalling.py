@@ -8,12 +8,14 @@ Hidden track is already left out of the import.
 
 One signal system covers every site: each signaled switch, and each joint
 where signaled track meets unsignaled track. Sites joined by signaled
-track shorter than ``INTERLOCK_SPAN`` are one interlocking, including a
-single switch. A plain joint is a zero-length interlocking: one exit into
-the signaled block and one into the dark feeler. Each exit places its
-signal ``MAST_OUT`` from the joint, facing away, and the block or feeler
-then retreats past that signal. Nothing else is signaled. A plain end of
-track with no dark track beyond has no signal.
+track shorter than ``interlock_span()`` are one interlocking, including a
+single switch. That length is ``min_block_length`` plus ``block_backoff``
+at each end, so a block that remains has at least ``min_block_length`` of
+detection track after the two standoffs. A plain joint that stands alone
+is a short interlocking ``JOINT_GAP`` long on the signaled side of the
+joint: no nodes in that span, and two signals at its ends facing away
+from each other. Nothing else is signaled. A plain end of track with no
+dark track beyond has no signal.
 
 Each head is its own master and keeps its own path. The aligned route is
 the top head. Diverging routes step down a rung. A head that protects a
@@ -66,8 +68,12 @@ MAST_SCAN = 512.0
 MAST_STEP = 16.0
 RUNG_DROP = 56.0
 ALIGN_DEG = 2.0
-# Sites joined by less signaled track than this are one interlocking.
-INTERLOCK_SPAN = 512.0
+# Shortest detection track a block keeps after block_backoff at each end.
+# interlock_span() adds both of those standoffs and is the merge length.
+MIN_BLOCK_LENGTH = 1024.0
+# Breathing room at a plain joint. The two signals stand this far apart,
+# facing away from the span, and the span has no block nodes.
+JOINT_GAP = 128.0
 # Flat RSG straights and turnouts put their highest rail vertex at local
 # z=-8. The prop origin is that far above the railhead.
 RAILHEAD_BELOW_ORIGIN = 8
@@ -150,7 +156,20 @@ def block_backoff():
     return _setting("block_backoff", BLOCK_BACKOFF)
 
 
-def _exit_standoff(mast_dist):
+def min_block_length():
+
+    return _setting("min_block_length", MIN_BLOCK_LENGTH)
+
+
+def interlock_span():
+
+    # A block between two sites loses block_backoff at each end before
+    # detection starts. A shorter stretch is one interlocking, so what
+    # remains is at least min_block_length of detection track.
+    return min_block_length() + 2.0 * block_backoff()
+
+
+def joint_gap():
 
     # The mast search starts at 64. Unfouled, max(256, 128) restores the
     # old standoff. A mast pushed past 192 pulls the nodes back with it.
@@ -2027,9 +2046,10 @@ def _outward_port(piece, leg):
 def _build_interlockings(pieces, blocks):
 
     # Sites are signaled switches and plain joints where signaled track
-    # meets unsignaled track. Track shorter than INTERLOCK_SPAN merges the
-    # sites it joins. A visgroup named interlocking forces its whole
+    # meets unsignaled track. Track shorter than interlock_span() merges
+    # the sites it joins. A visgroup named interlocking forces its whole
     # connected set, plus any site it touches, into one plant.
+    span = interlock_span()
     parent = {}
 
     def find(item):
@@ -2070,7 +2090,7 @@ def _build_interlockings(pieces, blocks):
             union(("sw", joined[0]), ("sw", other))
     internal = set()
     for bi, block in enumerate(blocks):
-        if _polyline_length(block["polyline"]) >= INTERLOCK_SPAN:
+        if _polyline_length(block["polyline"]) >= span:
             continue
         sites = []
         for ei, end in enumerate(block["ends"]):
