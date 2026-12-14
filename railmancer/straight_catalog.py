@@ -188,21 +188,3 @@ def get_catalog(manifest_path: str | None = None) -> StraightCatalog:
 def reset_catalog() -> None:
     global _CATALOG
     _CATALOG = None
-
-
-def catalog_summary(catalog: StraightCatalog | None = None) -> dict:
-    """Compact view of baked grades / lengths (handy for debugging)."""
-
-    catalog = catalog or get_catalog()
-    out = {}
-    for direction, grades in sorted(catalog.lengths_by_grade.items()):
-        out[direction] = {}
-        for token, lengths in sorted(grades.items()):
-            info = catalog.grade_info[direction][token]
-            out[direction][token] = {
-                "real_grade": info.real_grade,
-                "grade_level": info.grade_level,
-                "rise_per_length": info.rise / info.length if info.length else 0,
-                "lengths": list(lengths),
-            }
-    return out

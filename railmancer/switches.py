@@ -361,20 +361,6 @@ def _increase_layout(before, after, direction):
     }
 
 
-def grid_quantum(direction):
-    """Smallest forward step that keeps both components on the 16-unit grid.
-
-    A 1-in-4 slope moves 4 units sideways per 16 forward, so the props only
-    land on the grid every 64. A 1-in-2 slope lands every 32.
-    """
-
-    if direction in ("1lt", "1rt"):
-        return 64
-    if direction in ("2lt", "2rt"):
-        return 32
-    return 16
-
-
 def _overlapped(before, after, direction):
 
     """One zone that holds every ladder, instead of a merge zone then a split zone.
@@ -691,23 +677,3 @@ def _mark_switches(
         mark(switch["div_track"], div_s)
         lo, hi = sorted((int(origin_s), int(main_s)))
         occupied.setdefault(switch["track"], []).append((lo, hi))
-
-
-def describe_selection():
-    """One chosen model per direction and hand, for the report."""
-
-    rows = []
-    seen = set()
-    for record in _parsed_catalog():
-        key = (record["Direction"], record["hand"])
-        if key in seen or not record["condensed"]:
-            continue
-        try:
-            chosen = select_switch(*key)
-        except SwitchGeometryError:
-            continue
-        if (chosen["Direction"], chosen["hand"]) in seen:
-            continue
-        seen.add((chosen["Direction"], chosen["hand"]))
-        rows.append(chosen)
-    return rows

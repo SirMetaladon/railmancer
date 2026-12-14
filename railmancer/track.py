@@ -644,14 +644,6 @@ def build_track_library(directory, extension):
     tools.stopwatch_click("submodule", "Track Library init complete")
 
 
-def length_to_model_straight(length, direction, gradelevel):
-
-    if direction == "4lt":
-        direction = "4rt"
-
-    return track_straight_cache.get(f"{length}|{direction}", {}).get(gradelevel, "")
-
-
 def _as_routes(track_objects):
 
     # A library entry is either one route dict, the list of route dicts a

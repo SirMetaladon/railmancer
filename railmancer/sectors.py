@@ -910,20 +910,6 @@ def assign_points_to_sectors():
     assigning.finish()
 
 
-def find_closest_point_2d(sector, x, y):
-
-    # convert a sector and X/Y pair into the closest track-point in that sector by 2d distance
-    """
-    Returns the closest 3D point (x, y, z) in the sector to the input x, y.
-    Assumes the sector already has its KDTree built.
-    """
-    if "kdtree" not in sector or sector["kdtree"] is None:
-        return None  # No points to compare
-
-    dist, idx = sector["kdtree"].query((x, y))
-    return dist, sector["kdtree_data"][idx]
-
-
 def get(sector_id, default=None):
     return Sectors.get(sector_id, default)
 
