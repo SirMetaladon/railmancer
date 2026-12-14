@@ -345,8 +345,170 @@ def collect_pieces(props, library, signaled_ids, interlocking_ids=None):
     return pieces
 
 
+def _bezier_data(ent):
+
+    # Same filter as consolidate_straights.rebuild_track_lines, which is
+    # what encode_lines sampled.
+    if not isinstance(ent, dict):
+        return None
+    model = ent.get("mdl")
+    if not model:
+        return None
+    model = str(model).replace("\\", "/")
+    if "trakpak3_rsg" not in model.lower():
+        return None
+    if model in track.track_model_library:
+        data = track.track_model_library[model]
+    else:
+        data = track.process_file(model)
+    if not data:
+        return None
+    return data
+
+
+def _map_track_owners(pieces):
+
+    # Bezier i is the i-th route rebuild_track_lines wrote, in entity
+    # order. A switch is two routes (legs 1 and 2). A plain piece is one.
+    # None means the walks do not agree. "foreign" means this index belongs
+    # to other props, which is how a unit test calls plan() on its own list.
+    piece_by_prop = {}
+    for piece in pieces:
+        prop = piece.get("prop")
+        if prop is None:
+            continue
+        piece_by_prop[id(prop)] = piece
+    if not piece_by_prop:
+        return "foreign"
+    bezier_i = 0
+    found = {}
+    for ent in vmfpy.Entities:
+        data = _bezier_data(ent)
+        if data is None:
+            continue
+        routes = track._as_routes(data)
+        count = len(routes)
+        found[id(ent)] = list(range(bezier_i, bezier_i + count))
+        bezier_i += count
+    if bezier_i != len(lines.Beziers):
+        return None
+    rows = []
+    matched = 0
+    for piece in pieces:
+        prop = piece.get("prop")
+        ids = found.get(id(prop)) if prop is not None else None
+        need = 2 if piece["switch"] else 1
+        if ids is None:
+            rows.append(None)
+            continue
+        if len(ids) < need:
+            return None
+        rows.append(ids[:need])
+        matched += 1
+    if matched == 0:
+        return "foreign"
+    if matched != len(pieces):
+        return None
+    return rows
+
+
+def _emit_route(piece, route, far):
+
+    origin = piece["positions"][0]
+    yaw = piece["yaw"]
+    start = route.get("StartDirection") or "0fw"
+    end = route.get("EndDirection") or start
+    lines.write_bezier_points(
+        origin,
+        far,
+        tools.rot_orth(track.get_heading(start), yaw),
+        tools.rot_orth(track.get_heading(end), yaw + 180),
+        lines.SOURCE_HANDMADE,
+    )
+
+
+def _emit_pieces(pieces):
+
+    lines.Beziers = []
+    for piece in pieces:
+        if piece["switch"]:
+            for leg in (1, 2):
+                _emit_route(piece, piece["routes"][leg - 1], piece["positions"][leg])
+        else:
+            _emit_route(piece, piece["plain"], piece["positions"][1])
+
+
+def _cache_lines(pieces, rows):
+
+    for piece, owners in zip(pieces, rows):
+        piece["_owners"] = list(owners)
+        piece["_lines"] = [list(lines.track_polyline(owner)) for owner in owners]
+
+
+def _ensure_poll_distance():
+
+    # plan() encodes a private copy of the props when the map index is not
+    # the one those props belong to. That path still needs the poll distance.
+    # A test may have written a key into an empty config; keep it.
+    if "line_maximum_poll_point_distance" in cfg.CFG:
+        return
+    extra = dict(cfg.CFG)
+    cfg.initialize(os.path.join(os.path.dirname(__file__), "config.json"))
+    cfg.CFG.update(extra)
+
+
+def _bind_tracks(pieces):
+
+    # Centerlines are the encoded Bezier samples. When plan() is handed a
+    # prop list that is not the encoded map, encode that list for the
+    # duration of the compile and put the previous index back.
+    if not pieces:
+        return lambda: None
+    if lines.track_index_ready():
+        mapped = _map_track_owners(pieces)
+        if mapped is None:
+            raise RuntimeError(
+                "signalling pieces do not line up with the encoded Beziers "
+                "(%d beziers)" % len(lines.Beziers)
+            )
+        if mapped != "foreign":
+            _cache_lines(pieces, mapped)
+            return lambda: None
+    saved = lines.snapshot_track_state()
+    try:
+        _ensure_poll_distance()
+        _emit_pieces(pieces)
+        lines.encode_lines()
+        rows = []
+        cursor = 0
+        for piece in pieces:
+            need = 2 if piece["switch"] else 1
+            rows.append(list(range(cursor, cursor + need)))
+            cursor += need
+        if cursor != len(lines.Beziers):
+            raise RuntimeError("emitted centerlines do not match the pieces")
+        _cache_lines(pieces, rows)
+    except Exception:
+        lines.restore_track_state(saved)
+        raise
+
+    def restore():
+        lines.restore_track_state(saved)
+
+    return restore
+
+
 def compile_network(pieces):
     """Cut signaled plain track at switches and build the TP3 tables."""
+
+    restore = _bind_tracks(pieces)
+    try:
+        return _compile_network(pieces)
+    finally:
+        restore()
+
+
+def _compile_network(pieces):
 
     layout, thrown = _layout_switches(pieces)
     adj, bridges = _plain_adjacency(pieces, {})
@@ -1354,13 +1516,14 @@ def _layout_switches(pieces):
 
 def _leg_polyline(piece, leg):
 
+    # One Bezier per switch route, so the leg is that owner's sample.
+    # The radius is still returned for the callers that unpack it. The node
+    # pass ignores the value, and lines does not store it.
     route = piece["routes"][leg - 1]
-    fake = {
-        "positions": [piece["positions"][0], piece["positions"][leg]],
-        "plain": route,
-        "yaw": piece["yaw"],
-    }
-    return _centerline(fake), _route_radius(piece.get("model") or "", route)
+    cached = piece.get("_lines")
+    if not cached or leg > len(cached):
+        raise RuntimeError("switch leg has no shared centerline")
+    return list(cached[leg - 1]), _route_radius(piece.get("model") or "", route)
 
 
 def _block_of_owner(blocks, owner):
@@ -1675,56 +1838,12 @@ def _prune_aligned(nodes, limit):
 
 def _centerline(piece):
 
-    plain = piece["plain"]
-    origin = piece["positions"][0]
-    far = piece["positions"][1]
-    start_dir = plain.get("StartDirection") or "0fw"
-    end_dir = plain.get("EndDirection") or start_dir
-    yaw = piece["yaw"]
-    start_vec = tools.rot_orth(track.get_heading(start_dir), yaw)
-    end_heading = tools.rot_orth(track.get_heading(end_dir), yaw)
-    if joincheck.canonical_tangent(start_vec) == joincheck.canonical_tangent(end_heading):
-        chord = (far[0] - origin[0], far[1] - origin[1], far[2] - origin[2])
-        if _dist(origin, far) < 1 or joincheck.canonical_tangent(chord) == joincheck.canonical_tangent(
-            start_vec
-        ):
-            return [origin, far]
-    end_vec = tools.rot_orth(track.get_heading(end_dir), yaw + 180)
-    curves = lines.convert_nodes_to_bezier(origin, far, start_vec, end_vec)
-    if not curves:
-        return [origin, far]
-    steps = max(4, int(_dist(origin, far) / 128) + 1)
-    points = []
-    for step in range(steps + 1):
-        point = lines.bezier_3d(step / steps, curves[0])
-        points.append((float(point[0]), float(point[1]), float(point[2])))
-    points[0] = origin
-    points[-1] = far
-    return _regrade(points, float(origin[2]), float(far[2]))
-
-
-def _regrade(points, z0, z1):
-
-    # Bezier t is not distance along the rail, so a graded curve used to
-    # sit high in the middle. Z follows plan distance from one railhead
-    # to the other.
-    if len(points) < 2:
-        return points
-    spans = []
-    total = 0.0
-    for left, right in zip(points, points[1:]):
-        step = math.hypot(right[0] - left[0], right[1] - left[1])
-        spans.append(step)
-        total += step
-    if total < 1e-6:
-        return [(point[0], point[1], z0) for point in points]
-    out = [(points[0][0], points[0][1], z0)]
-    traveled = 0.0
-    for point, step in zip(points[1:], spans):
-        traveled += step
-        out.append((point[0], point[1], z0 + (z1 - z0) * (traveled / total)))
-    out[-1] = (points[-1][0], points[-1][1], z1)
-    return out
+    # The encoded sample for this piece. XY matches the track tree. Z is
+    # linear in bezier t, the same value lines stored, not arc length.
+    cached = piece.get("_lines")
+    if not cached:
+        raise RuntimeError("track piece has no shared centerline")
+    return list(cached[0])
 
 
 def _inward_rail(block, end_index, distance):
@@ -2004,21 +2123,53 @@ def _heading(direction, yaw):
     return _unit(tools.rot_orth(raw, yaw))
 
 
+def _route_owner(piece, route_index):
+
+    owners = piece.get("_owners")
+    if not owners or route_index >= len(owners):
+        return None
+    return owners[route_index]
+
+
 def _track_segments(pieces):
 
     segments = []
+    owners = []
     for piece in pieces:
         if piece["switch"]:
             for leg in (1, 2):
                 segments.append(_leg_polyline(piece, leg)[0])
+                owners.append(_route_owner(piece, leg - 1))
         else:
             segments.append(_centerline(piece))
-    return segments
+            owners.append(_route_owner(piece, 0))
+    return segments, owners
 
 
-def _on_track(point, segments, clearance=48.0):
+def _segments_near(point, segments, owners, limit):
 
-    for segment in segments:
+    # Samples of one Bezier are at most about two poll steps apart, so a
+    # point within ``limit`` of the polyline is inside limit + one poll
+    # step of some sample. A keep or a reject does not change. A clearance
+    # figure can miss a gap wider than that radius.
+    if owners is None or limit is None or not lines.track_index_ready():
+        return segments
+    spacing = float(cfg.get("line_maximum_poll_point_distance"))
+    near = lines.tracks_near(point, float(limit) + spacing)
+    if near is None:
+        return segments
+    chosen = []
+    for segment, owner in zip(segments, owners):
+        if owner is None or owner in near:
+            chosen.append(segment)
+    if len(owners) < len(segments):
+        chosen.extend(segments[len(owners) :])
+    return chosen
+
+
+def _on_track(point, segments, clearance=48.0, owners=None):
+
+    for segment in _segments_near(point, segments, owners, clearance):
         for left, right in zip(segment, segment[1:]):
             if _xy_seg_dist(point, left, right) < clearance:
                 return True
@@ -2809,10 +2960,10 @@ def _line_lateral(point, station, normal):
         float(point[1]) - float(station[1])) * normal[1]
 
 
-def _nearest_other(point, segments, guide):
+def _nearest_other(point, segments, guide, owners=None, limit=None):
 
     best = None
-    for segment in segments:
+    for segment in _segments_near(point, segments, owners, limit):
         if _is_own_rail(segment, guide):
             continue
         for left, right in zip(segment, segment[1:]):
@@ -2821,13 +2972,13 @@ def _nearest_other(point, segments, guide):
     return best
 
 
-def _clearance_of(point, segments, guide, station, normal, minimum):
+def _clearance_of(point, segments, guide, station, normal, minimum, owners=None):
 
     # Own rail: perpendicular distance to the local tangent. Neighboring
     # chords of that same polyline can read a unit short of the offset
     # (sagitta, or 128 minus one ulp) without the mast actually fouling.
     lateral = _line_lateral(point, station, normal)
-    other = _nearest_other(point, segments, guide)
+    other = _nearest_other(point, segments, guide, owners, minimum)
     clearance = lateral if other is None else min(lateral, other)
     ok = lateral >= minimum - CLEAR_EPS and (
         other is None or other >= minimum - CLEAR_EPS
@@ -2853,7 +3004,9 @@ def _aim_normal(tangent, face, reverse, side):
     return aim, normal
 
 
-def _choose_mast_spot(guide, face, segments, reverse=False, inset=None, miss=None, placed=None):
+def _choose_mast_spot(
+    guide, face, segments, reverse=False, inset=None, miss=None, placed=None, owners=None
+):
 
     # Every right-side station, near to far, before any left-side station.
     # A pushed-back right spot therefore beats a nearer left spot.
@@ -2871,7 +3024,7 @@ def _choose_mast_spot(guide, face, segments, reverse=False, inset=None, miss=Non
             )
             snapped = (_snap_component(raw[0]), _snap_component(raw[1]))
             ok, clearance = _clearance_of(
-                snapped, segments, guide, point, normal, MAST_CLEAR
+                snapped, segments, guide, point, normal, MAST_CLEAR, owners
             )
             if not ok:
                 _note_miss(miss, point, clearance)
@@ -2909,7 +3062,15 @@ def _dwarf_head_xys(origin, aim, count):
 
 
 def _choose_dwarf_spot(
-    guide, face, segments, reverse=False, inset=None, head_count=1, miss=None, placed=None
+    guide,
+    face,
+    segments,
+    reverse=False,
+    inset=None,
+    head_count=1,
+    miss=None,
+    placed=None,
+    owners=None,
 ):
 
     # Right side from the exit out to 512, then the left. At each station
@@ -2929,7 +3090,7 @@ def _choose_dwarf_spot(
                 failed = False
                 for xy in _dwarf_head_xys(spot, aim, count):
                     ok, clearance = _clearance_of(
-                        xy, segments, guide, point, normal, DWARF_CLEAR
+                        xy, segments, guide, point, normal, DWARF_CLEAR, owners
                     )
                     worst = clearance if worst is None else min(worst, clearance)
                     if not ok:
@@ -3020,7 +3181,7 @@ def _fail_clearance(entrance, station, clearance, heads, placed=False):
     )
 
 
-def _place_interlocking_group(group, segments):
+def _place_interlocking_group(group, segments, owners=None):
 
     sample = group[0]
     face = sample.get("face") or (1.0, 0.0)
@@ -3031,7 +3192,7 @@ def _place_interlocking_group(group, segments):
     entrance = sample.get("entrance")
     miss = {}
     placed = {}
-    spot = _choose_mast_spot(guide, face, segments, reverse, inset, miss, placed)
+    spot = _choose_mast_spot(guide, face, segments, reverse, inset, miss, placed, owners)
     if spot is not None:
         mast_xy, aim, dist = spot
         yaw = _angle(_yaw_facing(aim))
@@ -3052,7 +3213,7 @@ def _place_interlocking_group(group, segments):
             _seat_head(head)
             head["cs_pos"] = _rail_cs(_cs_along(guide, (mx, my, rail_z), aim, reverse))
         ok, clearance = _clearance_of(
-            (mx, my), segments, guide, placed["station"], placed["normal"], MAST_CLEAR
+            (mx, my), segments, guide, placed["station"], placed["normal"], MAST_CLEAR, owners
         )
         if not ok:
             _fail_clearance(entrance, (mx, my), clearance, len(group), placed=True)
@@ -3066,6 +3227,7 @@ def _place_interlocking_group(group, segments):
         head_count=len(group),
         miss=miss,
         placed=placed,
+        owners=owners,
     )
     if dwarf is None:
         station = miss.get("station")
@@ -3079,7 +3241,7 @@ def _place_interlocking_group(group, segments):
     for head in group:
         head["mast_dist"] = dist
         ok, clearance = _clearance_of(
-            head["pos"], segments, guide, placed["station"], placed["normal"], DWARF_CLEAR
+            head["pos"], segments, guide, placed["station"], placed["normal"], DWARF_CLEAR, owners
         )
         if not ok:
             _fail_clearance(entrance, head["pos"], clearance, len(group), placed=True)
@@ -3146,12 +3308,19 @@ def _nudge_masts(pieces, heads):
     # Every mast walks its approach, right side first, and stays parallel
     # to the local tangent. A miss becomes a dwarf. If that misses too,
     # placement raises instead of planting a foul.
-    segments = _track_segments(pieces)
-    grouped = {}
-    for head in heads:
-        grouped.setdefault(head["mast_key"], []).append(head)
-    for group in grouped.values():
-        _place_interlocking_group(group, segments)
+    restore = None
+    if any("_lines" not in piece for piece in pieces):
+        restore = _bind_tracks(pieces)
+    try:
+        segments, owners = _track_segments(pieces)
+        grouped = {}
+        for head in heads:
+            grouped.setdefault(head["mast_key"], []).append(head)
+        for group in grouped.values():
+            _place_interlocking_group(group, segments, owners)
+    finally:
+        if restore:
+            restore()
 
 
 def _yaw_facing(direction):

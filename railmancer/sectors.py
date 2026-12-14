@@ -1,6 +1,6 @@
 import math, random
 from railmancer import tools, cfg, lines, vmfpy, terrain
-from scipy.spatial import KDTree, cKDTree
+from scipy.spatial import KDTree
 import numpy as np
 
 # Handles the creation and management of Sector objects, how they connect to each other, things related to stitching them together, and anything that takes sector objects instead of just raw grids.
@@ -1428,30 +1428,11 @@ def distance_to_line(pos, sector_data=None):
 
 def _nearest_track_distance():
 
-    # One 3D tree of the track samples as they stand right now. Ground hints
-    # are still staged at this point in the build, so they are not in the tree.
-    # Stacked track stays out of each other's way because the distance is 3D.
-    # encode_lines uses a single far point when the map has no track. That is
-    # not a rail; both sides tie and the second option wins, same as before.
+    # The shared XY index in lines. Ground hints are still staged, so they
+    # are not in that tree. Distance stays 3D, so a track high above does
+    # not count as a neighbor. The no-track placeholder ties at 0.
 
-    points = []
-    for point in lines.get_all_track_points():
-        points.append((float(point[0]), float(point[1]), float(point[2])))
-
-    if not points or points == [(100000.0, 100000.0, 100000.0)]:
-
-        def tied(_pos):
-            return 0.0
-
-        return tied
-
-    tree = cKDTree(points)
-
-    def distance(pos):
-        found, _idx = tree.query((float(pos[0]), float(pos[1]), float(pos[2])))
-        return float(found)
-
-    return distance
+    return lines.distance_to_track
 
 
 def _collapse_kept(side):

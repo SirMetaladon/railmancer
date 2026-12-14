@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 from railmancer import tools, cfg
 
@@ -12,7 +14,19 @@ SOURCE_TRACKHAMMER = "trackhammer"
 
 Beziers: list = []
 sampled_points = []
+# Parallel to sampled_points. The Bezier index that produced the point, or
+# None for the empty-map placeholder and for staged foundation points.
+sampled_owner = []
 staged_points = []
+
+# XY tree of track samples only. Staged points and the no-track placeholder
+# stay out of it. _polylines[owner] is that Bezier's sample, in order.
+_track_tree = None
+_track_owners = []
+_track_points = []
+_polylines = []
+_track_count = 0
+_index_token = None
 
 
 class TaggedBezier(tuple):
@@ -133,12 +147,16 @@ def write_bezier_points(
 
 
 def convert_bezier_to_points(Segment, line_maximum_poll_point_distance):
-    ts = np.linspace(
-        0,
-        1,
-        int(np.linalg.norm(Segment[0] - Segment[3]) / line_maximum_poll_point_distance)
-        + 1,
-    )
+
+    # Both railheads are always in the sample. A chord shorter than the poll
+    # distance used to keep only the start, which is not a polyline.
+    start = np.asarray(Segment[0], dtype=float)
+    end = np.asarray(Segment[3], dtype=float)
+    span = float(np.linalg.norm(start - end))
+    count = int(span / line_maximum_poll_point_distance) + 1
+    if count < 2:
+        count = 2
+    ts = np.linspace(0, 1, count)
 
     return [(bezier_3d(t, Segment)) for t in ts]
 
@@ -151,29 +169,204 @@ def stage_points(more_points):
 
 def insert_staged_points():
 
-    global sampled_points
-    sampled_points += staged_points
+    # Foundations are not track. They join the sample the sector pass reads
+    # and stay out of the track tree.
+    global sampled_points, sampled_owner
+    extra = list(staged_points)
+    if len(sampled_owner) != len(sampled_points):
+        sampled_owner = [None] * len(sampled_points)
+    sampled_points += extra
+    sampled_owner += [None] * len(extra)
+
+
+def _float_point(point):
+
+    return (float(point[0]), float(point[1]), float(point[2]))
+
+
+def _index_fingerprint():
+
+    return (
+        id(Beziers),
+        tuple(id(bezier) for bezier in Beziers),
+        id(sampled_points),
+        _track_count,
+        id(_polylines),
+    )
+
+
+def track_index_ready():
+
+    return _index_token is not None and _index_token == _index_fingerprint()
+
+
+def reset_track_index():
+
+    global sampled_owner, _track_tree, _track_owners, _track_points, _polylines
+    global _track_count, _index_token
+    sampled_owner = []
+    _track_tree = None
+    _track_owners = []
+    _track_points = []
+    _polylines = []
+    _track_count = 0
+    _index_token = None
+
+
+def _rebuild_track_tree():
+
+    global _track_tree, _track_owners, _track_points, _track_count
+    points = []
+    owners = []
+    for point, owner in zip(sampled_points, sampled_owner):
+        if owner is None:
+            continue
+        points.append(_float_point(point))
+        owners.append(int(owner))
+    _track_points = points
+    _track_owners = owners
+    _track_count = len(points)
+    if not points:
+        _track_tree = None
+        return
+    from scipy.spatial import cKDTree
+
+    xy = np.array([(point[0], point[1]) for point in points], dtype=float)
+    _track_tree = cKDTree(xy)
 
 
 def encode_lines():
 
-    global sampled_points
+    global sampled_points, sampled_owner, _polylines, _index_token
 
     line_maximum_poll_point_distance = cfg.get("line_maximum_poll_point_distance")
+    _polylines = []
 
     if not len(Beziers):
         # placeholder value for maps with no track
         sampled_points = [[100000, 100000, 100000]]
+        sampled_owner = [None]
     else:
         sampled_points = []
+        sampled_owner = []
 
-    for Segment in Beziers:
+    for index, Segment in enumerate(Beziers):
 
-        sampled_points += convert_bezier_to_points(
-            Segment, line_maximum_poll_point_distance
-        )
+        poly = [
+            _float_point(point)
+            for point in convert_bezier_to_points(
+                Segment, line_maximum_poll_point_distance
+            )
+        ]
+        sampled_points.extend(poly)
+        sampled_owner.extend([index] * len(poly))
+        _polylines.append(poly)
+
+    _rebuild_track_tree()
+    _index_token = _index_fingerprint()
 
     tools.stopwatch_click("submodule", "Encoded lines done")
+
+
+def snapshot_track_state():
+
+    return (
+        Beziers,
+        sampled_points,
+        sampled_owner,
+        _track_tree,
+        _track_owners,
+        _track_points,
+        _polylines,
+        _track_count,
+        _index_token,
+    )
+
+
+def restore_track_state(saved):
+
+    global Beziers, sampled_points, sampled_owner
+    global _track_tree, _track_owners, _track_points, _polylines
+    global _track_count, _index_token
+    (
+        Beziers,
+        sampled_points,
+        sampled_owner,
+        _track_tree,
+        _track_owners,
+        _track_points,
+        _polylines,
+        _track_count,
+        _index_token,
+    ) = saved
+
+
+def track_tree():
+
+    if not track_index_ready():
+        return None
+    return _track_tree
+
+
+def track_owner(i):
+
+    return sampled_owner[i]
+
+
+def track_polyline(owner):
+
+    return _polylines[owner]
+
+
+def tracks_near(xy, radius):
+
+    # None means the index was not encoded. An empty set means it was, and
+    # no track sample falls in the radius.
+    if not track_index_ready():
+        return None
+    if _track_tree is None:
+        return set()
+    hits = _track_tree.query_ball_point((float(xy[0]), float(xy[1])), float(radius))
+    return {_track_owners[int(hit)] for hit in hits}
+
+
+def distance_to_track(pos):
+
+    # 3D distance to the nearest track sample. The shared tree is XY, so the
+    # nearest XY sample sets a radius and the exact distance is the minimum
+    # 3D length inside it. A point farther in XY cannot be closer in 3D.
+    # The no-track placeholder is not a rail: both sides tie at 0, and the
+    # stand pass keeps the second option.
+    if track_index_ready():
+        if _track_tree is None:
+            return 0.0
+        return _distance_on_index(pos)
+    return _distance_from_raw_samples(pos)
+
+
+def _distance_on_index(pos):
+
+    x, y, z = float(pos[0]), float(pos[1]), float(pos[2])
+    _gap, idx = _track_tree.query((x, y))
+    best = math.dist((x, y, z), _track_points[int(idx)])
+    for hit in _track_tree.query_ball_point((x, y), best + 1e-6):
+        dist = math.dist((x, y, z), _track_points[int(hit)])
+        if dist < best:
+            best = dist
+    return float(best)
+
+
+def _distance_from_raw_samples(pos):
+
+    # Callers that fill sampled_points without encode_lines (stand tests)
+    # still get the old 3D tree, placeholder included.
+    points = [_float_point(point) for point in sampled_points]
+    if not points or points == [(100000.0, 100000.0, 100000.0)]:
+        return 0.0
+    from scipy.spatial import cKDTree
+
+    found, _idx = cKDTree(points).query((float(pos[0]), float(pos[1]), float(pos[2])))
+    return float(found)
 
 
 def get_all_track_points():

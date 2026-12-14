@@ -22,6 +22,7 @@ from railmancer.signalling import (
     MAST_CLEAR,
     RAILHEAD_BELOW_ORIGIN,
     _apply_dwarf,
+    _bind_tracks,
     _centerline,
     _choose_dwarf_spot,
     _choose_mast_spot,
@@ -379,31 +380,35 @@ class DiagonalSidingTests(unittest.TestCase):
         ]
         result = plan(props, library)
         pieces = collect_pieces(props, library, set())
-        segments = []
-        for piece_row in pieces:
-            if piece_row["switch"]:
-                segments.append(_leg_polyline(piece_row, 1)[0])
-                segments.append(_leg_polyline(piece_row, 2)[0])
-            else:
-                segments.append(_centerline(piece_row))
-        heels = [
-            head
-            for head in result["signals"].values()
-            if head["entrance"] in ((1, 1), (1, 2))
-        ]
-        self.assertEqual(len(heels), 2)
-        sides = []
-        direction = (-1.0, 1.0)
-        for head in heels:
-            self.assertFalse(head.get("dwarf"))
-            clearance = _nearest(head["mast"], segments)
-            self.assertGreaterEqual(clearance, MAST_CLEAR - 1e-3)
-            self.assertLess(clearance, MAST_CLEAR + 16.0)
-            origin = head["guide"][0]
-            dx = head["mast"][0] - origin[0]
-            dy = head["mast"][1] - origin[1]
-            sides.append(direction[0] * dy - direction[1] * dx)
-        self.assertLess(sides[0] * sides[1], 0)
+        restore = _bind_tracks(pieces)
+        try:
+            segments = []
+            for piece_row in pieces:
+                if piece_row["switch"]:
+                    segments.append(_leg_polyline(piece_row, 1)[0])
+                    segments.append(_leg_polyline(piece_row, 2)[0])
+                else:
+                    segments.append(_centerline(piece_row))
+            heels = [
+                head
+                for head in result["signals"].values()
+                if head["entrance"] in ((1, 1), (1, 2))
+            ]
+            self.assertEqual(len(heels), 2)
+            sides = []
+            direction = (-1.0, 1.0)
+            for head in heels:
+                self.assertFalse(head.get("dwarf"))
+                clearance = _nearest(head["mast"], segments)
+                self.assertGreaterEqual(clearance, MAST_CLEAR - 1e-3)
+                self.assertLess(clearance, MAST_CLEAR + 16.0)
+                origin = head["guide"][0]
+                dx = head["mast"][0] - origin[0]
+                dy = head["mast"][1] - origin[1]
+                sides.append(direction[0] * dy - direction[1] * dx)
+            self.assertLess(sides[0] * sides[1], 0)
+        finally:
+            restore()
 
     def test_a_dark_curve_is_the_guide_not_a_straight_ray(self):
         straight = {
@@ -471,16 +476,20 @@ class DiagonalSidingTests(unittest.TestCase):
             "Radius": 3072,
             "GradeLevel": 0,
         }
-        curve = _centerline(
-            {
-                "plain": arc,
-                "positions": [(0.0, 0.0, 0.0), (-3072.0, -3072.0, 0.0)],
-                "yaw": 0.0,
-            }
-        )
-        spot = _choose_mast_spot(curve, (-1.0, 0.0), [curve])
-        self.assertIsNotNone(spot)
-        self.assertGreaterEqual(_nearest(spot[0], [curve]), MAST_CLEAR - 1e-3)
+        piece = {
+            "switch": False,
+            "plain": arc,
+            "positions": [(0.0, 0.0, 0.0), (-3072.0, -3072.0, 0.0)],
+            "yaw": 0.0,
+        }
+        restore = _bind_tracks([piece])
+        try:
+            curve = _centerline(piece)
+            spot = _choose_mast_spot(curve, (-1.0, 0.0), [curve])
+            self.assertIsNotNone(spot)
+            self.assertGreaterEqual(_nearest(spot[0], [curve]), MAST_CLEAR - 1e-3)
+        finally:
+            restore()
 
 
 class DwarfPlinthTests(unittest.TestCase):
