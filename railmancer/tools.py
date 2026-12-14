@@ -324,14 +324,6 @@ def scale(val, scale, max):
     return (val * scale) + ((max / 2) * (1 - scale))
 
 
-def nudge(point, direction):
-
-    return (
-        point[0] + direction[0],
-        point[1] + direction[1],
-    )
-
-
 def heuristic_inserter(stack, to_add):
 
     heuristic = to_add[1]

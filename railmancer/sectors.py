@@ -1041,16 +1041,12 @@ def merge_grids(specs):
     # both sectors hold the same one-element list, and overwrite_grid writes
     # the value in place so the alias keeps holding.
 
-    standard = {name for name, _mode in _HEIGHT_GRIDS}
-
     for sector_data in Sectors.values():
 
         for grid_name, mode in specs:
             grid = sector_data["grid"].get(grid_name)
 
             if grid is None:
-                if grid_name in standard:
-                    print(sector_data, "nono")
                 continue
 
             size = len(grid)
@@ -1062,7 +1058,6 @@ def merge_grids(specs):
 
                 neighbor = Sectors.get(other_id)
                 if not neighbor:
-                    print(other_id, "popo")
                     continue
 
                 neighbor_grid = neighbor["grid"].get(grid_name)
@@ -1164,7 +1159,6 @@ def blur_grid(grid_name, iterations, algorithm):
             grid = sector_data["grid"].get(grid_name)
 
             if grid is None:
-                print(sector_data, "nono")
                 continue  # Skip if maps are missing
 
             # spits out a new (identical but processed) grid - does not edit original

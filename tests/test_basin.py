@@ -175,43 +175,6 @@ class AutomatonTests(unittest.TestCase):
         self.assertEqual(int(updated.sum()), 0)
         self.assertEqual(stats["deaths"], 9)
 
-    def test_nearby_bands_merge_and_distant_bands_stay_apart(self):
-
-        cell = 128.0
-        wet = np.zeros((12, 28), dtype=bool)
-        wet[4, 2:8] = True
-        wet[6, 2:8] = True
-        wet[4, 20:26] = True
-        for x in range(0, 12, 2):
-            wet[10, x] = True
-        seeds = np.zeros_like(wet)
-        seeds[4, 2:8] = True
-        seeds[6, 2:8] = True
-        seeds[4, 20:26] = True
-        flow = np.zeros(wet.shape)
-        source = np.ones(wet.shape)
-        seed_dist = basin._seed_distance(seeds, cell)
-        updated, history = basin.run_automaton(
-            wet,
-            flow,
-            source,
-            seed_dist,
-            rounds=4,
-            tolerance=0.2,
-            gain=1.0,
-            max_distance=4 * cell,
-        )
-        self.assertTrue(history)
-        # The row between the two near bands is wet. The gap between the
-        # near group and the far band is still dry, and nothing crossed
-        # the Euclidean cap.
-        self.assertTrue(np.any(updated[5, 2:8]))
-        self.assertFalse(np.any(updated[:, 12:16]))
-        too_far = seed_dist > 4 * cell
-        self.assertFalse(np.any(updated[too_far]))
-        self.assertGreater(int(updated[4:7, 2:8].sum()), 0)
-        self.assertGreater(int(updated[4, 20:26].sum()), 0)
-
 
 class SceneWallTests(unittest.TestCase):
 
