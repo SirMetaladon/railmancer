@@ -22,7 +22,9 @@ if ROOT not in sys.path:
 
 sys.modules.setdefault("turtle", types.ModuleType("turtle"))
 
-from railmancer import cfg, track, vmfpy
+import numpy as np
+
+from railmancer import cfg, lines, track, vmfpy
 from railmancer.signalling import (
     ASPECT_FLASHING,
     ASPECT_GREEN,
@@ -41,11 +43,41 @@ from railmancer.signalling import (
     apply,
     aspect,
     chord_limit,
-    plan,
+    plan as _plan,
     signal_system,
     validate,
     write_files,
 )
+
+
+def _encode_track(props, library):
+
+    if "line_maximum_poll_point_distance" not in cfg.CFG:
+        extra = dict(cfg.CFG)
+        cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
+        cfg.CFG.update(extra)
+    lines.Beziers = []
+    for prop in props:
+        if not isinstance(prop, dict) or "pos" not in prop:
+            continue
+        model = str(prop.get("mdl") or "").replace("\\", "/")
+        data = library.get(model) if isinstance(library, dict) else None
+        if not data:
+            continue
+        ang = prop.get("ang", (0, 0, 0))
+        yaw = float(ang) if isinstance(ang, (int, float)) else float(ang[1])
+        track.add_lines_from_track(
+            np.asarray(prop["pos"], dtype=float), data, yaw, owner=id(prop)
+        )
+    lines.encode_lines()
+
+
+def plan(props, library, signaled_ids=None, interlocking_ids=None):
+
+    _encode_track(props, library)
+    return _plan(
+        props, library, signaled_ids=signaled_ids, interlocking_ids=interlocking_ids
+    )
 
 STRAIGHT = {
     "StartDirection": "0fw",
@@ -516,6 +548,17 @@ class SwitchLayoutTests(unittest.TestCase):
             "yaw": 0,
             "path": {},
         }
+        piece["prop"] = piece
+        _encode_track([], {})
+        lines.Beziers = []
+        lines.write_bezier_points(
+            (0.0, 0.0, 0.0),
+            (800.0, 0.0, 0.0),
+            (1.0, 0.0, 0.0),
+            (-1.0, 0.0, 0.0),
+            owner=id(piece),
+        )
+        lines.encode_lines()
         _nudge_masts([piece], [head])
         self.assertEqual(head["mast"][1], -128)
         self.assertGreater(head["mast"][0], 0)
@@ -744,6 +787,7 @@ class OutputTests(unittest.TestCase):
         vmfpy.Entities = list(props) + [lever]
         directory = tempfile.mkdtemp()
         cfg.CFG["abs_data_dir"] = directory
+        _encode_track(props, LIBRARY)
         result = apply("outmap", props=props, library=LIBRARY)
         self.assertEqual(lever["targetstate"], "1")
         self.assertTrue(

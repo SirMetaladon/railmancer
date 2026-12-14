@@ -675,10 +675,11 @@ def _piece(model):
     return data
 
 
-def add_lines_from_track(pos, track_objects, heading, source=None):
+def add_lines_from_track(pos, track_objects, heading, source=None, owner=None):
 
     # Imported props are the handmade map. write_track and the generated
-    # switches pass trackhammer. A missing source is handmade.
+    # switches pass trackhammer. A missing source is handmade. owner is the
+    # id of the prop this curve belongs to, so a later sample can find it.
     if source is None:
         source = lines.SOURCE_HANDMADE
 
@@ -692,6 +693,7 @@ def add_lines_from_track(pos, track_objects, heading, source=None):
             tools.rot_orth(get_heading(route["StartDirection"]), heading),
             tools.rot_orth(get_heading(route["EndDirection"]), heading + 180),
             source,
+            owner,
         )
 
 

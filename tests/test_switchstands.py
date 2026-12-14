@@ -21,7 +21,7 @@ sys.modules.setdefault("turtle", types.ModuleType("turtle"))
 
 import numpy as np
 
-from railmancer import lines, parser, sectors, tools, track, vmfpy
+from railmancer import cfg, lines, parser, sectors, tools, track, vmfpy
 from railmancer.switches import place_transition
 
 # Other suites replace vmfpy.add_entity and do not put it back.
@@ -46,6 +46,7 @@ class SwitchStandTests(unittest.TestCase):
         lines.sampled_points = []
         lines.staged_points = []
         lines.Beziers = []
+        lines.reset_track_index()
         lines.write_bezier_points = lambda *_args, **_kwargs: None
         track.track_model_library = {}
         track.valid_tracks_cache = {}
@@ -57,10 +58,21 @@ class SwitchStandTests(unittest.TestCase):
         lines.sampled_points = self._sampled
         lines.staged_points = self._staged
         lines.Beziers = self._beziers
+        lines.reset_track_index()
         lines.write_bezier_points = self._write_bezier
         track.track_model_library = self._library
         track.valid_tracks_cache = self._cache
         track.create_straight = self._create_straight
+
+    def _encode_points(self, points):
+
+        if "line_maximum_poll_point_distance" not in cfg.CFG:
+            cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
+        lines.Beziers = []
+        for point in points:
+            end = (float(point[0]) + 1.0, float(point[1]), float(point[2]))
+            self._write_bezier(point, end, (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0))
+        lines.encode_lines()
 
     def test_collapse_picks_the_side_away_from_track_and_ignores_hints(self):
 
@@ -68,7 +80,7 @@ class SwitchStandTests(unittest.TestCase):
         far = (0.0, -100.0, 0.0)
         # Track sits next to the first option. A hint sits on the second.
         # Counting the hint would make the first option the farther one.
-        lines.sampled_points = [(0.0, 90.0, 0.0)]
+        self._encode_points([(0.0, 90.0, 0.0)])
         lines.staged_points = [far]
         vmfpy.add_entity(
             [
@@ -87,7 +99,7 @@ class SwitchStandTests(unittest.TestCase):
         # A flat distance would keep the second option.
         first = (0.0, 50.0, 0.0)
         second = (0.0, -50.0, 0.0)
-        lines.sampled_points = [(0.0, 40.0, 1000.0), (0.0, -80.0, 0.0)]
+        self._encode_points([(0.0, 40.0, 1000.0), (0.0, -80.0, 0.0)])
         vmfpy.add_entity(
             [
                 ["collapse", first, second],
@@ -104,7 +116,8 @@ class SwitchStandTests(unittest.TestCase):
         # placeholder as if it were rail would keep this one.
         first = (-100000.0, -100000.0, 0.0)
         second = (100000.0, 100000.0, 0.0)
-        lines.sampled_points = [[100000, 100000, 100000]]
+        lines.Beziers = []
+        self._encode_points([])
         vmfpy.add_entity(
             [
                 ["collapse", first, second],
@@ -199,7 +212,7 @@ class SwitchStandTests(unittest.TestCase):
         self.assertTrue(np.allclose(stand[0][1], expected))
 
         # Track on the first stand, hint on the second. Collapse keeps the second.
-        lines.sampled_points = [tuple(float(value) for value in stand[0][1])]
+        self._encode_points([tuple(float(value) for value in stand[0][1])])
         lines.staged_points = [tuple(float(value) for value in stand[0][2])]
         sectors.collapse_quantum_switchstands()
         collapsed = vmfpy.get_entities()

@@ -4,11 +4,13 @@ import os
 import sys
 import unittest
 
+import numpy as np
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from railmancer import cfg
+from railmancer import cfg, lines, track
 from railmancer.signalling import (
     HULL_CLEAR,
     JOINT_GAP,
@@ -22,9 +24,39 @@ from railmancer.signalling import (
     interlock_span,
     joint_gap,
     min_block_length,
-    plan,
+    plan as _plan,
     validate,
 )
+
+
+def _encode_track(props, library):
+
+    if "line_maximum_poll_point_distance" not in cfg.CFG:
+        extra = dict(cfg.CFG)
+        cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
+        cfg.CFG.update(extra)
+    lines.Beziers = []
+    for prop in props:
+        if not isinstance(prop, dict) or "pos" not in prop:
+            continue
+        model = str(prop.get("mdl") or "").replace("\\", "/")
+        data = library.get(model) if isinstance(library, dict) else None
+        if not data:
+            continue
+        ang = prop.get("ang", (0, 0, 0))
+        yaw = float(ang) if isinstance(ang, (int, float)) else float(ang[1])
+        track.add_lines_from_track(
+            np.asarray(prop["pos"], dtype=float), data, yaw, owner=id(prop)
+        )
+    lines.encode_lines()
+
+
+def plan(props, library, signaled_ids=None, interlocking_ids=None):
+
+    _encode_track(props, library)
+    return _plan(
+        props, library, signaled_ids=signaled_ids, interlocking_ids=interlocking_ids
+    )
 
 STRAIGHT = {
     "StartDirection": "0fw",
