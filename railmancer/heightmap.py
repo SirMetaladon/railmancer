@@ -1058,31 +1058,6 @@ def query_field(field, position, sector_data=None) -> float:
         return height
 
 
-def curb_noise(v):
-    """if v < -curb_start:
-        residual = (v + curb_start) * (curb_width)
-        return -curb_start + residual
-
-    elif v > curb_start:
-        residual = (v - curb_start) * (curb_width)
-        return curb_start + residual
-    else:
-        return v"""
-    if v > 0.5 or v < -0.5:
-        return -v
-    else:
-        return v
-
-
-def sample_realspace_noise(position):
-
-    # Surface grit. The big mountain shape is the "mountain" field; this is
-    # the small roughness added on top of the ramp. Kept as a function because
-    # older call sites asked for "the" realspace noise.
-    x, y, z = position
-    return noisefield.sample_named(terrain.get(), "detail", x, y, z)
-
-
 def height_sample(real_x, real_y, samples, radius, sector_data) -> list[float]:
 
     guess_z = query_field("height", (real_x, real_y, 0), sector_data)

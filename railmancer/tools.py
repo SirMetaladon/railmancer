@@ -271,17 +271,6 @@ def rot_orth(v, turns):
         return np.array([y, -x, z])
 
 
-def is_same(v1, v2):
-    for entry in range(len(v1)):
-        try:
-            if round(v1[entry]) != round(v2[entry]):
-                return False
-        except:
-            return False
-
-    return True
-
-
 def extract(Dict, ToInvestigate, LookingFor, Default):
 
     Output = []
@@ -323,13 +312,6 @@ def linterp(a, b, x):
     return a * (1 - x) + b * x
 
 
-def blind_add(Dict, Key, Payload):
-
-    Object = Dict.get(Key, [])
-    Object += [Payload]
-    Dict[Key] = Object
-
-
 def clamped(val, limit, limit2):
 
     Top = max(limit, limit2)
@@ -342,47 +324,6 @@ def scale(val, scale, max):
     return (val * scale) + ((max / 2) * (1 - scale))
 
 
-def nudge(point, direction):
-
-    return (
-        point[0] + direction[0],
-        point[1] + direction[1],
-    )
-
-
-def quadnudge(point, length):
-
-    return [
-        nudge(point, [length, 0]),
-        nudge(point, [-length, 0]),
-        nudge(point, [0, length]),
-        nudge(point, [0, -length]),
-    ]
-
-
-def merge_grids(center, left, right, up, down, fill_value=True):
-    N = len(center)  # Each sub-grid is N x N
-    merged_size = 3 * N  # Final grid will be 3N x 3N
-
-    # Initialize the full grid with the fill_value
-    merged = [[fill_value] * merged_size for _ in range(merged_size)]
-
-    # Helper function to insert a grid into a position
-    def insert_grid(target, source, x_offset, y_offset):
-        for i in range(N):
-            for j in range(N):
-                target[x_offset + i][y_offset + j] = source[i][j]
-
-    # Place the 5 known grids into the merged grid
-    insert_grid(merged, center, N, N)
-    insert_grid(merged, left, 0, N)
-    insert_grid(merged, right, 2 * N, N)
-    insert_grid(merged, down, N, 0)
-    insert_grid(merged, up, N, 2 * N)
-
-    return merged  # The fully merged grid
-
-
 def heuristic_inserter(stack, to_add):
 
     heuristic = to_add[1]
@@ -391,14 +332,6 @@ def heuristic_inserter(stack, to_add):
             stack.insert(index, to_add)
             return
     stack.append(to_add)
-
-
-def round_to_multiple(value, snapto, mode):
-
-    if mode == "floor":
-        return math.floor(value / snapto) * snapto
-    else:
-        return round(value / snapto) * snapto
 
 
 def within2d(tuple2d, range):
@@ -463,10 +396,6 @@ def tuple_to_range_list(bounds: tuple[int, int], IsReversed: bool) -> list[int]:
     begin, end = (stop, start) if IsReversed else (start, stop)
 
     return list(range(-begin, end + 1))
-
-
-def split_into_parts(number, n_parts):
-    return np.linspace(0, number, n_parts + 1)[1:]
 
 
 def reset_shared_state():

@@ -238,7 +238,6 @@
         "track_cluster_distance": 200,
         "track_cluster_height": 64,
         "track_carve_count": 3,
-        "too_steep_alpha": 0.75,
         "ballast_alpha_distance": 400,
         "height_track_to_terrain": -35,
         "maximum_models_per_1kx1k": 5,
@@ -482,7 +481,6 @@
             "seed_offset": 47
           }
         },
-        "too_steep_alpha": 0.75,
         "alpha_multiplier": 1,
         "ballast_alpha_distance": 150,
         

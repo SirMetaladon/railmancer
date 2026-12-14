@@ -288,39 +288,6 @@ def automaton_step(
     }
 
 
-def run_automaton(
-    wet,
-    flow,
-    source,
-    seed_dist,
-    rounds,
-    tolerance,
-    gain,
-    max_distance,
-    birth_budget=None,
-    prefer="neighbors",
-):
-
-    current = np.asarray(wet, dtype=bool).copy()
-    history = []
-    for index in range(int(rounds)):
-        current, stats = automaton_step(
-            current,
-            flow,
-            source,
-            seed_dist,
-            tolerance,
-            gain,
-            max_distance,
-            birth_budget=birth_budget,
-            prefer=prefer,
-        )
-        stats = dict(stats)
-        stats["round"] = index + 1
-        history.append(stats)
-    return current, history
-
-
 def _local_source(flow, seeds, blur):
 
     # Normalized blur of the seed cells' own flow. A cell with no seed
@@ -335,16 +302,6 @@ def _local_source(flow, seeds, blur):
     mask = cover > 1.0e-6
     source[mask] = total[mask] / cover[mask]
     return source
-
-
-def _seed_distance(seeds, cell):
-
-    # Distance of every cell to the nearest original seed, in map units.
-    # Seeds themselves are 0. An empty mask is "infinitely far".
-    if not np.any(seeds):
-        return np.full(seeds.shape, np.inf)
-    pixels = ndimage.distance_transform_edt(~seeds)
-    return pixels * float(cell)
 
 
 def _flow_and_slope(terrain_block, settings, xx, yy, edge_dist, z=0.0):
