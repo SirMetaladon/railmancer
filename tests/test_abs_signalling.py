@@ -159,7 +159,7 @@ def _nodes(result):
 
 
 def _at(result, x, y, z):
-    pool = list(result["signals"].values()) + list(result["slaves"])
+    pool = list(result["signals"].values())
     return next(head for head in pool if head["pos"] == (x, y, z))
 
 
@@ -226,7 +226,6 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertEqual(result["counts"]["blocks"], 3)
         self.assertEqual(result["thrown_levers"], set())
         self.assertEqual(len(result["signals"]), 4)
-        self.assertEqual(result["slaves"], [])
         self.assertFalse(any("_out" in name for name in result["signals"]))
         for head in result["signals"].values():
             self.assertEqual(head["kind"], "master")
@@ -292,7 +291,6 @@ class SwitchLayoutTests(unittest.TestCase):
         ]
         result = plan(props, library)
         self.assertEqual(validate(result), [])
-        self.assertEqual(result["slaves"], [])
         heads = list(result["signals"].values())
         top = next(head for head in heads if head["entrance"] == (1, 0) and not head["diverging"])
         lower = next(head for head in heads if head["entrance"] == (1, 0) and head["diverging"])
@@ -319,7 +317,6 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertEqual(validate(result), [])
         self.assertEqual(result["thrown_levers"], set())
         self.assertEqual(sum(1 for block in result["blocks"] if block.get("feeler")), 1)
-        self.assertEqual(result["slaves"], [])
         yard = next(
             head
             for head in result["signals"].values()
@@ -342,7 +339,6 @@ class SwitchLayoutTests(unittest.TestCase):
         props[2]["visgroup"] = "9"
         result = plan(props, LIBRARY, signaled_ids=set())
         self.assertEqual(result["thrown_levers"], {"switch_1"})
-        self.assertEqual(result["slaves"], [])
         self.assertTrue(any(block.get("feeler") for block in result["blocks"]))
         self.assertEqual(validate(result), [])
 

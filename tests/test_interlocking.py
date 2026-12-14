@@ -153,7 +153,7 @@ class PlantTests(unittest.TestCase):
 
     def setUp(self):
         self.result = plan(_plant(), _LIBRARY)
-        self.heads = list(self.result["signals"].values()) + list(self.result["slaves"])
+        self.heads = list(self.result["signals"].values())
 
     def _at(self, entrance):
         return [head for head in self.heads if _PORT[head["entrance"]] == entrance]
@@ -213,7 +213,6 @@ class PlantTests(unittest.TestCase):
         self.assertEqual(placed("A", "L")["mast"], placed("A", "M")["mast"])
 
     def test_every_head_is_its_own_master(self):
-        self.assertEqual(self.result["slaves"], [])
         self.assertTrue(self.heads)
         for head in self.heads:
             self.assertEqual(head["kind"], "master")
