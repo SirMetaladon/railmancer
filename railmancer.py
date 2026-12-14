@@ -370,18 +370,11 @@ def main():
 
     # Needs the sectors and the height grids. Leaves props. Safe to leave commented out.
     # For each sector, apply the scattering algorithm that places trees, rocks, bushes, etc.
-    # with tools.stage("Scattering props"):
-    # compile.scatter_placables()
+    with tools.stage("Scattering props"):
+        compile.scatter_placables()
 
-    """points = lines.get_all_track_points()
-    for entry in points:
-        vmfpy.frog(entry)
-
-    # Places Frogs at all track-points around the map, for debugging purposes.
-    tools.stopwatch_click("submodule", "Frogging the Track, done")"""
-
-    # with tools.stage("Adding the light"):
-    # vmfpy.add_light_environment()
+    with tools.stage("Adding the light"):
+        vmfpy.add_light_environment()
 
     # Needs the fitted sectors. Leaves shed brushes. Safe to comment out.
     # Sheds sit in columns the fitted sectors left open, including stacked
@@ -389,13 +382,6 @@ def main():
     if cfg.get("build_sheds_enabled"):
         with tools.stage("Building sheds"):
             build_sheds.apply()
-
-    # Needs a hammer search. Prints nothing if that stage was commented out.
-    # A dead or capped search still writes the longest stub. Say so in the
-    # same breath as the file, after the sector log has scrolled past the
-    # first warning.
-    trackhammer.announce_incomplete()
-    trackhammer.print_travel_summary()
 
     # Needs the brushes and entities left above. Leaves the VMF file.
     # Compile brush, entity, and brushentity data into a VMF text file and save.
