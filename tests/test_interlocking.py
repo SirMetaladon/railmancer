@@ -14,6 +14,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+import numpy as np
+
+from railmancer import cfg, lines, track
 from railmancer.track import move_in_trackspace
 from railmancer.signalling import (
     DWARF_ALONG,
@@ -33,9 +36,39 @@ from railmancer.signalling import (
     _seat_head,
     _xy_seg_dist,
     collect_pieces,
-    plan,
+    plan as _plan,
     validate,
 )
+
+
+def _encode_track(props, library):
+
+    if "line_maximum_poll_point_distance" not in cfg.CFG:
+        extra = dict(cfg.CFG)
+        cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
+        cfg.CFG.update(extra)
+    lines.Beziers = []
+    for prop in props:
+        if not isinstance(prop, dict) or "pos" not in prop:
+            continue
+        model = str(prop.get("mdl") or "").replace("\\", "/")
+        data = library.get(model) if isinstance(library, dict) else None
+        if not data:
+            continue
+        ang = prop.get("ang", (0, 0, 0))
+        yaw = float(ang) if isinstance(ang, (int, float)) else float(ang[1])
+        track.add_lines_from_track(
+            np.asarray(prop["pos"], dtype=float), data, yaw, owner=id(prop)
+        )
+    lines.encode_lines()
+
+
+def plan(props, library, signaled_ids=None, interlocking_ids=None):
+
+    _encode_track(props, library)
+    return _plan(
+        props, library, signaled_ids=signaled_ids, interlocking_ids=interlocking_ids
+    )
 
 
 def _route(move):
@@ -470,13 +503,16 @@ class DiagonalSidingTests(unittest.TestCase):
             "Radius": 3072,
             "GradeLevel": 0,
         }
-        curve = _centerline(
-            {
-                "plain": arc,
-                "positions": [(0.0, 0.0, 0.0), (-3072.0, -3072.0, 0.0)],
-                "yaw": 0.0,
-            }
-        )
+        prop = {"mdl": "arc.mdl", "pos": (0.0, 0.0, 0.0), "ang": (0, 0, 0)}
+        piece = {
+            "switch": False,
+            "plain": arc,
+            "positions": [(0.0, 0.0, 0.0), (-3072.0, -3072.0, 0.0)],
+            "yaw": 0.0,
+            "prop": prop,
+        }
+        _encode_track([prop], {"arc.mdl": arc})
+        curve = _centerline(piece)
         spot = _choose_mast_spot(curve, (-1.0, 0.0), [curve])
         self.assertIsNotNone(spot)
         self.assertGreaterEqual(_nearest(spot[0], [curve]), MAST_CLEAR - 1e-3)

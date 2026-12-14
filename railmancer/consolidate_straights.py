@@ -771,7 +771,7 @@ def rebuild_track_lines(entities=None):
             source = lines.SOURCE_TRACKHAMMER
         else:
             source = lines.SOURCE_HANDMADE
-        track.add_lines_from_track(pos, data, yaw, source)
+        track.add_lines_from_track(pos, data, yaw, source, owner=id(ent))
 
 
 def consolidate_inplace(*, smooth_grade: bool = False) -> ConsolidateStats:

@@ -67,6 +67,7 @@ class MarkerTests(unittest.TestCase):
         vmfpy.base_map = None
         lines.sampled_points = []
         lines.Beziers = []
+        lines.reset_track_index()
         track.track_model_library = {}
         track.valid_tracks_cache = {}
         cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
@@ -79,6 +80,7 @@ class MarkerTests(unittest.TestCase):
             vmfpy.ID = self._id
         lines.sampled_points = self._sampled
         lines.Beziers = self._beziers
+        lines.reset_track_index()
         track.track_model_library = self._library
         track.valid_tracks_cache = self._cache
 
@@ -163,7 +165,11 @@ class MarkerTests(unittest.TestCase):
         for x in range(-70000, 1000, 200):
             points.append((float(x), 0.0, 5.0))
             points.append((float(x), float(parallel_y), 5.0))
-        lines.sampled_points = points
+        lines.Beziers = []
+        for point in points:
+            end = (float(point[0]) + 1.0, float(point[1]), float(point[2]))
+            lines.write_bezier_points(point, end, (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0))
+        lines.encode_lines()
 
     def _mile_of_track(self):
 
@@ -305,7 +311,14 @@ class MarkerTests(unittest.TestCase):
         self.assertEqual(len(pair[1]), 5)
         self.assertEqual(len(pair[2]), 5)
         # First option is yaw 90. The rail sits on the other option.
-        lines.sampled_points = [(-100.0, 0.0, 5.0)]
+        lines.Beziers = []
+        lines.write_bezier_points(
+            (-100.0, 0.0, 5.0),
+            (-99.0, 0.0, 5.0),
+            (1.0, 0.0, 0.0),
+            (-1.0, 0.0, 0.0),
+        )
+        lines.encode_lines()
         dropped = [ent["pos"] for ent in pair[2]]
         sectors.collapse_quantum_switchstands()
         posts = [
