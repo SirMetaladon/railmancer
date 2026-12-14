@@ -8,16 +8,22 @@ Hidden track is already left out of the import.
 
 One signal system covers every site: each signaled switch, and each joint
 where signaled track meets unsignaled track. Sites joined by signaled
-track shorter than ``INTERLOCK_SPAN`` are one interlocking, including a
-single switch. A plain joint that stands alone is a short interlocking
-``JOINT_GAP`` long on the signaled side of the joint: no nodes in that
-span, and two signals at its ends facing away from each other. Nothing
-else is signaled. A plain end of track with no dark track beyond has no
-signal.
+track shorter than ``interlock_span()`` are one interlocking, including a
+single switch. That length is ``min_block_length`` plus ``block_backoff``
+at each end, so a block that remains has at least ``min_block_length`` of
+detection track after the two standoffs. A plain joint that stands alone
+is a short interlocking ``JOINT_GAP`` long on the signaled side of the
+joint: no nodes in that span, and two signals at its ends facing away
+from each other. Nothing else is signaled. A plain end of track with no
+dark track beyond has no signal.
 
 Each head is its own master and keeps its own path. The aligned route is
 the top head. Diverging routes step down a rung. A head that protects a
 block which merely ends shows green. Lunar is the path into a feeler.
+An interlocking head leaves its own switchlist empty, so every head on
+the mast stays lit and shows that block or feeler. The route is kept on
+the head for the signal upstream: a block that ends at a multi-head mast
+gets one path per head there, then an empty path that still matches.
 
 Aspects, in order: red when the block ahead is occupied; lunar when the
 path leaves the network; yellow when the next signal is red or lunar;
@@ -43,6 +49,9 @@ from railmancer import cfg, joincheck, lines, settings, tools, track, vmfparse, 
 
 # Half of hull_lw (96). A chord inside this still covers the rail center.
 HULL_HALF_WIDTH = 48
+# One grid step past that hull. A node this far beyond the signal keeps a
+# snapped hull from poking out past the mast.
+HULL_CLEAR = HULL_HALF_WIDTH + 16
 NODE_CHORD_DEVIATION = 32
 FEELER_LENGTH = 2000
 BLOCK_BACKOFF = 256
@@ -66,8 +75,9 @@ MAST_SCAN = 512.0
 MAST_STEP = 16.0
 RUNG_DROP = 56.0
 ALIGN_DEG = 2.0
-# Sites joined by less signaled track than this are one interlocking.
-INTERLOCK_SPAN = 512.0
+# Shortest detection track a block keeps after block_backoff at each end.
+# interlock_span() adds both of those standoffs and is the merge length.
+MIN_BLOCK_LENGTH = 1024.0
 # Breathing room at a plain joint. The two signals stand this far apart,
 # facing away from the span, and the span has no block nodes.
 JOINT_GAP = 128.0
@@ -96,6 +106,7 @@ MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl"
 BRACKET_SINGLE = "models/trakpak3_us/signals/generic/bracket_1_single.mdl"
 SYSTEM_NAME = "abs"
 SIGNAL_TYPE = "rx"
+DWARF_SIGNAL_TYPE = "dwarf_rx"
 # Color bodygroup, applied by Trakpak3 as SetBodygroup(1, n) because the
 # exploded bg string is 1-indexed. Order is the rx.mdl Color submodels.
 _BODY = {
@@ -104,6 +115,17 @@ _BODY = {
     ASPECT_YELLOW: "4",
     ASPECT_FLASHING: "5",
     ASPECT_GREEN: "6",
+}
+# dwarf_rx.mdl splits the color across two lenses. Bodygroup 1 is only the
+# red lens (off=0, red=1; 3-7 are off). Bodygroup 2 is the other lens
+# (0-2 off, lun=3, yel=4, yel_fl=5, grn=6, grn_fl=7). Trakpak3 splits the
+# bg string on spaces into SetBodygroup(1, n1), SetBodygroup(2, n2).
+_DWARF_BODY = {
+    ASPECT_RED: "1 0",
+    ASPECT_LUNAR: "0 3",
+    ASPECT_YELLOW: "0 4",
+    ASPECT_FLASHING: "0 5",
+    ASPECT_GREEN: "0 6",
 }
 
 SIGNALED_VISGROUP_NAME = "signaled"
@@ -140,11 +162,24 @@ def block_backoff():
     return _setting("block_backoff", BLOCK_BACKOFF)
 
 
+def min_block_length():
+
+    return _setting("min_block_length", MIN_BLOCK_LENGTH)
+
+
+def interlock_span():
+
+    # A block between two sites loses block_backoff at each end before
+    # detection starts. A shorter stretch is one interlocking, so what
+    # remains is at least min_block_length of detection track.
+    return min_block_length() + 2.0 * block_backoff()
+
+
 def joint_gap():
 
-    # The span is a length of rail, so a configured value stays on the
-    # 16-unit grid the mast and the block end already use.
-    return float(_snap_component(_setting("joint_gap", JOINT_GAP)))
+    # The mast search starts at 64. Unfouled, max(256, 128) restores the
+    # old standoff. A mast pushed past 192 pulls the nodes back with it.
+    return max(block_backoff(), float(mast_dist) + HULL_CLEAR)
 
 
 def _setting(key, default):
@@ -327,22 +362,25 @@ def compile_network(pieces):
         block["name"] = f"block_sq_{number}"
         block["number"] = number
         block["id"] = number - 1
-    # Open the plain-joint span before any mast guide is copied, so a
-    # switch on the other end of a long block still sees the shortened rail
-    # and cannot stand past the new end.
-    _open_plain_joints(pieces, blocks)
-
+    # Place every mast on the full approach, then pull the block or feeler
+    # back past it. Doing the retreat first would move the guide the mast
+    # measures from.
     feelers = []
     heads = []
     for group in groups:
         heads.extend(_signal_group(pieces, blocks, group, feelers))
+    _nudge_masts(pieces, heads)
+    _retreat_exits(pieces, heads, feelers)
     used_feelers = {
         id(head["path"]["feeler"])
         for head in heads
         if head["path"].get("feeler") is not None
     }
-    feelers = [feeler for feeler in feelers if id(feeler) in used_feelers]
-    _nudge_masts(pieces, heads)
+    feelers = [
+        feeler
+        for feeler in feelers
+        if id(feeler) in used_feelers and len(feeler.get("nodes") or []) >= 2
+    ]
     _name_feelers(blocks, feelers)
     _bind_feelers(heads)
     blocks.extend(feelers)
@@ -354,7 +392,7 @@ def compile_network(pieces):
     for head in heads:
         head["kind"] = "master"
         signals[head["name"]] = head
-        paths[head["name"]] = [head["path"]]
+        paths[head["name"]] = list(head["paths"])
 
     node_index = {}
     node_list = []
@@ -457,14 +495,8 @@ def signal_system():
         "sysname": SYSTEM_NAME,
         "panels": {"nodes": _logic_graph()},
         "sigtypes": {
-            SIGNAL_TYPE: {
-                "test": True,
-                ASPECT_GREEN: _appearance(_BODY[ASPECT_GREEN]),
-                ASPECT_FLASHING: _appearance(_BODY[ASPECT_FLASHING]),
-                ASPECT_YELLOW: _appearance(_BODY[ASPECT_YELLOW]),
-                ASPECT_LUNAR: _appearance(_BODY[ASPECT_LUNAR]),
-                ASPECT_RED: _appearance(_BODY[ASPECT_RED]),
-            }
+            SIGNAL_TYPE: _sigtype(_BODY),
+            DWARF_SIGNAL_TYPE: _sigtype(_DWARF_BODY),
         },
         "tags": {},
         "func_text": _func_text(),
@@ -618,6 +650,18 @@ def _logic_graph():
     }
 
 
+def _sigtype(body):
+
+    return {
+        "test": True,
+        ASPECT_GREEN: _appearance(body[ASPECT_GREEN]),
+        ASPECT_FLASHING: _appearance(body[ASPECT_FLASHING]),
+        ASPECT_YELLOW: _appearance(body[ASPECT_YELLOW]),
+        ASPECT_LUNAR: _appearance(body[ASPECT_LUNAR]),
+        ASPECT_RED: _appearance(body[ASPECT_RED]),
+    }
+
+
 def _appearance(bodygroup):
 
     # bg2 and bg3 stay in the SigEdit schema. Every head is its own master,
@@ -696,7 +740,7 @@ def _head_entity(head):
         "skin": 0,
         "bodygroups": "0 1",
         "sysname": SYSTEM_NAME,
-        "sigtype": SIGNAL_TYPE,
+        "sigtype": DWARF_SIGNAL_TYPE if head.get("dwarf") else SIGNAL_TYPE,
         "block": head["path"].get("block") or "",
         "nextsignal": head["path"].get("nextsignal") or "",
         "automatic": "1",
@@ -782,6 +826,11 @@ def _name_heads(heads):
 
 def _wire_next(blocks, heads):
 
+    # The head's own path keeps an empty switchlist. When the far end is a
+    # multi-head mast, the upstream signal gets one path per head there,
+    # keyed by that next interlocking, and an empty path last so a mid-throw
+    # still matches. A longer list is listed first so it is not hidden by a
+    # route that names fewer levers. One head, or none, stays a single path.
     by_stand = {}
     for head in heads:
         stand = head.get("stand")
@@ -789,19 +838,65 @@ def _wire_next(blocks, heads):
             by_stand.setdefault(stand, []).append(head)
     named = {block["name"]: block for block in blocks if block.get("name")}
     for head in heads:
-        block = named.get(head["path"].get("block"))
-        enter = head.get("enter_end")
-        if block is None or block.get("feeler") or enter is None:
+        base = head["path"]
+        candidates = _next_candidates(named, by_stand, head)
+        if len(candidates) <= 1:
+            if candidates:
+                base["nextsignal"] = candidates[0]["name"]
+            head["paths"] = [base]
             continue
-        other = 1 - enter
-        chosen = None
-        into = block["ends"][other]["into"]
-        for candidate in by_stand.get((block["id"], other), []):
-            if _dot(candidate.get("face") or (0.0, 0.0), into) > 0.5:
-                chosen = candidate
-                break
-        if chosen:
-            head["path"]["nextsignal"] = chosen["name"]
+        ordered = sorted(
+            enumerate(candidates),
+            key=lambda item: (-len(item[1].get("route_switchlist") or {}), item[0]),
+        )
+        routed = [
+            _routed_path(base, candidate.get("route_switchlist") or {}, candidate["name"])
+            for _index, candidate in ordered
+        ]
+        primary = _primary_candidate(candidates)
+        if primary is not None:
+            base["nextsignal"] = primary["name"]
+        head["paths"] = routed + [base]
+
+
+def _next_candidates(named, by_stand, head):
+
+    block = named.get(head["path"].get("block"))
+    enter = head.get("enter_end")
+    if block is None or block.get("feeler") or enter is None:
+        return []
+    other = 1 - enter
+    into = block["ends"][other]["into"]
+    return [
+        candidate
+        for candidate in by_stand.get((block["id"], other), [])
+        if _dot(candidate.get("face") or (0.0, 0.0), into) > 0.5
+    ]
+
+
+def _primary_candidate(candidates):
+
+    for candidate in candidates:
+        if candidate.get("aligned"):
+            return candidate
+    for candidate in candidates:
+        if candidate.get("center_head"):
+            return candidate
+    return None
+
+
+def _routed_path(base, switchlist, next_name):
+
+    path = {
+        "speed": base["speed"],
+        "divergence": base["divergence"],
+        "switchlist": {key: bool(value) for key, value in switchlist.items()},
+    }
+    if base.get("block"):
+        path["block"] = base["block"]
+    if next_name:
+        path["nextsignal"] = next_name
+    return path
 
 
 def _trim_segments(segments, distance, from_end):
@@ -876,48 +971,64 @@ def _feeler_from_end(pieces, end, feelers):
         return _feeler_for_leg(pieces, pieces[index], index, leg, feelers)
     if not _dark_beyond(pieces, end["key"]):
         return None
-    # The countdown and the first node are the backed-off block end, not
-    # the switch joint. The joint stays out of the hull.
-    anchor = end["pos"]
-    additions, skips = _walk_dark(pieces, end["key"], None, feeler_length(), set())
-    nodes = [_snap_point(anchor)] + list(additions)
-    flags = list(skips)
-    return _store_feeler(feelers, nodes, flags, ("end", end["key"]))
+    return _shell_feeler(feelers, ("end", end["key"]))
 
 
 def _feeler_for_leg(pieces, switch, index, leg, feelers):
 
+    del switch
     if feeler_length() <= 0:
         return None
-    key = ("leg", index, leg)
+    return _shell_feeler(feelers, ("leg", index, leg))
+
+
+def _shell_feeler(feelers, key):
+
+    # Nodes wait until the mast is placed. The standoff is the mast's
+    # distance plus the hull clearance, and the 2,000 starts after that.
     for feeler in feelers:
         if feeler.get("feeler_key") == key:
             return feeler
-    seen = {id(switch)}
-    # The whole origin switch stays out of the hull, including a long
-    # turnout whose frog is still more than a backoff ahead. The first
-    # node belongs to the dark track past the leg end.
-    dark, dark_skips = _walk_dark(pieces, switch["ends"][leg], switch, feeler_length(), seen)
-    if not dark:
-        return None
-    return _store_feeler(feelers, list(dark), list(dark_skips), key)
-
-
-def _store_feeler(feelers, nodes, skips, key):
-
-    cleaned, flags = _collapse_walk(nodes, skips)
-    if len(cleaned) < 2:
-        return None
     feeler = {
         "feeler": True,
         "feeler_key": key,
-        "nodes": cleaned,
-        "skips": flags,
-        "ends": [{"pos": cleaned[0], "into": (1.0, 0.0)}],
+        "nodes": [],
+        "skips": [],
+        "ends": [{"pos": (0.0, 0.0, 0.0), "into": (1.0, 0.0)}],
         "nb_end": 0,
     }
     feelers.append(feeler)
     return feeler
+
+
+def _fill_feeler(pieces, feeler, standoff):
+
+    key = feeler["feeler_key"]
+    if key[0] == "leg":
+        _kind, index, leg = key
+        switch = pieces[index]
+        nodes, skips = _walk_dark(
+            pieces,
+            switch["ends"][leg],
+            None,
+            feeler_length(),
+            {id(switch)},
+            inset=standoff,
+            fresh=True,
+        )
+    else:
+        _kind, end_key = key
+        nodes, skips = _walk_dark(
+            pieces, end_key, None, feeler_length(), set(), inset=standoff, fresh=True
+        )
+    cleaned, flags = _collapse_walk(nodes, skips)
+    if len(cleaned) < 2:
+        feeler["nodes"] = []
+        feeler["skips"] = []
+        return
+    feeler["nodes"] = cleaned
+    feeler["skips"] = flags
+    feeler["ends"] = [{"pos": cleaned[0], "into": (1.0, 0.0)}]
 
 
 def _collapse_walk(nodes, skips):
@@ -946,45 +1057,68 @@ def _collapse_walk(nodes, skips):
     return cleaned, flags
 
 
-def _walk_dark(pieces, key, origin, budget, seen):
+def _consume_inset(points, inset):
 
-    if budget <= 1 or len(seen) > 64:
+    # Drop the standoff off the front of this polyline. None means the
+    # piece ended first and the leftover inset still has to be walked.
+    if not points or inset <= 1:
+        return points, 0.0, False
+    length = _polyline_length(points)
+    if length <= inset + 1e-6:
+        return None, max(0.0, inset - length), False
+    trimmed, _used = _drop_prefix(points, inset)
+    if len(trimmed) < 2:
+        return None, 0.0, False
+    return trimmed, 0.0, True
+
+
+def _walk_dark(pieces, key, origin, budget, seen, inset=0.0, fresh=False):
+
+    # ``inset`` is consumed before ``budget`` starts, and only from the
+    # portal. Later pieces are not inset again. ``fresh`` keeps the first
+    # node when nothing has been emitted yet. ``seen`` stops cycles; each
+    # switch leg gets its own copy so a rejoin does not end the sibling.
+    del origin
+    if budget <= 1 and inset <= 1:
         return [], []
     plains, switches = _dark_at(pieces, key, seen)
     if len(plains) == 1 and not switches:
         piece, which = plains[0]
         seen.add(id(piece))
-        points = _centerline(piece)
+        points = list(_centerline(piece))
         if which == 1:
             points = list(reversed(points))
-        clipped, used = _prefix(points, budget)
-        nodes = _sample_nodes(clipped, piece["radius"])
-        if nodes:
-            nodes = nodes[1:]
-        # The joint is the origin switch. Keep the chain off that hull, and
-        # still leave two nodes when the dark piece is a single straight.
-        if clipped:
-            origin = clipped[0]
-            nodes = [node for node in nodes if _dist(node, origin) > HULL_HALF_WIDTH]
-            span = _polyline_length(clipped)
-            if span > HULL_HALF_WIDTH + 32 and (not nodes or _dist(nodes[0], origin) > HULL_HALF_WIDTH + 32):
-                planted, _left = _walk_points(clipped, HULL_HALF_WIDTH + 16)
-                if planted is not None:
-                    grid = _snap_point(planted)
-                    if not nodes or grid != nodes[0]:
-                        nodes = [grid] + list(nodes)
+        points, inset, opened = _consume_inset(points, inset)
         far_key = piece["ends"][1 - which]
-        more, more_skips = _walk_dark(pieces, far_key, origin, budget - used, seen)
+        if points is None:
+            return _walk_dark(pieces, far_key, None, budget, seen, inset, fresh)
+        clipped, used = _prefix(points, budget)
+        nodes = _sample_nodes(clipped, piece.get("radius") or 0)
+        if nodes and not (fresh or opened):
+            nodes = nodes[1:]
+        more, more_skips = _walk_dark(
+            pieces, far_key, None, budget - used, seen, 0.0, False
+        )
         return _cat_walk(nodes, more, more_skips)
     if switches:
-        # A signaled switch is an interlocking (or a plain signaled plant).
-        # Feeler nodes never land on one. Unsignaled switches still do.
+        # A signaled switch is an interlocking. Feeler nodes never land on
+        # one. Unsignaled switches still do.
         open_switches = [item for item in switches if not item[0]["signaled"]]
         if not open_switches:
             return [], []
         switch, arrived = open_switches[0]
         seen.add(id(switch))
-        return _branch_switch(pieces, switch, arrived, budget, seen, beyond=True, return_last=False)
+        return _branch_switch(
+            pieces,
+            switch,
+            arrived,
+            budget,
+            seen,
+            beyond=True,
+            return_last=False,
+            inset=inset,
+            fresh=fresh,
+        )
     return [], []
 
 
@@ -1000,55 +1134,94 @@ def _toe_polyline(switch):
     return [toe, _point_from(toe, direction, max(block_backoff(), 16.0))]
 
 
-def _branch_switch(pieces, switch, arrived_leg, budget, seen, beyond, return_last=False):
+def _branch_switch(
+    pieces, switch, arrived_leg, budget, seen, beyond, return_last=False, inset=0.0, fresh=False
+):
 
     # Arriving on a leg: keep going out the tail. The other leg is the one
     # that runs back to the main, and taking it folds the feeler onto track
     # the walk already left. Arriving at the tail still opens both legs.
     del return_last
     if arrived_leg in (1, 2):
-        return _through_tail(pieces, switch, arrived_leg, budget, seen, beyond)
+        return _through_tail(pieces, switch, arrived_leg, budget, seen, beyond, inset, fresh)
     base = _snap_point(switch["positions"][0])
     legs = []
     for leg in (1, 2):
-        if budget <= 1:
+        if budget <= 1 and inset <= 1:
             legs.append(([], []))
             continue
+        # A copy, so this leg's pieces do not hide the other leg's rejoin.
+        leg_seen = set(seen)
         points, radius = _leg_polyline(switch, leg)
+        points, leg_inset, opened = _consume_inset(points, inset)
+        if points is None:
+            extra, extra_skips = ([], [])
+            if beyond:
+                extra, extra_skips = _walk_dark(
+                    pieces, switch["ends"][leg], None, budget, leg_seen, leg_inset, fresh
+                )
+            legs.append((extra, extra_skips))
+            continue
         route_len = _polyline_length(points)
         limit = budget if beyond else max(route_len, budget)
         clipped, used = _prefix(points, limit)
         nodes = _sample_nodes(clipped, radius)
-        if nodes:
+        if nodes and not opened:
             nodes = nodes[1:]
         extra = []
         extra_skips = []
-        if beyond and budget - route_len > 1 and used + 1 >= route_len:
+        if beyond and budget - used > 1 and used + 1 >= route_len:
             extra, extra_skips = _walk_dark(
-                pieces, switch["ends"][leg], switch, budget - route_len, seen
+                pieces, switch["ends"][leg], None, budget - used, leg_seen, 0.0, False
             )
-        body, flags = _cat_walk(nodes, extra, extra_skips)
-        legs.append((body, flags))
+        legs.append(_cat_walk(nodes, extra, extra_skips))
+    if inset > 1:
+        return _skip_join(legs)
     return _toe_skip_tree(base, legs)
 
 
-def _through_tail(pieces, switch, arrived_leg, budget, seen, beyond):
+def _through_tail(pieces, switch, arrived_leg, budget, seen, beyond, inset=0.0, fresh=False):
 
     points, radius = _leg_polyline(switch, arrived_leg)
     points = list(reversed(points))
+    points, inset, opened = _consume_inset(points, inset)
+    if points is None:
+        if not beyond:
+            return [], []
+        return _walk_dark(pieces, switch["ends"][0], None, budget, seen, inset, fresh)
     route_len = _polyline_length(points)
     limit = budget if beyond else max(route_len, budget)
     clipped, used = _prefix(points, limit)
     nodes = _sample_nodes(clipped, radius)
-    if nodes:
+    if nodes and not (fresh or opened):
         nodes = nodes[1:]
     extra = []
     extra_skips = []
-    if beyond and budget - route_len > 1 and used + 1 >= route_len:
+    if beyond and budget - used > 1 and used + 1 >= route_len:
         extra, extra_skips = _walk_dark(
-            pieces, switch["ends"][0], switch, budget - route_len, seen
+            pieces, switch["ends"][0], None, budget - used, seen, 0.0, False
         )
     return _cat_walk(nodes, extra, extra_skips)
+
+
+def _skip_join(legs):
+
+    # The toe itself sits inside the standoff, so the branches do not share
+    # a node. A skip edge jumps from one branch to the next.
+    present = [(body, flags) for body, flags in legs if body]
+    if not present:
+        return [], []
+    if len(present) == 1:
+        return present[0]
+    points = []
+    skips = []
+    for index, (body, flags) in enumerate(present):
+        if points:
+            skips.append(True)
+        points.extend(body)
+        for step in range(1, len(body)):
+            skips.append(bool(flags[step]) if step < len(flags) else False)
+    return points, skips
 
 
 def _toe_skip_tree(base, legs):
@@ -1879,9 +2052,10 @@ def _outward_port(piece, leg):
 def _build_interlockings(pieces, blocks):
 
     # Sites are signaled switches and plain joints where signaled track
-    # meets unsignaled track. Track shorter than INTERLOCK_SPAN merges the
-    # sites it joins. A visgroup named interlocking forces its whole
+    # meets unsignaled track. Track shorter than interlock_span() merges
+    # the sites it joins. A visgroup named interlocking forces its whole
     # connected set, plus any site it touches, into one plant.
+    span = interlock_span()
     parent = {}
 
     def find(item):
@@ -1922,7 +2096,7 @@ def _build_interlockings(pieces, blocks):
             union(("sw", joined[0]), ("sw", other))
     internal = set()
     for bi, block in enumerate(blocks):
-        if _polyline_length(block["polyline"]) >= INTERLOCK_SPAN:
+        if _polyline_length(block["polyline"]) >= span:
             continue
         sites = []
         for ei, end in enumerate(block["ends"]):
@@ -2247,10 +2421,13 @@ def _plant_heads(pieces, blocks, group, feelers):
             dark = dest["feeler"] is not None or (
                 dest["block"] is None and _dark_beyond(pieces, pieces[dest["port"][0]]["ends"][dest["port"][1]])
             )
+            # The route stays on the head. An empty path switchlist keeps
+            # every head on the mast lit for its own block or feeler.
+            route_switchlist = {key: bool(value) for key, value in item["switchlist"].items()}
             path = {
                 "speed": SPEED_RESTRICTED if dark else SPEED_FULL,
                 "divergence": slot != 0,
-                "switchlist": {key: bool(value) for key, value in item["switchlist"].items()},
+                "switchlist": {},
             }
             if dest["block"] is not None:
                 path["block"] = dest["block"]["name"]
@@ -2293,7 +2470,11 @@ def _plant_heads(pieces, blocks, group, feelers):
                     "yaw": yaw,
                     "cs_pos": _rail_cs(entrance["pos"]),
                     "path": path,
+                    "route_switchlist": route_switchlist,
                     "stand": stand,
+                    "approach_block": entrance["block"],
+                    "approach_end": entrance["end_index"],
+                    "approach_feeler": entrance["feeler"],
                     "enter_end": dest["end_index"] if dest["block"] is not None else None,
                     "leg": eleg,
                     "switch_index": esw,
@@ -2304,18 +2485,98 @@ def _plant_heads(pieces, blocks, group, feelers):
     return heads
 
 
-def _open_plain_joints(pieces, blocks):
+def _portal_guide(pieces, key, origin, face, reach=None):
 
-    # Each dark end of a block that survived interlocking absorption is a
-    # plain joint. Pull that end back before mast guides are copied.
-    for block in blocks:
-        dark_ends = [
-            ei
-            for ei, end in enumerate(block["ends"])
-            if not end.get("switch") and _dark_beyond(pieces, end["key"])
-        ]
-        for ei in sorted(dark_ends, reverse=True):
-            _retreat_block_end(block, ei, joint_gap())
+    # The mast and the cab point share this polyline. It starts at the
+    # portal and follows dark rail. It does not invent track past the end.
+    reach = float(CS_DISTANCE if reach is None else reach)
+    points = []
+    seen = set()
+    remain = reach
+    cursor = key
+    for _step in range(8):
+        if remain <= 1 or cursor is None:
+            break
+        plains, switches = _dark_at(pieces, cursor, seen)
+        chunk = None
+        nxt = None
+        if len(plains) == 1 and not switches:
+            piece, which = plains[0]
+            seen.add(id(piece))
+            chunk = list(_centerline(piece))
+            if which == 1:
+                chunk = list(reversed(chunk))
+            nxt = piece["ends"][1 - which]
+        elif switches and not switches[0][0]["signaled"] and id(switches[0][0]) not in seen:
+            switch, arrived = switches[0]
+            seen.add(id(switch))
+            if arrived in (1, 2):
+                chunk = list(reversed(_leg_polyline(switch, arrived)[0]))
+                nxt = switch["ends"][0]
+            else:
+                chunk = list(_leg_polyline(switch, 1)[0])
+                nxt = switch["ends"][1]
+        else:
+            break
+        if not chunk:
+            break
+        if points and _dist(points[-1], chunk[0]) < 1.5:
+            chunk = chunk[1:]
+        if not chunk:
+            break
+        clipped, used = _prefix(chunk, remain)
+        points.extend(clipped)
+        remain -= used
+        if used + 1 < _polyline_length(chunk):
+            break
+        cursor = nxt
+    origin = tuple(origin)
+    if not points:
+        return [origin, _point_from(origin, face, float(MAST_SCAN))]
+    if _dist(points[0], origin) > 1.5:
+        points = [origin] + list(points)
+    if len(points) < 2:
+        points = [points[0], _point_from(points[0], face, float(MAST_SCAN))]
+    return points
+
+
+def _retreat_exits(pieces, heads, feelers):
+
+    # Each exit's mast is already placed. Pull the approach back by the
+    # backoff or, when the mast was pushed further, by the mast plus the
+    # hull clearance. The longer cut on a short block goes first.
+    block_cuts = {}
+    feeler_cuts = {}
+    for head in heads:
+        dist = head.get("mast_dist")
+        if dist is None:
+            dist = 0.0
+        need = _exit_standoff(dist)
+        block = head.get("approach_block")
+        end_index = head.get("approach_end")
+        feeler = head.get("approach_feeler")
+        if block is not None and end_index is not None:
+            key = (id(block), end_index)
+            current = block_cuts.get(key)
+            if current is None or need > current[0]:
+                block_cuts[key] = (need, block, end_index)
+        elif feeler is not None:
+            current = feeler_cuts.get(id(feeler))
+            if current is None or need > current[0]:
+                feeler_cuts[id(feeler)] = (need, feeler)
+        head.pop("approach_block", None)
+        head.pop("approach_end", None)
+        head.pop("approach_feeler", None)
+        head.pop("mast_dist", None)
+    for need, block, end_index in sorted(block_cuts.values(), key=lambda item: -item[0]):
+        _retreat_block_end(block, end_index, need)
+    filled = set()
+    for need, feeler in feeler_cuts.values():
+        _fill_feeler(pieces, feeler, need)
+        filled.add(id(feeler))
+    for feeler in feelers:
+        if id(feeler) not in filled:
+            _fill_feeler(pieces, feeler, _exit_standoff(0.0))
 
 
 def _retreat_block_end(block, end_index, distance):
@@ -2363,64 +2624,31 @@ def _retreat_block_end(block, end_index, distance):
     return joint
 
 
-def _dark_approach(pieces, key, origin, direction, reach):
-
-    # The outer signal's approach is the dark track. Follow that rail so
-    # the cab point stays on the centerline, and extend the end tangent
-    # when the dark piece is shorter than the cab distance.
-    plains, switches = _dark_at(pieces, key, set())
-    points = None
-    if len(plains) == 1 and not switches:
-        piece, which = plains[0]
-        points = list(_centerline(piece))
-        if which == 1:
-            points = list(reversed(points))
-        if points and _dist(points[0], origin) > 1.5:
-            points = [origin] + points
-    if not points:
-        points = [origin]
-    if len(points) < 2 or _polyline_length(points) + 1 < reach:
-        far = points[-1]
-        step = direction
-        if len(points) >= 2:
-            step = (points[-1][0] - points[-2][0], points[-1][1] - points[-2][1])
-        points = list(points) + [_point_from(far, step, reach)]
-    return points
-
-
 def _plain_joint_heads(pieces, block, end_index, feelers):
 
-    # The joint is a micro interlocking JOINT_GAP long on the signaled
-    # side. No block nodes sit in that span. The entering head stands at
-    # the joint and faces the dark. The leaving head stands at the new
-    # block end and faces further into the block. Each guide runs away
-    # from the span, so a fouled mast steps that way and the two heads
-    # cannot share a spot or look at each other.
+    # A plain joint is a zero-length interlocking. One signal stands on the
+    # dark approach and one on the block. Each starts MAST_OUT from the
+    # joint and faces away, so the pair is 128 apart when neither is fouled.
     end = block["ends"][end_index]
-    if end.get("portal") is None:
-        _retreat_block_end(block, end_index, joint_gap())
-    joint = end.get("portal")
     inner = _exit_guide(block, end_index)
-    if not inner:
-        inner = [joint]
+    joint = tuple(inner[0]) if inner else tuple(end["pos"])
     into_block = _unit(end.get("into") or (1.0, 0.0)) or (1.0, 0.0)
     if len(inner) >= 2:
         step = (inner[1][0] - inner[0][0], inner[1][1] - inner[0][1])
         if _unit(step) != (0.0, 0.0):
             into_block = _unit(step)
     if len(inner) < 2:
-        inner = [inner[0], _point_from(inner[0], into_block, MAST_SCAN)]
+        inner = [joint, _point_from(joint, into_block, MAST_SCAN)]
     toward_dark = _neg(into_block)
-    # Polyline points are prop origins. Block nodes are already on the
-    # railhead, so the mast and the cab point start from the polyline.
-    outer = _dark_approach(pieces, end["key"], joint, toward_dark, float(CS_DISTANCE))
+    outer = _portal_guide(pieces, end["key"], joint, toward_dark)
     feeler = _feeler_from_end(pieces, {"pos": joint, "key": end["key"]}, feelers)
+    # (leaving, guide, face, approach block, approach end, approach feeler)
     specs = (
-        (False, outer, toward_dark, joint),
-        (True, inner, into_block, inner[0]),
+        (False, outer, toward_dark, None, None, feeler),
+        (True, inner, into_block, block, end_index, None),
     )
     heads = []
-    for leaving, guide, face, pos in specs:
+    for leaving, guide, face, approach_block, approach_end, approach_feeler in specs:
         path = {
             "speed": SPEED_RESTRICTED if leaving else SPEED_FULL,
             "divergence": False,
@@ -2432,6 +2660,7 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
         else:
             path["block"] = block["name"]
         which = "out" if leaving else "in"
+        pos = guide[0] if guide else joint
         rail_z = float(pos[2])
         heads.append(
             {
@@ -2440,7 +2669,6 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
                 "interlocking": True,
                 "ordinal": 2 if leaving else 1,
                 "reverse_face": False,
-                "mast_inset": 0.0,
                 "entrance": ("jn", block["id"], end_index, 1 if leaving else 0),
                 "dest": ("dark", block["id"], end_index) if leaving else ("block", block["id"]),
                 "aligned": True,
@@ -2460,6 +2688,9 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
                 "cs_pos": _rail_cs(pos),
                 "path": path,
                 "stand": (block["id"], end_index),
+                "approach_block": approach_block,
+                "approach_end": approach_end,
+                "approach_feeler": approach_feeler,
                 "enter_end": None if leaving else end_index,
                 "leg": end_index,
                 "switch_index": None,
@@ -2572,15 +2803,15 @@ def _pose_at(points, distance):
 def _mast_stations(guide, face, inset=None):
 
     # Stations follow the exit track. The first one is ``inset`` along it
-    # (64 for a switch, so the mast sits just inside the approach). A plain
-    # joint passes 0 so the mast starts on the block end. The search does
-    # not invent a station past the last rail point.
+    # (64, so the mast sits just inside the approach). The search does not
+    # invent a station past the last rail point. The third value is the
+    # distance from the portal, which the block retreat uses.
     start = float(MAST_OUT if inset is None else inset)
     length = _polyline_length(guide) if guide and len(guide) >= 2 else 0.0
     if length < 1:
         origin = guide[0] if guide else (0.0, 0.0, 0.0)
         point = origin if start <= 0 else _point_from(origin, face, start)
-        yield point, (_unit(face) or (1.0, 0.0))
+        yield point, (_unit(face) or (1.0, 0.0)), start
         return
     distance = start
     limit = min(float(MAST_SCAN), length)
@@ -2588,7 +2819,7 @@ def _mast_stations(guide, face, inset=None):
         pose = _pose_at(guide, distance)
         if pose is None:
             break
-        yield pose
+        yield pose[0], pose[1], distance
         distance += MAST_STEP
 
 

@@ -5,10 +5,12 @@ from railmancer import lines, sectors, tools, terrain, cfg, noisefield
 # Grid helpers plus the sector height field.
 # Each grid value lives in a one-element list so sectors.merge_edges can make
 # two sectors share a vertex by sharing the list. The virgin surface is the
-# river basin (basin.py), clamped into this floor/ceiling envelope. The older
-# slope-limited ramp is still here when virgin_terrain is "ramp". Cut-and-fill
-# then cuts channels and fills embankments. Query helpers (query_field,
-# query_alpha) still interpolate those grids.
+# river basin (basin.py): it keeps its own working grids on this same sector,
+# aliases them across linked neighbors, and writes the height grid here.
+# A stacked sector is a separate grid. The older slope-limited ramp is still
+# here when virgin_terrain is "ramp". Cut-and-fill then cuts channels and
+# fills embankments. Query helpers (query_field, query_alpha) still
+# interpolate those grids.
 
 
 def get_four_nearest_noise_values(
@@ -788,9 +790,11 @@ def virgin_terrain_mode(terrain_block=None):
 
 def generate_virgin_terrain():
 
-    # Writes the height grid inside the floor/ceiling envelope. The carve
-    # runs after this and is what cuts channels and fills embankments.
-    # Ramp mode leaves the grid alone; cut-and-fill still builds that surface.
+    # Writes the height grid inside the floor/ceiling envelope. Basin mode
+    # builds that surface on per-sector working grids so a stacked layer does
+    # not inherit the river below it. The carve runs after this and is what
+    # cuts channels and fills embankments. Ramp mode leaves the grid alone;
+    # cut-and-fill still builds that surface.
     global _virgin_written
     _virgin_written = False
     if not _height_grids_present():
@@ -806,26 +810,133 @@ def generate_virgin_terrain():
     tools.stopwatch_click("submodule", "Virgin terrain done")
 
 
+def _height_border_owners():
+
+    # id(shared list) -> [(sector, x, y, cell), ...]. merge_edges aliases
+    # the border lists, including the diagonal corner. Interior cells are
+    # not in here. A cell owned by one sector is not a shared border.
+    found = {}
+    for sector in sectors.get_all().values():
+        grid = (sector.get("grid") or {}).get("height")
+        if not grid:
+            continue
+        span = len(grid)
+        if span == 0:
+            continue
+        last = span - 1
+        seen = set()
+        for i in range(span):
+            for x, y in ((i, 0), (i, last), (0, i), (last, i)):
+                cell = grid[x][y]
+                marker = id(cell)
+                if marker in seen:
+                    continue
+                seen.add(marker)
+                found.setdefault(marker, []).append((sector, x, y, cell))
+    return found
+
+
+def _intersect_bands(bands):
+
+    lo = max(band[0] for band in bands)
+    hi = min(band[1] for band in bands)
+    if lo <= hi:
+        return lo, hi
+    return None
+
+
+def _shared_border_band(group, terrain_block):
+
+    # Intersection of every linked owner's [lo, hi], also held 16 units
+    # off that owner's floor and ceiling. The same number is written no
+    # matter which sector runs last.
+    from railmancer.compile import displacement_height_band
+
+    envelopes = []
+    capped = []
+    for sector, noise_x, noise_y, _cell in group:
+        lo, hi = _node_limits(sector, noise_x, noise_y, terrain_block)
+        envelopes.append((lo, hi))
+        cap_lo, cap_hi = displacement_height_band(sector)
+        lo = max(lo, cap_lo)
+        hi = min(hi, cap_hi)
+        if lo > hi:
+            lo, hi = cap_lo, cap_hi
+        capped.append((lo, hi))
+    hit = _intersect_bands(capped)
+    if hit:
+        return hit
+    hit = _intersect_bands(envelopes)
+    if hit:
+        return hit
+    lo = max(band[0] for band in envelopes)
+    return lo, lo
+
+
+def _write_heights(terrain_block, compute, on_sector=None):
+
+    # compute(sector, x, y, incoming) -> height this sector wants.
+    # Shared border lists are one cell. Writing each sector in dict order
+    # used to leave the last sector's value in that cell, even when it sat
+    # outside a neighbor's floor or ceiling. Every owner proposes from the
+    # pre-pass height, and the cell keeps the highest proposal that still
+    # sits in the intersection.
+    owners = _height_border_owners()
+    originals = {}
+    cells = {}
+    for marker, group in owners.items():
+        if len(group) < 2:
+            continue
+        cell = group[0][3]
+        originals[marker] = cell[0]
+        cells[marker] = cell
+
+    proposals = {marker: [] for marker in originals}
+
+    for sector_data in sectors.get_all().values():
+        height = sector_data["grid"]["height"]
+        span = len(height)
+        for noise_x in range(span):
+            for noise_y in range(span):
+                cell = height[noise_x][noise_y]
+                marker = id(cell)
+                incoming = originals.get(marker, cell[0])
+                value = compute(sector_data, noise_x, noise_y, incoming)
+                if marker in proposals:
+                    proposals[marker].append(value)
+                else:
+                    cell[0] = value
+        if on_sector is not None:
+            on_sector()
+
+    for marker, values in proposals.items():
+        lo, hi = _shared_border_band(owners[marker], terrain_block)
+        if not values:
+            continue
+        if lo > hi:
+            cells[marker][0] = lo
+            continue
+        cells[marker][0] = max(min(max(value, lo), hi) for value in values)
+
+
 def _ramp_and_carve(terrain_block):
 
     # The older virgin surface: slope-limited ramp, then the rail carve.
     # Each node keeps the clamp window just applied, so the relax passes
     # do not rebuild the track field to put it back.
     global _surface_ready
-    ordered = list(sectors.get_all().values())
-    contours = tools.progress("Contours", len(ordered))
+    contours = tools.progress("Contours", len(sectors.get_all()))
+    done = 0
 
-    for index, sector_data in enumerate(ordered, 1):
+    def compute(sector_data, noise_x, noise_y, _incoming):
+        return height_at_node(sector_data, noise_x, noise_y, terrain_block)
 
-        height = sector_data["grid"]["height"]
-        span = range(len(height))
+    def _counted():
+        nonlocal done
+        done += 1
+        contours(done)
 
-        for noise_x in span:
-            for noise_y in span:
-                height[noise_x][noise_y][0] = height_at_node(
-                    sector_data, noise_x, noise_y, terrain_block
-                )
-        contours(index)
+    _write_heights(terrain_block, compute, _counted)
 
     contours.finish()
     _surface_ready = True
@@ -840,35 +951,33 @@ def _carve_existing_surface(terrain_block):
     # The window is stored the same way the ramp pass stored it, so relax
     # can clamp without asking the track field again.
     global _surface_ready
-    ordered = list(sectors.get_all().values())
-    contours = tools.progress("Contours", len(ordered))
+    contours = tools.progress("Contours", len(sectors.get_all()))
+    done = 0
 
-    for index, sector_data in enumerate(ordered, 1):
+    def compute(sector_data, noise_x, noise_y, incoming):
+        real_x, real_y = convert_noise_to_real_pos(noise_x, noise_y, sector_data)
+        info = track_field(sector_data, real_x, real_y, terrain_block)
+        lo, hi = _node_limits(sector_data, noise_x, noise_y, terrain_block)
+        value = tools.clamped(incoming, lo, hi)
+        value = carve_to_tracks(value, info["tracks"], terrain_block)
+        value = tools.clamped(value, lo, hi)
+        _store_clamp_window(
+            sector_data,
+            noise_x,
+            noise_y,
+            lo,
+            hi,
+            info["tracks"],
+            terrain_block,
+        )
+        return value
 
-        height = sector_data["grid"]["height"]
-        span = range(len(height))
+    def _counted():
+        nonlocal done
+        done += 1
+        contours(done)
 
-        for noise_x in span:
-            for noise_y in span:
-                real_x, real_y = convert_noise_to_real_pos(
-                    noise_x, noise_y, sector_data
-                )
-                info = track_field(sector_data, real_x, real_y, terrain_block)
-                lo, hi = _node_limits(sector_data, noise_x, noise_y, terrain_block)
-                value = tools.clamped(height[noise_x][noise_y][0], lo, hi)
-                value = carve_to_tracks(value, info["tracks"], terrain_block)
-                value = tools.clamped(value, lo, hi)
-                height[noise_x][noise_y][0] = value
-                _store_clamp_window(
-                    sector_data,
-                    noise_x,
-                    noise_y,
-                    lo,
-                    hi,
-                    info["tracks"],
-                    terrain_block,
-                )
-        contours(index)
+    _write_heights(terrain_block, compute, _counted)
 
     contours.finish()
     _surface_ready = True
@@ -894,22 +1003,12 @@ def clamp_heightmaps(terrain_block=None, on_sector=None):
     if terrain_block is None:
         terrain_block = terrain.get()
 
-    for sector_data in sectors.get_all().values():
+    def compute(sector_data, noise_x, noise_y, incoming):
+        return clamp_existing_height(
+            sector_data, noise_x, noise_y, terrain_block, incoming
+        )
 
-        height = sector_data["grid"]["height"]
-        span = range(len(height))
-
-        for noise_x in span:
-            for noise_y in span:
-                height[noise_x][noise_y][0] = clamp_existing_height(
-                    sector_data,
-                    noise_x,
-                    noise_y,
-                    terrain_block,
-                    height[noise_x][noise_y][0],
-                )
-        if on_sector is not None:
-            on_sector()
+    _write_heights(terrain_block, compute, on_sector)
 
 
 def relax_heightmaps():

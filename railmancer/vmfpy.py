@@ -1764,23 +1764,30 @@ def write_to_vmf(filename):
 
 
 # Convert a "raw" displacement + alpha and heights (presampled) into a properly compiled grid of data ready to be inserted into a displacement-brush string
-def data_to_dispinfo(raw_displacement, heights, alphas):
+def data_to_dispinfo(raw_displacement, heights, alphas, offsets=None):
 
-    def row_encode(heights: list):
+    def row_encode(grid, vectors=False):
 
-        rot = [list(row) for row in zip(*heights)][::-1]
+        rot = [list(row) for row in zip(*grid)][::-1]
 
         String = ""
         for x in range(9):
             Row = ""
             for entry in rot[x]:
-                Row += str(round(entry, 3)) + " "
+                if vectors:
+                    for part in entry:
+                        Row += str(round(part, 3)) + " "
+                else:
+                    Row += str(round(entry, 3)) + " "
 
             Row.strip()
 
             String += '\n    				"row' + str(x) + '" "' + Row + '"'
 
         return String
+
+    if offsets is None:
+        offsets = [[(0.0, 0.0, 0.0) for _ in range(9)] for _ in range(9)]
 
     X_Start, X_End, Y_Start, Y_End, Z_Start, Z_End = raw_displacement[:6]
 
@@ -1807,16 +1814,7 @@ def data_to_dispinfo(raw_displacement, heights, alphas):
 				{{{row_encode(heights)}
 				}}
 				offsets
-				{{
-					"row0" "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
-					"row1" "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
-					"row2" "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
-					"row3" "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
-					"row4" "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
-					"row5" "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
-					"row6" "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
-					"row7" "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
-					"row8" "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
+				{{{row_encode(offsets, vectors=True)}
 				}}
 				offset_normals
 				{{
