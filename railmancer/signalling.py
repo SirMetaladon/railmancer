@@ -12,10 +12,9 @@ track shorter than ``interlock_span()`` are one interlocking, including a
 single switch. That length is ``min_block_length`` plus ``block_backoff``
 at each end, so a block that remains has at least ``min_block_length`` of
 detection track after the two standoffs. A plain joint that stands alone
-is a short interlocking ``JOINT_GAP`` long on the signaled side of the
-joint: no nodes in that span, and two signals at its ends facing away
-from each other. Nothing else is signaled. A plain end of track with no
-dark track beyond has no signal.
+is a zero-length interlocking. Its two signals stand ``MAST_OUT`` from
+the joint and face away from each other. Nothing else is signaled. A
+plain end of track with no dark track beyond has no signal.
 
 Each head is its own master and keeps its own path. The aligned route is
 the top head. Diverging routes step down a rung. A head that protects a
@@ -77,9 +76,6 @@ ALIGN_DEG = 2.0
 # Shortest detection track a block keeps after block_backoff at each end.
 # interlock_span() adds both of those standoffs and is the merge length.
 MIN_BLOCK_LENGTH = 1024.0
-# Breathing room at a plain joint. The two signals stand this far apart,
-# facing away from the span, and the span has no block nodes.
-JOINT_GAP = 128.0
 # Flat RSG straights and turnouts put their highest rail vertex at local
 # z=-8. The prop origin is that far above the railhead.
 RAILHEAD_BELOW_ORIGIN = 8
@@ -172,13 +168,6 @@ def interlock_span():
     # detection starts. A shorter stretch is one interlocking, so what
     # remains is at least min_block_length of detection track.
     return min_block_length() + 2.0 * block_backoff()
-
-
-def joint_gap():
-
-    # The span is a length of rail, so a configured value stays on the
-    # 16-unit grid the mast and the block end already use.
-    return float(_snap_component(_setting("joint_gap", JOINT_GAP)))
 
 
 def _exit_standoff(mast_dist):

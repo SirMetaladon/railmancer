@@ -11,7 +11,6 @@ if ROOT not in sys.path:
 from railmancer import cfg
 from railmancer.signalling import (
     HULL_CLEAR,
-    JOINT_GAP,
     MAST_CLEAR,
     MAST_OUT,
     RAILHEAD_BELOW_ORIGIN,
@@ -20,7 +19,6 @@ from railmancer.signalling import (
     _trim_segments,
     block_backoff,
     interlock_span,
-    joint_gap,
     min_block_length,
     plan,
     validate,
