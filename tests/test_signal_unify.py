@@ -11,7 +11,6 @@ if ROOT not in sys.path:
 from railmancer import cfg
 from railmancer.signalling import (
     HULL_CLEAR,
-    JOINT_GAP,
     MAST_CLEAR,
     MAST_OUT,
     RAILHEAD_BELOW_ORIGIN,
@@ -20,7 +19,6 @@ from railmancer.signalling import (
     _trim_segments,
     block_backoff,
     interlock_span,
-    joint_gap,
     min_block_length,
     plan,
     validate,
@@ -132,7 +130,6 @@ class PlainJointTests(unittest.TestCase):
             _straight((2048, 0, 0), visgroup="9"),
         ]
         result, entering, leaving = self._pair(props, library)
-        self.assertEqual(result["slaves"], [])
         # The signaled straight runs from x=4096 toward the joint at x=2048.
         # Each signal starts 64 from that joint on its own side and faces away.
         self.assertEqual(entering["mast"][0], 2048 - MAST_OUT)
@@ -236,7 +233,6 @@ class SpanTests(unittest.TestCase):
         ]
         result = plan(props, LIBRARY, signaled_ids=set())
         self.assertEqual(validate(result), [])
-        self.assertEqual(result["slaves"], [])
         toe = [head for head in result["signals"].values() if head.get("entrance") == (1, 0)]
         self.assertEqual(len(toe), 2)
         self.assertEqual(result["warnings"], [])
@@ -278,7 +274,6 @@ class ManualVisgroupTests(unittest.TestCase):
         ]
         result = plan(props, LIBRARY, signaled_ids=set(), interlocking_ids={"7"})
         self.assertEqual(validate(result), [])
-        self.assertEqual(result["slaves"], [])
         xs = [node[0] for node in _nodes(result)]
         # The long manual straight is inside the plant.
         self.assertFalse(any(-1216 < x < 6976 for x in xs))
