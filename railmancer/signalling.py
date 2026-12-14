@@ -1662,26 +1662,6 @@ def _regrade(points, z0, z1):
     return out
 
 
-def _walk_points(points, distance):
-
-    if not points:
-        return None, distance
-    traveled = 0.0
-    previous = points[0]
-    if distance <= 0:
-        return previous, 0
-    for point in points[1:]:
-        step = _dist(previous, point)
-        if step < 1e-6:
-            previous = point
-            continue
-        if traveled + step >= distance - 1e-6:
-            return _lerp(previous, point, (distance - traveled) / step), 0
-        traveled += step
-        previous = point
-    return points[-1], distance - traveled
-
-
 def _point_from(origin, direction, distance):
 
     step = _unit(direction)
@@ -2313,7 +2293,6 @@ def _plant_heads(pieces, blocks, group, feelers):
                     "angle": item["angle"],
                     "face": entrance["face"],
                     "guide": entrance["guide"],
-                    "reverse_face": False,
                     "exit_pos": entrance["pos"],
                     "rail_z": rail_z,
                     "mast_key": (700000 + esw, eleg, 0),
@@ -2522,7 +2501,6 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
                 "kind": "master",
                 "interlocking": True,
                 "ordinal": 2 if leaving else 1,
-                "reverse_face": False,
                 "entrance": ("jn", block["id"], end_index, 1 if leaving else 0),
                 "dest": ("dark", block["id"], end_index) if leaving else ("block", block["id"]),
                 "aligned": True,
@@ -2652,13 +2630,13 @@ def _pose_at(points, distance):
     return None
 
 
-def _mast_stations(guide, face, inset=None):
+def _mast_stations(guide, face):
 
-    # Stations follow the exit track. The first one is ``inset`` along it
+    # Stations follow the exit track. The first one is MAST_OUT along it
     # (64, so the mast sits just inside the approach). The search does not
     # invent a station past the last rail point. The third value is the
     # distance from the portal, which the block retreat uses.
-    start = float(MAST_OUT if inset is None else inset)
+    start = float(MAST_OUT)
     length = _polyline_length(guide) if guide and len(guide) >= 2 else 0.0
     if length < 1:
         origin = guide[0] if guide else (0.0, 0.0, 0.0)
@@ -2733,27 +2711,25 @@ def _note_miss(miss, station, clearance):
         miss["station"] = (float(station[0]), float(station[1]))
 
 
-def _aim_normal(tangent, face, reverse, side):
+def _aim_normal(tangent, face, side):
 
-    aim = _neg(tangent) if reverse else tangent
+    aim = tangent
     if aim == (0.0, 0.0):
         aim = _unit(face) or (1.0, 0.0)
     normal = (aim[1] * side, -aim[0] * side)
     return aim, normal
 
 
-def _choose_mast_spot(guide, face, segments, reverse=False, inset=None, miss=None, placed=None):
+def _choose_mast_spot(guide, face, segments, miss=None, placed=None):
 
     # Every right-side station, near to far, before any left-side station.
     # A pushed-back right spot therefore beats a nearer left spot.
     # The offset stays 128. The 16-grid is what gets tested: on a diagonal
     # the first station snaps inside the rail and a later one snaps clear.
-    # ``reverse`` keeps the stations on the same track but aims the mast
-    # the other way, so the right-hand side flips with the train.
-    stations = list(_mast_stations(guide, face, inset))
+    stations = list(_mast_stations(guide, face))
     for side in (1.0, -1.0):
         for point, tangent, distance in stations:
-            aim, normal = _aim_normal(tangent, face, reverse, side)
+            aim, normal = _aim_normal(tangent, face, side)
             raw = (
                 point[0] + normal[0] * MAST_CLEAR,
                 point[1] + normal[1] * MAST_CLEAR,
@@ -2798,17 +2774,17 @@ def _dwarf_head_xys(origin, aim, count):
 
 
 def _choose_dwarf_spot(
-    guide, face, segments, reverse=False, inset=None, head_count=1, miss=None, placed=None
+    guide, face, segments, head_count=1, miss=None, placed=None
 ):
 
     # Right side from the exit out to 512, then the left. At each station
     # try the tie edge and step inward to fit a nook before walking on.
     # Every head, not the group center, has to clear 64.
-    stations = list(_mast_stations(guide, face, inset))
+    stations = list(_mast_stations(guide, face))
     count = max(int(head_count), 1)
     for side in (1.0, -1.0):
         for point, tangent, distance in stations:
-            aim, normal = _aim_normal(tangent, face, reverse, side)
+            aim, normal = _aim_normal(tangent, face, side)
             for offset in (96.0, 80.0, 64.0):
                 spot = (
                     point[0] + normal[0] * offset,
@@ -2915,12 +2891,10 @@ def _place_interlocking_group(group, segments):
     face = sample.get("face") or (1.0, 0.0)
     guide = sample.get("guide") or [sample.get("exit_pos") or sample["mast"]]
     rail_z = float(sample.get("rail_z") or 0.0)
-    reverse = bool(sample.get("reverse_face"))
-    inset = sample.get("mast_inset")
     entrance = sample.get("entrance")
     miss = {}
     placed = {}
-    spot = _choose_mast_spot(guide, face, segments, reverse, inset, miss, placed)
+    spot = _choose_mast_spot(guide, face, segments, miss, placed)
     if spot is not None:
         mast_xy, aim, dist = spot
         yaw = _angle(_yaw_facing(aim))
@@ -2939,7 +2913,7 @@ def _place_interlocking_group(group, segments):
             extra = 0.0 if abs(dy) < 1e-6 else (90.0 if dy > 0 else -90.0)
             head["bracket_yaw"] = _angle(yaw + extra)
             _seat_head(head)
-            head["cs_pos"] = _rail_cs(_cs_along(guide, (mx, my, rail_z), aim, reverse))
+            head["cs_pos"] = _rail_cs(_cs_along(guide, (mx, my, rail_z), aim))
         ok, clearance = _clearance_of(
             (mx, my), segments, guide, placed["station"], placed["normal"], MAST_CLEAR
         )
@@ -2950,8 +2924,6 @@ def _place_interlocking_group(group, segments):
         guide,
         face,
         segments,
-        reverse,
-        inset,
         head_count=len(group),
         miss=miss,
         placed=placed,
@@ -3017,12 +2989,10 @@ def _append_interlocking_entities(entities, brushes, group, group_key):
         entities.append(_head_entity(head))
 
 
-def _cs_along(guide, origin, aim, reverse):
+def _cs_along(guide, origin, aim):
 
-    # The cab point is on the approach, ahead of the signal. A reversed
-    # head looks off the signaled guide, so its approach is a straight
-    # step along the aim at the joint's grade.
-    if reverse or not guide or len(guide) < 2:
+    # The cab point is on the approach, ahead of the signal.
+    if not guide or len(guide) < 2:
         return _point_from(origin, aim, CS_DISTANCE)
     pose = _pose_at(guide, min(float(CS_DISTANCE), _polyline_length(guide)))
     if pose is None:
