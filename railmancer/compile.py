@@ -9,6 +9,16 @@ from railmancer import sectors, terrain, tools, heightmap, cfg, vmfpy
 # edge (see wall()). Clearance is measured to that inner face.
 _SKY_WALL_THICKNESS = 16
 
+# vbsp drops the displacement base brush. At load, Source assigns the
+# displacement to every visleaf touched by its vertex AABB grown by 1 on
+# every side. Vertices this far inside an unlinked wall sit 1 unit into
+# the solid, and the grown box stops 14 units short of the outer plane.
+_DISP_WALL_INSET = 15.0
+# Floor and ceiling brushes are the 16 units outside [real_floor, real_ceiling].
+# Vertices kept this far inside leave the grown box 15 units off both planes.
+_DISP_VERTICAL_MARGIN = 16.0
+_DISP_EDGE_EPSILON = 0.05
+
 # Shipped sector is 3264. The old ratios were 1/3 and 1/32 of that.
 _EDGE_WIDTH = 3264.0 / 3.0
 _EDGE_CUTOFF = 3264.0 / 32.0
@@ -329,6 +339,56 @@ def distribute(sector_data):
         vmfpy.add_entity(entity)
 
 
+def displacement_height_band(sector_data):
+
+    # World Z the emitted vertices are allowed to occupy. The grown AABB
+    # then stays off the floor brush and the ceiling brush. A sector
+    # shorter than 32 units has no such band; collapse to one height that
+    # still keeps the +1 box inside the brushes when the sector is taller
+    # than 2 units.
+    real_floor = float(sector_data["floor"]) * 16.0
+    real_ceiling = float(sector_data["ceiling"]) * 16.0
+    lo = real_floor + _DISP_VERTICAL_MARGIN
+    hi = real_ceiling - _DISP_VERTICAL_MARGIN
+    if lo <= hi:
+        return lo, hi
+    inner_lo = real_floor + 1.0
+    inner_hi = real_ceiling - 1.0
+    mid = (real_floor + real_ceiling) * 0.5
+    if inner_lo <= inner_hi:
+        mid = min(max(mid, inner_lo), inner_hi)
+    return mid, mid
+
+
+def _side_unlinked(sector_data, slot):
+
+    neighbors = sector_data.get("neighbors") or []
+    if slot < 0 or slot >= len(neighbors):
+        return True
+    return not neighbors[slot]
+
+
+def _wall_offset(x, y, sector_data):
+
+    # N/E/S/W. A corner on two unlinked walls moves on both axes. A linked
+    # side stays put so the neighbor's displacement still meets this one.
+    size = float(cfg.get("sector_real_size"))
+    x0 = float(sector_data["x"]) * size
+    y0 = float(sector_data["y"]) * size
+    ox = 0.0
+    oy = 0.0
+    eps = _DISP_EDGE_EPSILON
+    if _side_unlinked(sector_data, 0) and abs(y - (y0 + size)) <= eps:
+        oy -= _DISP_WALL_INSET
+    if _side_unlinked(sector_data, 1) and abs(x - (x0 + size)) <= eps:
+        ox -= _DISP_WALL_INSET
+    if _side_unlinked(sector_data, 2) and abs(y - y0) <= eps:
+        oy += _DISP_WALL_INSET
+    if _side_unlinked(sector_data, 3) and abs(x - x0) <= eps:
+        ox += _DISP_WALL_INSET
+    return (ox, oy, 0.0)
+
+
 def compile_displacement(raw_displacement, sector_data):
 
     X_Start, X_End, Y_Start, Y_End, Z_Start, Z_End = raw_displacement[:6]
@@ -344,13 +404,19 @@ def compile_displacement(raw_displacement, sector_data):
         for x in range(9)
     ]
 
-    heights = [
-        [
-            heightmap.query_field("height", position, sector_data) - Z_End
-            for position in x_layer
-        ]
-        for x_layer in posgrid
-    ]
+    band_lo, band_hi = displacement_height_band(sector_data)
+    heights = []
+    offsets = []
+    for x_layer in posgrid:
+        height_row = []
+        offset_row = []
+        for position in x_layer:
+            world_z = heightmap.query_field("height", position, sector_data)
+            world_z = tools.clamped(world_z, band_lo, band_hi)
+            height_row.append(world_z - Z_End)
+            offset_row.append(_wall_offset(position[0], position[1], sector_data))
+        heights.append(height_row)
+        offsets.append(offset_row)
     # reconfigure this later to check the specific sub-biome data for this exact position
     alphas = [
         [
@@ -360,7 +426,7 @@ def compile_displacement(raw_displacement, sector_data):
         for x_layer in posgrid
     ]
 
-    return heights, alphas
+    return heights, alphas, offsets
 
 
 def displacement_subdivisions(sector_real_size=None, target=None):
@@ -456,10 +522,10 @@ def compile_sectors_to_brushes():
 
             for raw_disp in raw_displacements:
 
-                heights, alphas = compile_displacement(raw_disp, sector_data)
+                heights, alphas, offsets = compile_displacement(raw_disp, sector_data)
 
                 finished_displacement = raw_disp + [
-                    vmfpy.data_to_dispinfo(raw_disp, heights, alphas)
+                    vmfpy.data_to_dispinfo(raw_disp, heights, alphas, offsets)
                 ]
 
                 vmfpy.add_brush(finished_displacement, sector_data["id"])
