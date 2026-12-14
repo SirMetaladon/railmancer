@@ -177,6 +177,13 @@ def interlock_span():
 
 def joint_gap():
 
+    # The span is a length of rail, so a configured value stays on the
+    # 16-unit grid the mast and the block end already use.
+    return float(_snap_component(_setting("joint_gap", JOINT_GAP)))
+
+
+def _exit_standoff(mast_dist):
+
     # The mast search starts at 64. Unfouled, max(256, 128) restores the
     # old standoff. A mast pushed past 192 pulls the nodes back with it.
     return max(block_backoff(), float(mast_dist) + HULL_CLEAR)
@@ -2267,53 +2274,6 @@ def _outside_block(blocks, pieces, index, leg):
     return None, None
 
 
-def _orient_out(poly, pos, face):
-
-    # Start the polyline at the port, and keep it only when it leaves along
-    # the exit tangent. A leg that only runs back into the plant is not the
-    # exit the mast walks.
-    if not poly or len(poly) < 2:
-        return None
-    if _dist(poly[-1], pos) + 1.0 < _dist(poly[0], pos):
-        poly = list(reversed(poly))
-    if _dist(poly[0], pos) > 8.0:
-        return None
-    step = _unit((poly[1][0] - poly[0][0], poly[1][1] - poly[0][1]))
-    aim = _unit(face) or (1.0, 0.0)
-    if step == (0.0, 0.0) or _dot(step, aim) < 0.5:
-        return None
-    return poly
-
-
-def _port_guide(pieces, piece, leg, pos, face):
-
-    # The other rail on this port, not the snapped feeler chords and not a
-    # straight ray along the end tangent. A ray against the curved exit
-    # makes the mast look foul of its own track.
-    key = piece["ends"][leg]
-    other = None
-    which = None
-    for candidate in pieces:
-        if candidate is piece:
-            continue
-        for index, end in enumerate(candidate["ends"]):
-            if end == key:
-                other = candidate
-                which = index
-                break
-        if other is not None:
-            break
-    poly = None
-    if other is not None and other["switch"] and which in (1, 2):
-        poly = list(_leg_polyline(other, which)[0])
-    elif other is not None and not other["switch"]:
-        poly = list(_centerline(other))
-    oriented = _orient_out(poly, pos, face) if poly else None
-    if oriented is not None:
-        return oriented
-    return [pos, _point_from(pos, face, MAST_SCAN)]
-
-
 def _exit_guide(block, end_index):
 
     points = list(block["polyline"])
@@ -2356,7 +2316,7 @@ def _plant_heads(pieces, blocks, group, feelers):
         elif _dark_beyond(pieces, piece["ends"][leg]):
             # Feeler nodes are snapped chords. Offset a mast from those and
             # it reads short of the real curve, so both sides fail.
-            guide = _port_guide(pieces, piece, leg, pos, face)
+            guide = _portal_guide(pieces, piece["ends"][leg], pos, face, MAST_SCAN)
         else:
             guide = [pos, _point_from(pos, face, MAST_SCAN)]
         described.append(
@@ -2498,6 +2458,9 @@ def _portal_guide(pieces, key, origin, face, reach=None):
         if remain <= 1 or cursor is None:
             break
         plains, switches = _dark_at(pieces, cursor, seen)
+        # The portal key also belongs to the signaled switch we just left.
+        # That switch is not the exit. The dark rail on the same key is.
+        switches = [item for item in switches if not item[0]["signaled"]]
         chunk = None
         nxt = None
         if len(plains) == 1 and not switches:
@@ -2900,7 +2863,7 @@ def _choose_mast_spot(guide, face, segments, reverse=False, inset=None, miss=Non
     # the other way, so the right-hand side flips with the train.
     stations = list(_mast_stations(guide, face, inset))
     for side in (1.0, -1.0):
-        for point, tangent in stations:
+        for point, tangent, distance in stations:
             aim, normal = _aim_normal(tangent, face, reverse, side)
             raw = (
                 point[0] + normal[0] * MAST_CLEAR,
@@ -2916,7 +2879,7 @@ def _choose_mast_spot(guide, face, segments, reverse=False, inset=None, miss=Non
             if placed is not None:
                 placed["station"] = point
                 placed["normal"] = normal
-            return snapped, aim
+            return snapped, aim, distance
     return None
 
 
@@ -2955,7 +2918,7 @@ def _choose_dwarf_spot(
     stations = list(_mast_stations(guide, face, inset))
     count = max(int(head_count), 1)
     for side in (1.0, -1.0):
-        for point, tangent in stations:
+        for point, tangent, distance in stations:
             aim, normal = _aim_normal(tangent, face, reverse, side)
             for offset in (96.0, 80.0, 64.0):
                 spot = (
@@ -2977,7 +2940,7 @@ def _choose_dwarf_spot(
                 if placed is not None:
                     placed["station"] = point
                     placed["normal"] = normal
-                return spot, aim
+                return spot, aim, distance
     return None
 
 
@@ -3070,11 +3033,12 @@ def _place_interlocking_group(group, segments):
     placed = {}
     spot = _choose_mast_spot(guide, face, segments, reverse, inset, miss, placed)
     if spot is not None:
-        mast_xy, aim = spot
+        mast_xy, aim, dist = spot
         yaw = _angle(_yaw_facing(aim))
         mx = _snap_component(mast_xy[0])
         my = _snap_component(mast_xy[1])
         for head in group:
+            head["mast_dist"] = dist
             head["dwarf"] = False
             head["yaw"] = yaw
             head["face"] = aim
@@ -3110,9 +3074,10 @@ def _place_interlocking_group(group, segments):
         _fail_clearance(
             entrance, station, miss.get("clearance", 0.0), len(group), placed=False
         )
-    spot_xy, aim = dwarf
+    spot_xy, aim, dist = dwarf
     _apply_dwarf(group, spot_xy, aim, rail_z)
     for head in group:
+        head["mast_dist"] = dist
         ok, clearance = _clearance_of(
             head["pos"], segments, guide, placed["station"], placed["normal"], DWARF_CLEAR
         )
