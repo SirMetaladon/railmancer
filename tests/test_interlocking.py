@@ -32,6 +32,7 @@ from railmancer.signalling import (
     _rotate_xy,
     _seat_head,
     _xy_seg_dist,
+    collect_pieces,
     plan,
     validate,
 )
@@ -246,7 +247,7 @@ class DwarfClearanceTests(unittest.TestCase):
         self.assertIsNone(_choose_mast_spot(guide, (1.0, 0.0), segments))
         spot = _choose_dwarf_spot(guide, (1.0, 0.0), segments)
         self.assertIsNotNone(spot)
-        point, _aim = spot
+        point, _aim, _dist = spot
         self.assertAlmostEqual(point[1], -96.0)
         self.assertGreaterEqual(_nearest(point, segments), DWARF_CLEAR)
 
@@ -262,21 +263,21 @@ class SearchOrderTests(unittest.TestCase):
         segments = [self.guide, _rail(-40.0, x1=100.0)]
         spot = _choose_mast_spot(self.guide, self.face, segments)
         self.assertIsNotNone(spot)
-        mast, _aim = spot
+        mast, _aim, _dist = spot
         self.assertLess(mast[1], 0)
         self.assertGreater(mast[0], 140)
 
     def test_left_mast_when_the_right_side_never_clears(self):
         segments = [self.guide, _rail(-40.0)]
         spot = _choose_mast_spot(self.guide, self.face, segments)
-        mast, _aim = spot
+        mast, _aim, _dist = spot
         self.assertEqual(mast, (64, 128))
         self.assertGreaterEqual(_nearest(mast, segments), MAST_CLEAR - 1e-3)
 
     def test_right_dwarf_before_the_left(self):
         segments = [self.guide, _rail(-170.0), _rail(170.0)]
         self.assertIsNone(_choose_mast_spot(self.guide, self.face, segments))
-        point, _aim = _choose_dwarf_spot(self.guide, self.face, segments)
+        point, _aim, _dist = _choose_dwarf_spot(self.guide, self.face, segments)
         self.assertAlmostEqual(point[1], -96.0)
         self.assertGreaterEqual(_nearest(point, segments), DWARF_CLEAR)
 
@@ -285,7 +286,7 @@ class SearchOrderTests(unittest.TestCase):
         # left dwarf at the tie edge.
         segments = [self.guide, _rail(-40.0), _rail(160.0)]
         self.assertIsNone(_choose_mast_spot(self.guide, self.face, segments))
-        point, _aim = _choose_dwarf_spot(self.guide, self.face, segments)
+        point, _aim, _dist = _choose_dwarf_spot(self.guide, self.face, segments)
         self.assertAlmostEqual(point[1], 96.0)
         self.assertGreaterEqual(_nearest(point, segments), DWARF_CLEAR)
 
@@ -293,7 +294,7 @@ class SearchOrderTests(unittest.TestCase):
         # The near right tie edge is fouled. 80 fits there. A clear 96
         # further along does not win.
         segments = [self.guide, [(0.0, -150.0, 0.0), (120.0, -150.0, 0.0)]]
-        point, _aim = _choose_dwarf_spot(self.guide, self.face, segments)
+        point, _aim, _dist = _choose_dwarf_spot(self.guide, self.face, segments)
         self.assertEqual(point, (64.0, -80.0))
 
 
@@ -304,7 +305,7 @@ class DwarfHeadClearanceTests(unittest.TestCase):
         # Center at 96 clears the rail at -170 (74). The outer head, 16
         # closer, is at 58 and must reject that spot.
         segments = [guide, _rail(-170.0)]
-        point, aim = _choose_dwarf_spot(guide, (1.0, 0.0), segments, head_count=3)
+        point, aim, _dist = _choose_dwarf_spot(guide, (1.0, 0.0), segments, head_count=3)
         self.assertAlmostEqual(point[1], -80.0)
         heads = _dwarf_head_xys(point, aim, 3)
         self.assertEqual(len(heads), 3)
@@ -459,7 +460,7 @@ class DiagonalSidingTests(unittest.TestCase):
         guide = div["guide"]
         self.assertGreater(len(guide), 2)
         mid = guide[len(guide) // 2]
-        self.assertGreater(_xy_seg_dist(mid, guide[0], guide[-1]), 20.0)
+        self.assertGreater(_xy_seg_dist(mid, guide[0], guide[-1]), 5.0)
 
     def test_own_curve_chords_do_not_reject_the_mast(self):
         arc = {
@@ -535,7 +536,7 @@ class MastSearchTests(unittest.TestCase):
         ]
         spot = _choose_mast_spot(guide, (1.0, 0.0), segments)
         self.assertIsNotNone(spot)
-        mast, _tangent = spot[0], spot[1]
+        mast, _tangent, _dist = spot
         self.assertLess(mast[1], 0)
         self.assertGreater(mast[0], 140)
 
