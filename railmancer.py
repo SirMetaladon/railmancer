@@ -71,204 +71,107 @@ def main():
     # {"left": "stub", "right": "switch"}.
     # "straight_only" (or "force_straight") keeps that run on straight pieces.
     # "flat" is min_grade 0 and max_grade 0 for that run.
-    # Warps are not run entries. Each one is a milepost and a targetname.
-    Warps = [
-        # {"mile": 1.4, "name": "warp_squamish"},
-    ]
-    # Variation loop. [0] and [12] is the normal search. Add numbers to try
-    # those combinations again; each pair runs, and the last one is written.
-    # Rollback is the old rewind distance. The search grows its own rewind.
-    HammerRollbacks = [0]
-    HammerCandidates = [12]
+
     # Needs the track library and the block table. Leaves mainline props, curves, and uncollapsed mileposts.
     with tools.stage("Generating the mainline"):
-        """trackhammer.generate_mainline(
-            Vancouver_Start,
-
-        )"""
-
         trackhammer.generate_mainline(
             Vancouver_Start,
             [
-                [
+                [  # MP3 to MP8: Ambleside + MP8 to MP11: Horseshoe Bay
                     (0, 0),
-                    1,
+                    0.494949,
                     {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
-                [  # Paradise Valley Siding
-                    (0, 1),
-                    0.4,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [
+                [  # MP11: Horseshoe Bay Tunnel (kept from the hand profile)
                     (0, 0),
-                    1,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [  # Garibaldi Siding
-                    (0, 1),
-                    0.3,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [  # Garibaldi Siding
-                    (0, 2),
-                    0.1,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [  # Garibaldi Siding
-                    (0, 1),
-                    0.3,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [
-                    (0, 0),
-                    1,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [  # Mons Siding
-                    (0, 1),
-                    0.4,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [  # MOW and Tanker siding
-                    (0, 3),
-                    0.1,
-                    {"min_radius": 2, "min_grade": 0, "max_grade": 0},
-                ],
-                [  # end siding
-                    (0, 1),
-                    0.005,
+                    0.25,
                     {
                         "min_radius": 2,
-                        "min_grade": 0,
-                        "max_grade": 0,
-                        "join": {"right": "stub"},
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "straight_only": True,
                     },
                 ],
-                [
+                [  # MP11.6 to MP18.9: Brunswick approach (video starts MP13.8)
                     (0, 0),
-                    2.125,
+                    0.451641,
                     {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
-                [
-                    (1, 0),  # Alta Lake MOW Stub
-                    0.1,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [
-                    (0, 0),
-                    1,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": "stub"},
-                ],
-                [  # Pemberton Siding
-                    (0, 1),
+                [  # MP18.9 to MP20.3: Brunswick Siding, left
+                    (1, 0),
                     0.4,
                     {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
-                [  # Pemberton Siding
-                    (0, 3),
-                    0.2,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [
+                [  # MP20.3 to MP20.4: Brunswick Tunnel, straight (0.1 fixed per Metaladon)
                     (0, 0),
-                    0.005,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [
-                    (1, 0),  # Mt. Currie Pole Guy
                     0.1,
-                    {"min_radius": 2, "min_grade": 0, "max_grade": 0},
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "straight_only": True,
+                    },
                 ],
-                [
+                [  # MP20.4 to MP25.6: Brunswick to Porteau
                     (0, 0),
-                    1,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": "stub"},
+                    0.321717,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
-                [  # Creekside
+                [  # MP25.6 to MP26.1: Porteau siding, right
                     (0, 1),
-                    0.4,
+                    0.25,
                     {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
-                [
+                [  # MP26.1 to MP26.4: Porteau 2nd track right + station platform MP26.3 (both end MP26.4); 2nd track dark
                     (0, 2),
-                    0.07,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                    0.15,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (0, 1),
+                    },
                 ],
-                [
+                [  # MP26.4 to MP28.0: Porteau to Furry Creek
                     (0, 0),
-                    2,
+                    0.09899,
                     {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
-                [  # D'Arcy
-                    (0, 1),
-                    0.6,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [
-                    (0, 2),
-                    0.07,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [
+                [  # MP28.0: FURRY CREEK BRIDGE (truss). Straight; Metaladon builds the bridge by hand. Warp placed by hand.
                     (0, 0),
-                    2,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": "stub"},
+                    0.05,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "straight_only": True,
+                    },
                 ],
-                [
-                    (0, 1),  # McGillivray Siding
-                    0.1,
-                    {"min_radius": 0, "min_grade": 0, "max_grade": 0},
-                ],
-                [
-                    (0, 0),  # to Seton
-                    0.5,
+                [  # MP28.0 to MP28.6: Furry Creek to tunnel
+                    (0, 0),
+                    0.05,
                     {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
-                [
-                    (1, 0),  # Seton Portage siding
-                    0.6,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [
-                    (0, 0),  # Seton Portage tunnel
-                    0.3,
-                    {"min_radius": 0, "min_grade": 1, "max_grade": 2},
-                ],
-                [
-                    (0, 0),  # main
+                [  # MP28.6 to MP29.0: straight tunnel (doc says straight)
+                    (0, 0),
                     0.1,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "straight_only": True,
+                    },
+                ],
+                [  # MP29.0 to MP39.3: Britannia Beach to Squamish
+                    (0, 0),
+                    0.637247,
                     {"min_radius": 2, "min_grade": 1, "max_grade": 2},
-                ],
-                [
-                    (0, 1),  # BC Hydro spur
-                    0.1,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": "stub"},
-                ],
-                [
-                    (0, 0),  # spur onward
-                    1,
-                    {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": "stub"},
                 ],
             ],
-            Warps,
-            HammerRollbacks,
-            HammerCandidates,
+            [],  # Warps (unimplemented)
+            [0],  # Rollback (why is this zero?)
+            [12],  # Candidate Count
         )
-
-        """
-
-            #Retakit Siding
-            0.4 mi 2 tracks
-            0.2 mi Additional short track
-            0.3 mi Additional long track
-            0.2 mi Car storage track
-
-            #Retakit to Lillooet
-            1.25 mi 1 track
-
-            #Lillooet
-            Terminal / local yard"""
 
     # 2nd number is distance in miles, will keep going until it's over this value
     # 3rd number is minumum radius, 1 = 3072
@@ -343,24 +246,24 @@ def main():
     # Needs the floor and ceiling grids. Leaves them spread across borders. Safe to skip; the seam stays a cliff.
     # Spread those limits across sector borders at noise_floor_ceiling_spillover_slope
     # until the slope has settled, instead of stopping after a fixed 5 passes.
-    with tools.stage("Spreading floor and ceiling"):
-        sectors.blur_min_max_grids()
+    # with tools.stage("Spreading floor and ceiling"):
+    # sectors.blur_min_max_grids()
 
     # Needs the height grids. Leaves the basin surface, or nothing when virgin_terrain is ramp. Safe to skip.
     # River basin, or the older ramp when virgin_terrain is "ramp".
     # Cut-and-fill below still cuts channels and fills embankments.
-    with tools.stage("Virgin terrain"):
-        heightmap.generate_virgin_terrain()
+    # with tools.stage("Virgin terrain"):
+    # heightmap.generate_virgin_terrain()
 
     # Needs the height grids. Leaves the carved surface. Safe to skip; compile then builds shells only.
-    with tools.stage("Contours"):
-        heightmap.cut_and_fill_sector_heightmaps()
+    # with tools.stage("Contours"):
+    # heightmap.cut_and_fill_sector_heightmaps()
 
     # Needs the height grids. Leaves a blurred grid inside the same envelope. Safe to skip.
     # Blur and re-clamp to the envelope and the carve, once per pass, so the
     # average cannot lift ground over a rail or out through the floor/ceiling.
-    with tools.stage("Relaxing the heightmap"):
-        heightmap.relax_heightmaps()
+    # with tools.stage("Relaxing the heightmap"):
+    # heightmap.relax_heightmaps()
     # profile.start()
     # Needs the sectors. Leaves brushes, and displacements only if contours ran.
     # Turn the raw sector and heightmap data into brushes and displacements.
@@ -370,8 +273,8 @@ def main():
 
     # Needs the sectors and the height grids. Leaves props. Safe to leave commented out.
     # For each sector, apply the scattering algorithm that places trees, rocks, bushes, etc.
-    with tools.stage("Scattering props"):
-        compile.scatter_placables()
+    # with tools.stage("Scattering props"):
+    # compile.scatter_placables()
 
     with tools.stage("Adding the light"):
         vmfpy.add_light_environment()
