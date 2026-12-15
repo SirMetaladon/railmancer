@@ -20,9 +20,8 @@ Each head is its own master and keeps its own path. The aligned route is
 the top head. Diverging routes step down a rung. A head that protects a
 block which merely ends shows green. Lunar is the path into a feeler.
 An interlocking head leaves its own switchlist empty, so every head on
-the mast stays lit and shows that block or feeler. The route is kept on
-the head for the signal upstream: a block that ends at a multi-head mast
-gets one path per head there, then an empty path that still matches.
+the mast stays lit and shows that block or feeler. Its next signal is
+the one head at the far end of that block.
 
 Aspects, in order: red when the block ahead is occupied; lunar when the
 path leaves the network; yellow when the next signal is red or lunar;
@@ -387,7 +386,7 @@ def compile_network(pieces):
     for head in heads:
         head["kind"] = "master"
         signals[head["name"]] = head
-        paths[head["name"]] = list(head["paths"])
+        paths[head["name"]] = [head["path"]]
 
     node_index = {}
     node_list = []
@@ -820,11 +819,8 @@ def _name_heads(heads):
 
 def _wire_next(blocks, heads):
 
-    # The head's own path keeps an empty switchlist. When the far end is a
-    # multi-head mast, the upstream signal gets one path per head there,
-    # keyed by that next interlocking, and an empty path last so a mid-throw
-    # still matches. A longer list is listed first so it is not hidden by a
-    # route that names fewer levers. One head, or none, stays a single path.
+    # One next signal: the head at the far end of this block that faces
+    # back into it. The path switchlist stays empty.
     by_stand = {}
     for head in heads:
         stand = head.get("stand")
@@ -832,65 +828,16 @@ def _wire_next(blocks, heads):
             by_stand.setdefault(stand, []).append(head)
     named = {block["name"]: block for block in blocks if block.get("name")}
     for head in heads:
-        base = head["path"]
-        candidates = _next_candidates(named, by_stand, head)
-        if len(candidates) <= 1:
-            if candidates:
-                base["nextsignal"] = candidates[0]["name"]
-            head["paths"] = [base]
+        block = named.get(head["path"].get("block"))
+        enter = head.get("enter_end")
+        if block is None or block.get("feeler") or enter is None:
             continue
-        ordered = sorted(
-            enumerate(candidates),
-            key=lambda item: (-len(item[1].get("route_switchlist") or {}), item[0]),
-        )
-        routed = [
-            _routed_path(base, candidate.get("route_switchlist") or {}, candidate["name"])
-            for _index, candidate in ordered
-        ]
-        primary = _primary_candidate(candidates)
-        if primary is not None:
-            base["nextsignal"] = primary["name"]
-        head["paths"] = routed + [base]
-
-
-def _next_candidates(named, by_stand, head):
-
-    block = named.get(head["path"].get("block"))
-    enter = head.get("enter_end")
-    if block is None or block.get("feeler") or enter is None:
-        return []
-    other = 1 - enter
-    into = block["ends"][other]["into"]
-    return [
-        candidate
-        for candidate in by_stand.get((block["id"], other), [])
-        if _dot(candidate.get("face") or (0.0, 0.0), into) > 0.5
-    ]
-
-
-def _primary_candidate(candidates):
-
-    for candidate in candidates:
-        if candidate.get("aligned"):
-            return candidate
-    for candidate in candidates:
-        if candidate.get("center_head"):
-            return candidate
-    return None
-
-
-def _routed_path(base, switchlist, next_name):
-
-    path = {
-        "speed": base["speed"],
-        "divergence": base["divergence"],
-        "switchlist": {key: bool(value) for key, value in switchlist.items()},
-    }
-    if base.get("block"):
-        path["block"] = base["block"]
-    if next_name:
-        path["nextsignal"] = next_name
-    return path
+        other = 1 - enter
+        into = block["ends"][other]["into"]
+        for candidate in by_stand.get((block["id"], other), []):
+            if _dot(candidate.get("face") or (0.0, 0.0), into) > 0.5:
+                head["path"]["nextsignal"] = candidate["name"]
+                break
 
 
 def _trim_segments(segments, distance, from_end):
@@ -2091,7 +2038,6 @@ def _build_interlockings(pieces, blocks):
 def _port_leads_out(pieces, links, group, index, leg):
 
     key = pieces[index]["ends"][leg]
-    switches = []
     inside = False
     outside = False
     for ni, nleg in links.get(key, []):
@@ -2099,20 +2045,9 @@ def _port_leads_out(pieces, links, group, index, leg):
             continue
         if ni in group:
             inside = True
-            if pieces[ni]["switch"]:
-                switches.append(nleg)
         else:
             outside = True
     if outside or not inside:
-        return True
-    # Crossover tail: the straight ends and the other switch ties in on
-    # the diverging leg. That toe is still an entrance.
-    if (
-        pieces[index]["switch"]
-        and leg == 0
-        and switches
-        and all(nleg == 2 for nleg in switches)
-    ):
         return True
     return False
 
@@ -2253,9 +2188,8 @@ def _plant_heads(pieces, blocks, group, feelers):
             dark = dest["feeler"] is not None or (
                 dest["block"] is None and _dark_beyond(pieces, pieces[dest["port"][0]]["ends"][dest["port"][1]])
             )
-            # The route stays on the head. An empty path switchlist keeps
-            # every head on the mast lit for its own block or feeler.
-            route_switchlist = {key: bool(value) for key, value in item["switchlist"].items()}
+            # An empty path switchlist keeps every head on the mast lit
+            # for its own block or feeler.
             path = {
                 "speed": SPEED_RESTRICTED if dark else SPEED_FULL,
                 "divergence": slot != 0,
@@ -2281,8 +2215,6 @@ def _plant_heads(pieces, blocks, group, feelers):
                     "ordinal": ordinal,
                     "entrance": entrance["port"],
                     "dest": dest["port"],
-                    "aligned": bool(main is not None and item is main and abs(item["angle"]) <= ALIGN_DEG),
-                    "center_head": slot == 0,
                     "slot": slot,
                     "head_offset": offset,
                     "rung": rung,
@@ -2299,7 +2231,6 @@ def _plant_heads(pieces, blocks, group, feelers):
                     "yaw": yaw,
                     "cs_pos": _rail_cs(entrance["pos"]),
                     "path": path,
-                    "route_switchlist": route_switchlist,
                     "stand": stand,
                     "approach_block": entrance["block"],
                     "approach_end": entrance["end_index"],
@@ -2499,8 +2430,6 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
                 "ordinal": 2 if leaving else 1,
                 "entrance": ("jn", block["id"], end_index, 1 if leaving else 0),
                 "dest": ("dark", block["id"], end_index) if leaving else ("block", block["id"]),
-                "aligned": True,
-                "center_head": True,
                 "slot": 0,
                 "head_offset": (float(HEAD_AHEAD), 0.0),
                 "rung": HEAD_TOP_Z,
@@ -2571,7 +2500,7 @@ def _routes_from(pieces, links, group, start):
 
     found = {}
 
-    def walk(index, entered, used, length, levers):
+    def walk(index, entered, used, length):
         piece = pieces[index]
         if piece["switch"]:
             leaves = (1, 2) if entered == 0 else (0,)
@@ -2579,10 +2508,6 @@ def _routes_from(pieces, links, group, start):
             leaves = (1 - entered,)
         for leg in leaves:
             span = _port_span(piece, entered, leg)
-            thrown = bool(piece["switch"] and (leg == 2 or entered == 2))
-            base = dict(levers)
-            if piece["switch"] and piece["lever"]:
-                base[piece["lever"]] = thrown
             for kind, payload, extra in _depart(pieces, links, group, index, leg):
                 if kind == "exit":
                     if payload == start:
@@ -2593,15 +2518,14 @@ def _routes_from(pieces, links, group, start):
                         found[payload] = {
                             "dest": payload,
                             "length": total,
-                            "switchlist": base,
                         }
                     continue
                 nxt, nleg = payload
                 if nxt in used:
                     continue
-                walk(nxt, nleg, used | {nxt}, length + span + extra, base)
+                walk(nxt, nleg, used | {nxt}, length + span + extra)
 
-    walk(start[0], start[1], {start[0]}, 0.0, {})
+    walk(start[0], start[1], {start[0]}, 0.0)
     return list(found.values())
 
 
@@ -2709,6 +2633,8 @@ def _note_miss(miss, station, clearance):
 
 def _aim_normal(tangent, face, side):
 
+    # side -1 is the train's right. aim points back at the train, and
+    # (aim.y, -aim.x) is that train's left.
     aim = tangent
     if aim == (0.0, 0.0):
         aim = _unit(face) or (1.0, 0.0)
@@ -2718,12 +2644,12 @@ def _aim_normal(tangent, face, side):
 
 def _choose_mast_spot(guide, face, segments, miss=None, placed=None, owners=None):
 
-    # Every right-side station, near to far, before any left-side station.
+    # Right side (side -1), near to far, before any left-side station.
     # A pushed-back right spot therefore beats a nearer left spot.
     # The offset stays 128. The 16-grid is what gets tested: on a diagonal
     # the first station snaps inside the rail and a later one snaps clear.
     stations = list(_mast_stations(guide, face))
-    for side in (1.0, -1.0):
+    for side in (-1.0, 1.0):
         for point, tangent, distance in stations:
             aim, normal = _aim_normal(tangent, face, side)
             raw = (
@@ -2773,12 +2699,12 @@ def _choose_dwarf_spot(
     guide, face, segments, head_count=1, miss=None, placed=None, owners=None
 ):
 
-    # Right side from the exit out to 512, then the left. At each station
-    # try the tie edge and step inward to fit a nook before walking on.
-    # Every head, not the group center, has to clear 64.
+    # Right side (side -1) from the exit out to 512, then the left. At each
+    # station try the tie edge and step inward to fit a nook before walking
+    # on. Every head, not the group center, has to clear 64.
     stations = list(_mast_stations(guide, face))
     count = max(int(head_count), 1)
-    for side in (1.0, -1.0):
+    for side in (-1.0, 1.0):
         for point, tangent, distance in stations:
             aim, normal = _aim_normal(tangent, face, side)
             for offset in (96.0, 80.0, 64.0):

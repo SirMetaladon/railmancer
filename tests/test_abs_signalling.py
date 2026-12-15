@@ -239,7 +239,8 @@ class SwitchLayoutTests(unittest.TestCase):
         lower = next(head for head in toe if head["pos"][2] == 96)
         self.assertEqual(top["yaw"], 0)
         self.assertEqual(top["mast"][0], 2112)
-        self.assertEqual(top["mast"][1], -128)
+        # Toe faces +X, so the train travels -X. Its right side is +Y.
+        self.assertEqual(top["mast"][1], 128)
         self.assertEqual(lower["mast"], top["mast"])
         # Cab point is on the approach centerline, at the railhead.
         self.assertEqual(top["cs_pos"], (3072, 0, -RAILHEAD_BELOW_ORIGIN))
@@ -248,8 +249,8 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertTrue(lower["path"]["divergence"])
         self.assertEqual(top["path"]["switchlist"], {})
         self.assertEqual(lower["path"]["switchlist"], {})
-        self.assertEqual(top["route_switchlist"], {"switch_1": False})
-        self.assertEqual(lower["route_switchlist"], {"switch_1": True})
+        self.assertNotIn("route_switchlist", top)
+        self.assertNotIn("route_switchlist", lower)
         self.assertNotEqual(top["path"]["block"], lower["path"]["block"])
 
         heels = [head for head in result["signals"].values() if head["dest"] == (1, 0)]
@@ -296,7 +297,7 @@ class SwitchLayoutTests(unittest.TestCase):
         lower = next(head for head in heads if head["entrance"] == (1, 0) and head["diverging"])
         main_heel = next(head for head in heads if head["entrance"] == (1, 1))
         div_heel = next(head for head in heads if head["entrance"] == (1, 2))
-        self.assertEqual(top["mast"], (64, -128, -16))
+        self.assertEqual(top["mast"], (64, 128, -16))
         self.assertEqual(top["pos"][2], 152)
         self.assertEqual(lower["pos"][2], 96)
         self.assertEqual(lower["mast"], top["mast"])
@@ -517,8 +518,10 @@ class SwitchLayoutTests(unittest.TestCase):
             self.assertGreaterEqual(zed, 1000 - RAILHEAD_BELOW_ORIGIN)
             self.assertLessEqual(zed, 1152 - RAILHEAD_BELOW_ORIGIN)
 
-    def test_a_mast_stands_off_the_rail(self):
+    def test_a_mast_stands_on_the_right_of_the_approaching_train(self):
 
+        # Straight along +X. The guide points at the train, so the train
+        # travels -X and its right side is +Y.
         piece = {
             "switch": False,
             "signaled": True,
@@ -556,7 +559,7 @@ class SwitchLayoutTests(unittest.TestCase):
         )
         lines.encode_lines()
         _nudge_masts([piece], [head])
-        self.assertEqual(head["mast"][1], -128)
+        self.assertEqual(head["mast"][1], 128)
         self.assertGreater(head["mast"][0], 0)
         self.assertEqual(head["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
         self.assertFalse(head.get("dwarf"))
@@ -599,16 +602,16 @@ class SwitchLayoutTests(unittest.TestCase):
             self.assertTrue(head["path"].get("block"))
         for head in toe:
             blocks.add(head["path"]["block"])
-            self.assertTrue(head["route_switchlist"])
+            self.assertNotIn("route_switchlist", head)
             self.assertEqual(aspect(False, head["path"]["speed"], None), ASPECT_GREEN)
             self.assertEqual(aspect(True, head["path"]["speed"], None), ASPECT_RED)
         self.assertEqual(len(blocks), 2)
 
-    def test_upstream_signal_watches_the_lined_head(self):
+    def test_upstream_signal_names_one_next_head(self):
 
         # Switch A looks across a long block at switch B. B's diverging leg
-        # is a yard feeler, so that mast is two heads. A's main head is the
-        # distant signal: the paths follow B, and A's own lever stays off them.
+        # is a yard feeler, so the mast facing A is two heads. The upstream
+        # signal names one of them. The yard head stays lunar.
         def lever(origin, name):
             return {
                 "classname": "tp3_switch",
@@ -630,16 +633,14 @@ class SwitchLayoutTests(unittest.TestCase):
         result = plan(props, LIBRARY, signaled_ids=set())
         self.assertEqual(validate(result), [])
         signals = list(result["signals"].values())
-        main = next(
+        at_b = [
             head
             for head in signals
-            if head.get("route_switchlist") == {"switch_b": False} and head.get("face") == (1.0, 0.0)
-        )
-        yard = next(
-            head
-            for head in signals
-            if head.get("route_switchlist") == {"switch_b": True} and head.get("face") == (1.0, 0.0)
-        )
+            if head.get("entrance") == (3, 0) and head.get("face") == (1.0, 0.0)
+        ]
+        self.assertEqual(len(at_b), 2)
+        main = next(head for head in at_b if not head["diverging"])
+        yard = next(head for head in at_b if head["diverging"])
         self.assertEqual(main["path"]["switchlist"], {})
         self.assertEqual(yard["path"]["switchlist"], {})
         self.assertEqual(result["paths"][main["name"]], [main["path"]])
@@ -653,24 +654,15 @@ class SwitchLayoutTests(unittest.TestCase):
         upstream = next(
             head
             for head in signals
-            if head.get("route_switchlist") == {"switch_a": False} and head.get("face") == (1.0, 0.0)
+            if head.get("entrance") == (0, 0)
+            and not head["diverging"]
+            and head.get("face") == (1.0, 0.0)
         )
-        paths = result["paths"][upstream["name"]]
-        self.assertEqual(
-            [(path["switchlist"], path.get("nextsignal")) for path in paths],
-            [
-                ({"switch_b": False}, main["name"]),
-                ({"switch_b": True}, yard["name"]),
-                ({}, main["name"]),
-            ],
-        )
-        for path in paths:
-            self.assertNotIn("switch_a", path["switchlist"])
-            self.assertEqual(path["block"], upstream["path"]["block"])
-            self.assertEqual(path["speed"], upstream["path"]["speed"])
-            self.assertEqual(path["divergence"], upstream["path"]["divergence"])
+        self.assertEqual(result["paths"][upstream["name"]], [upstream["path"]])
         self.assertEqual(upstream["path"]["switchlist"], {})
         self.assertEqual(upstream["path"]["nextsignal"], main["name"])
+        self.assertNotIn("switch_a", upstream["path"]["switchlist"])
+        self.assertNotIn("switch_b", upstream["path"]["switchlist"])
         master = next(
             entity
             for entity in result["entities"]
@@ -679,37 +671,15 @@ class SwitchLayoutTests(unittest.TestCase):
         )
         self.assertEqual(master["nextsignal"], main["name"])
         self.assertEqual(master["block"], upstream["path"]["block"])
-
-        def lined(thrown):
-            state = {} if thrown is None else {"switch_b": thrown}
-            for path in paths:
-                if all(state.get(name) == value for name, value in path["switchlist"].items()):
-                    return path
-            self.fail("no path matched")
-
-        main_path = lined(False)
-        yard_path = lined(True)
-        self.assertEqual(main_path["nextsignal"], main["name"])
-        self.assertEqual(yard_path["nextsignal"], yard["name"])
-        self.assertEqual(lined(None)["switchlist"], {})
-        self.assertEqual(lined(None)["nextsignal"], main["name"])
         self.assertEqual(
-            aspect(False, main_path["speed"], aspect(False, main["path"]["speed"], None)),
+            aspect(False, upstream["path"]["speed"], aspect(False, main["path"]["speed"], None)),
             ASPECT_GREEN,
-        )
-        self.assertEqual(
-            aspect(False, yard_path["speed"], aspect(False, yard["path"]["speed"], None)),
-            ASPECT_YELLOW,
-        )
-        self.assertEqual(
-            aspect(False, yard_path["speed"], aspect(True, yard["path"]["speed"], None)),
-            ASPECT_YELLOW,
         )
 
         heel = next(
             head
             for head in signals
-            if head.get("route_switchlist") == {"switch_b": False} and head.get("face") == (-1.0, 0.0)
+            if head.get("entrance") == (3, 1) and head.get("face") == (-1.0, 0.0)
         )
         self.assertEqual(result["paths"][heel["name"]], [heel["path"]])
         self.assertEqual(heel["path"]["switchlist"], {})

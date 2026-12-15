@@ -166,46 +166,35 @@ class PlantTests(unittest.TestCase):
         self.assertEqual(self.result["warnings"], [])
         self.assertEqual(self.result["counts"]["blocks"], 0)
         self.assertEqual(self.result["counts"]["nodes"], 0)
-        self.assertEqual(self._routes("L"), {"A", "B", "C"})
-        self.assertEqual(self._routes("M"), {"A", "B", "C"})
-        self.assertEqual(self._routes("I"), {"C"})
-        self.assertEqual(self._routes("C"), {"I", "M", "L"})
+        # C is sw5's toe at (-1472, 0), tied only to sw4's diverging leg,
+        # inside the plant. I is sw3's free diverging end at (832, -192).
+        # Its route ends on that toe, so I has no head.
+        self.assertEqual(self._routes("L"), {"A", "B"})
+        self.assertEqual(self._routes("M"), {"A", "B"})
         self.assertEqual(self._routes("A"), {"L", "M"})
-        self.assertEqual(self._routes("B"), {"M", "L"})
+        self.assertEqual(self._routes("B"), {"L", "M"})
+        self.assertEqual(self._at("C"), [])
+        self.assertEqual(self._at("I"), [])
 
     def test_rung_layout_matches_the_plant(self):
         def placed(entrance, dest):
             return next(head for head in self._at(entrance) if _PORT[head["dest"]] == dest)
 
-        # L: top A, left B, left C one rung lower. Both left heads share the offset.
-        top, left_b, left_c = placed("L", "A"), placed("L", "B"), placed("L", "C")
+        # L: top A, left B. They share the mast.
+        top, left_b = placed("L", "A"), placed("L", "B")
         self.assertEqual(top["slot"], 0)
         self.assertEqual(top["pos"][2], 152)
-        self.assertEqual((left_b["pos"][2], left_c["pos"][2]), (96, 40))
-        self.assertEqual(left_b["pos"][:2], left_c["pos"][:2])
+        self.assertEqual(left_b["slot"], -1)
+        self.assertEqual(left_b["pos"][2], 96)
         self.assertEqual(top["mast"], left_b["mast"])
         self.assertEqual(top["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
 
-        # M: top B, right A, left C, both diverging on the second rung.
+        # M: top B, right A.
+        self.assertEqual(placed("M", "B")["slot"], 0)
         self.assertEqual(placed("M", "B")["pos"][2], 152)
         self.assertEqual(placed("M", "A")["slot"], 1)
-        self.assertEqual(placed("M", "C")["slot"], -1)
         self.assertEqual(placed("M", "A")["pos"][2], 96)
-        self.assertEqual(placed("M", "C")["pos"][2], 96)
-
-        # I is one head, and the mast stands off the rail on the right.
-        only = self._at("I")
-        self.assertEqual(len(only), 1)
-        self.assertEqual(only[0]["pos"][2], 152)
-        self.assertLess(only[0]["mast"][1], -192)
-        self.assertEqual(only[0]["kind"], "master")
-
-        # C has no straight exit, so the two nearer heads share the top rung.
-        self.assertFalse(any(head["slot"] == 0 for head in self._at("C")))
-        self.assertEqual(placed("C", "I")["pos"][2], 152)
-        self.assertEqual(placed("C", "M")["pos"][2], 152)
-        self.assertEqual(placed("C", "L")["pos"][2], 96)
-        self.assertEqual(placed("C", "I")["mast"], placed("C", "M")["mast"])
+        self.assertEqual(placed("M", "B")["mast"], placed("M", "A")["mast"])
 
         # A: top L, side M, one mast.
         self.assertEqual(placed("A", "L")["slot"], 0)
@@ -227,7 +216,7 @@ class PlantTests(unittest.TestCase):
 
     def test_each_signal_is_one_editor_group(self):
         keys = {head["group_key"] for head in self.heads}
-        self.assertEqual(len(keys), 6)
+        self.assertEqual(len(keys), 4)
         for entity in self.result["entities"]:
             if entity.get("group_key"):
                 self.assertIn(entity["group_key"], keys)
@@ -280,7 +269,7 @@ class DwarfClearanceTests(unittest.TestCase):
         spot = _choose_dwarf_spot(guide, (1.0, 0.0), segments)
         self.assertIsNotNone(spot)
         point, _aim, _dist = spot
-        self.assertAlmostEqual(point[1], -96.0)
+        self.assertAlmostEqual(point[1], 96.0)
         self.assertGreaterEqual(_nearest(point, segments), DWARF_CLEAR)
 
 
@@ -292,53 +281,54 @@ class SearchOrderTests(unittest.TestCase):
 
     def test_right_mast_before_a_nearer_left(self):
         # Covered below with a full foul; the pushed-back case is MastSearchTests.
-        segments = [self.guide, _rail(-40.0, x1=100.0)]
+        # Face +X, so the train travels -X and its right side is +Y.
+        segments = [self.guide, _rail(40.0, x1=100.0)]
         spot = _choose_mast_spot(self.guide, self.face, segments)
         self.assertIsNotNone(spot)
         mast, _aim, _dist = spot
-        self.assertLess(mast[1], 0)
+        self.assertGreater(mast[1], 0)
         self.assertGreater(mast[0], 140)
 
     def test_left_mast_when_the_right_side_never_clears(self):
-        segments = [self.guide, _rail(-40.0)]
+        segments = [self.guide, _rail(40.0)]
         spot = _choose_mast_spot(self.guide, self.face, segments)
         mast, _aim, _dist = spot
-        self.assertEqual(mast, (64, 128))
+        self.assertEqual(mast, (64, -128))
         self.assertGreaterEqual(_nearest(mast, segments), MAST_CLEAR - 1e-3)
 
     def test_right_dwarf_before_the_left(self):
         segments = [self.guide, _rail(-170.0), _rail(170.0)]
         self.assertIsNone(_choose_mast_spot(self.guide, self.face, segments))
         point, _aim, _dist = _choose_dwarf_spot(self.guide, self.face, segments)
-        self.assertAlmostEqual(point[1], -96.0)
+        self.assertAlmostEqual(point[1], 96.0)
         self.assertGreaterEqual(_nearest(point, segments), DWARF_CLEAR)
 
     def test_left_dwarf_when_the_right_side_cannot_hold_one(self):
-        # y=-40 fouls every right dwarf. y=160 fouls the left mast, not the
+        # y=40 fouls every right dwarf. y=-160 fouls the left mast, not the
         # left dwarf at the tie edge.
-        segments = [self.guide, _rail(-40.0), _rail(160.0)]
+        segments = [self.guide, _rail(40.0), _rail(-160.0)]
         self.assertIsNone(_choose_mast_spot(self.guide, self.face, segments))
         point, _aim, _dist = _choose_dwarf_spot(self.guide, self.face, segments)
-        self.assertAlmostEqual(point[1], 96.0)
+        self.assertAlmostEqual(point[1], -96.0)
         self.assertGreaterEqual(_nearest(point, segments), DWARF_CLEAR)
 
     def test_a_nook_steps_inward_before_walking_on(self):
         # The near right tie edge is fouled. 80 fits there. A clear 96
         # further along does not win.
-        segments = [self.guide, [(0.0, -150.0, 0.0), (120.0, -150.0, 0.0)]]
+        segments = [self.guide, [(0.0, 150.0, 0.0), (120.0, 150.0, 0.0)]]
         point, _aim, _dist = _choose_dwarf_spot(self.guide, self.face, segments)
-        self.assertEqual(point, (64.0, -80.0))
+        self.assertEqual(point, (64.0, 80.0))
 
 
 class DwarfHeadClearanceTests(unittest.TestCase):
 
     def test_an_outer_head_inside_64_rejects_the_spot(self):
         guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)]
-        # Center at 96 clears the rail at -170 (74). The outer head, 16
-        # closer, is at 58 and must reject that spot.
-        segments = [guide, _rail(-170.0)]
+        # Center at 96 clears the rail at 170 (74). The outer head, 16
+        # closer, is at 112 and must reject that spot.
+        segments = [guide, _rail(170.0)]
         point, aim, _dist = _choose_dwarf_spot(guide, (1.0, 0.0), segments, head_count=3)
-        self.assertAlmostEqual(point[1], -80.0)
+        self.assertAlmostEqual(point[1], 80.0)
         heads = _dwarf_head_xys(point, aim, 3)
         self.assertEqual(len(heads), 3)
         for head in heads:
@@ -567,12 +557,12 @@ class MastSearchTests(unittest.TestCase):
         guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)]
         segments = [
             [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)],
-            [(0.0, -40.0, 0.0), (100.0, -40.0, 0.0)],
+            [(0.0, 40.0, 0.0), (100.0, 40.0, 0.0)],
         ]
         spot = _choose_mast_spot(guide, (1.0, 0.0), segments)
         self.assertIsNotNone(spot)
         mast, _tangent, _dist = spot
-        self.assertLess(mast[1], 0)
+        self.assertGreater(mast[1], 0)
         self.assertGreater(mast[0], 140)
 
 

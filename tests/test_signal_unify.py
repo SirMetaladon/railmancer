@@ -167,8 +167,10 @@ class PlainJointTests(unittest.TestCase):
         self.assertEqual(entering["mast"][0], 2048 - MAST_OUT)
         self.assertEqual(leaving["mast"][0], 2048 + MAST_OUT)
         self.assertEqual(leaving["mast"][0] - entering["mast"][0], 2 * MAST_OUT)
-        self.assertEqual(entering["mast"][1], int(MAST_CLEAR))
-        self.assertEqual(leaving["mast"][1], -int(MAST_CLEAR))
+        # Entering faces the dark (-X): that train travels +X, right is -Y.
+        # Leaving faces the block (+X): that train travels -X, right is +Y.
+        self.assertEqual(entering["mast"][1], -int(MAST_CLEAR))
+        self.assertEqual(leaving["mast"][1], int(MAST_CLEAR))
         self.assertLess(entering["face"][0], 0)
         self.assertGreater(leaving["face"][0], 0)
         signaled = next(block for block in result["blocks"] if not block.get("feeler"))
@@ -189,23 +191,24 @@ class PlainJointTests(unittest.TestCase):
         self.assertTrue(all(head["kind"] == "master" for head in result["signals"].values()))
 
     def test_a_fouled_side_keeps_the_pair_facing_away(self):
-        # Dark track 80 off the joint fouls the entering signal's right side
-        # for the whole approach. It takes the other side at the same station
-        # instead of sharing the leaving mast.
+        # Dark track 80 off the joint, on the entering train's right (-Y).
+        # That side is fouled for the whole approach, so the entering signal
+        # takes the other side at the same station instead of sharing the
+        # leaving mast.
         dark = dict(STRAIGHT, Move=[-2048, 0, 0], Length=2048)
         library = dict(LIBRARY)
         library["dark.mdl"] = dark
         props = [
             _straight((4096, 0, 0)),
             _straight((2048, 0, 0), visgroup="9"),
-            _straight((2048, 80, 0), visgroup="9"),
+            _straight((2048, -80, 0), visgroup="9"),
         ]
         result, entering, leaving = self._pair(props, library)
         self.assertEqual(len(result["signals"]), 2)
         self.assertEqual(leaving["mast"][0] - entering["mast"][0], 2 * MAST_OUT)
         self.assertEqual(entering["mast"][1], leaving["mast"][1])
         self.assertNotEqual(entering["mast"], leaving["mast"])
-        self.assertLess(entering["mast"][1], 0)
+        self.assertGreater(entering["mast"][1], 0)
         self.assertLess(entering["face"][0], 0)
         self.assertGreater(leaving["face"][0], 0)
 
@@ -221,7 +224,7 @@ class PlainJointTests(unittest.TestCase):
         props = [
             _straight((4096, 0, 0)),
             _straight((2048, 0, 0), visgroup="9"),
-            _straight((2448, -40, 0), model="foul.mdl", visgroup="9"),
+            _straight((2448, 40, 0), model="foul.mdl", visgroup="9"),
         ]
         result, _entering, leaving = self._pair(props, library)
         portal = 2048
