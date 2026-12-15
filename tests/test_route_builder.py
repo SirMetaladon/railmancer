@@ -222,6 +222,33 @@ class ParseTests(unittest.TestCase):
             )
         self.assertIn("flexible", str(caught.exception))
 
+    def test_signaling_value_is_not_read_as_a_track_count(self):
+        route, rendered = _route(
+            """
+            target_miles = 0.15
+            ladder_allowance = 0
+
+            (0,2) fixed=0.05 signaling=(0,1)
+            (0,1) fixed=0.1 signaling=(0,0)
+            """
+        )
+        run, stub = route.segments
+        self.assertEqual(run.tracks, (0, 2))
+        self.assertEqual(run.fixed, 0.05)
+        self.assertEqual(run.params["signaling"], (0, 1))
+        self.assertEqual(stub.tracks, (0, 1))
+        self.assertEqual(stub.fixed, 0.1)
+        self.assertEqual(stub.params["signaling"], (0, 0))
+
+        mainline = _mainline(rendered)
+        self.assertEqual(len(mainline), 2)
+        self.assertEqual(mainline[0][0], (0, 2))
+        self.assertAlmostEqual(mainline[0][1], 0.05)
+        self.assertEqual(mainline[0][2]["signaling"], (0, 1))
+        self.assertEqual(mainline[1][0], (0, 1))
+        self.assertAlmostEqual(mainline[1][1], 0.1)
+        self.assertEqual(mainline[1][2]["signaling"], (0, 0))
+
 
 class SolverTests(unittest.TestCase):
     def test_weights_share_the_target(self):

@@ -376,6 +376,27 @@ def _is_setting_line(body):
     return None
 
 
+def _track_counts(body):
+    """Return track counts and the line with those pairs blanked.
+
+    A (left, right) pair that is the value of a key= parameter stays on
+    the line. signaling=(0,1) is that value.
+    """
+
+    counts = []
+    kept = []
+    cursor = 0
+    for match in _PAIR.finditer(body):
+        if re.search(r"[A-Za-z_][A-Za-z0-9_]*\s*=\s*$", body[: match.start()]):
+            continue
+        counts.append((int(match.group(1)), int(match.group(2))))
+        kept.append(body[cursor : match.start()])
+        kept.append(" ")
+        cursor = match.end()
+    kept.append(body[cursor:])
+    return counts, "".join(kept)
+
+
 def _parse_segment(body, inline, route, line_no):
     seg = Segment()
     seg.raw = body
@@ -383,8 +404,7 @@ def _parse_segment(body, inline, route, line_no):
     if inline:
         seg.comments.append(inline)
 
-    pairs = [(int(left), int(right)) for left, right in _PAIR.findall(body)]
-    rest = _PAIR.sub(" ", body)
+    pairs, rest = _track_counts(body)
     pairs_kv = _KV.findall(rest)
     rest = _KV.sub(" ", rest)
     mile_values = [float(item) for item in _MILES.findall(rest)]
