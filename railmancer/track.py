@@ -811,6 +811,20 @@ def get_end_direction(model, current_direction):
     return start_direction
 
 
+def piece_is_reversed(model, direction, reverse_straight=False):
+
+    # The grade filter and the node step share this. get_end_direction
+    # already treats any 4 as the same diagonal, so a 4lt straight on a
+    # 4rt heading is not reversed. Entering a curve from its far end is.
+    data = _piece(model)
+    new_direction = get_end_direction(model, direction)
+    return (
+        new_direction != data["EndDirection"] and data["EndDirection"][:1] != "8"
+    ) or (
+        data["EndDirection"] == data["StartDirection"] and reverse_straight != False
+    )
+
+
 def get_new_node_from_node_and_model(
     Model, Node, ReverseStraight=False, AddStart=0, AddEnd=0
 ):
@@ -836,13 +850,7 @@ def get_new_node_from_node_and_model(
     NewHand = entry_direction[1:] if entry_direction[1:] != "fw" else ""
     OldHand = current_direction[1:]
 
-    IsReversed = (
-        NewDirection != track_data["EndDirection"]
-        and track_data["EndDirection"][:1] != "8"
-    ) or (
-        track_data["EndDirection"] == track_data["StartDirection"]
-        and ReverseStraight != False
-    )
+    IsReversed = piece_is_reversed(Model, current_direction, ReverseStraight)
 
     move_x, move_y, move_z = track_data["Move"]
 
@@ -1212,9 +1220,8 @@ def valid_next_tracks(Direction, params={}):
         if "GradeLevel" not in data or "Radius" not in data:
             continue
 
-        if data["StartDirection"] != Direction or (
-            Direction[:1] == "4" and data["StartDirection"][:1] == "4"
-        ):
+        # Same flag as the Z negation in get_new_node_from_node_and_model.
+        if piece_is_reversed(Track[0], Direction):
             Reversed = -1
         else:
             Reversed = 1

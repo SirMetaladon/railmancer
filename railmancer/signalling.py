@@ -363,7 +363,7 @@ def compile_network(pieces):
     heads = []
     for group in groups:
         heads.extend(_signal_group(pieces, blocks, group, feelers))
-    _nudge_masts(pieces, heads)
+    warnings = _nudge_masts(pieces, heads)
     _retreat_exits(pieces, heads, feelers)
     used_feelers = {
         id(head["path"]["feeler"])
@@ -415,7 +415,7 @@ def compile_network(pieces):
         "chains": chains_out,
         "switch_names": switch_names,
         "thrown_levers": thrown,
-        "warnings": [],
+        "warnings": warnings,
         "entities": entities,
         "brushes": brushes,
         "counts": {
@@ -2622,13 +2622,16 @@ def _clearance_of(point, segments, guide, station, normal, minimum, owners=None)
     return ok, clearance
 
 
-def _note_miss(miss, station, clearance):
+def _note_miss(miss, station, clearance, candidate=None):
 
+    # The best miss is the largest clearance. candidate is the mast or
+    # dwarf spot that produced it, so a later plant can use that spot.
     if miss is None or station is None:
         return
     if clearance > miss.get("clearance", -1.0):
         miss["clearance"] = float(clearance)
         miss["station"] = (float(station[0]), float(station[1]))
+        miss["candidate"] = candidate
 
 
 def _aim_normal(tangent, face, side):
@@ -2661,7 +2664,12 @@ def _choose_mast_spot(guide, face, segments, miss=None, placed=None, owners=None
                 snapped, segments, guide, point, normal, MAST_CLEAR, owners
             )
             if not ok:
-                _note_miss(miss, point, clearance)
+                _note_miss(
+                    miss,
+                    point,
+                    clearance,
+                    {"kind": "mast", "xy": snapped, "aim": aim, "dist": distance},
+                )
                 continue
             if placed is not None:
                 placed["station"] = point
@@ -2722,7 +2730,12 @@ def _choose_dwarf_spot(
                     if not ok:
                         failed = True
                 if failed:
-                    _note_miss(miss, point, -1.0 if worst is None else worst)
+                    _note_miss(
+                        miss,
+                        point,
+                        -1.0 if worst is None else worst,
+                        {"kind": "dwarf", "xy": spot, "aim": aim, "dist": distance},
+                    )
                     continue
                 if placed is not None:
                     placed["station"] = point
@@ -2790,6 +2803,7 @@ def _apply_dwarf(group, origin, face, rail_z):
 
 def _fail_clearance(entrance, station, clearance, heads, placed=False):
 
+    # The run keeps the head. apply() prints this from result["warnings"].
     sx = float(station[0]) if station is not None else 0.0
     sy = float(station[1]) if station is not None else 0.0
     if placed:
@@ -2800,15 +2814,39 @@ def _fail_clearance(entrance, station, clearance, heads, placed=False):
             DWARF_CLEAR,
             MAST_SCAN,
         )
-    raise RuntimeError(
+    return (
         "interlocking entrance %s: %s at station (%.1f, %.1f), "
         "nearest clearance %.2f, heads %d"
         % (entrance, reason, sx, sy, float(clearance), int(heads))
     )
 
 
-def _place_interlocking_group(group, segments, owners=None):
+def _apply_mast(group, mast_xy, aim, dist, rail_z, guide):
 
+    yaw = _angle(_yaw_facing(aim))
+    mx = _snap_component(mast_xy[0])
+    my = _snap_component(mast_xy[1])
+    for head in group:
+        head["mast_dist"] = dist
+        head["dwarf"] = False
+        head["yaw"] = yaw
+        head["face"] = aim
+        z = rail_z + float(head.get("rung") or HEAD_TOP_Z)
+        head["mast"] = (mx, my, rail_z - MAST_DROP)
+        head["pos"] = (mx, my, z)
+        head["bracket"] = (mx, my, z - 8)
+        dy = head["head_offset"][1]
+        extra = 0.0 if abs(dy) < 1e-6 else (90.0 if dy > 0 else -90.0)
+        head["bracket_yaw"] = _angle(yaw + extra)
+        _seat_head(head)
+        head["cs_pos"] = _rail_cs(_cs_along(guide, (mx, my, rail_z), aim))
+    return mx, my
+
+
+def _place_interlocking_group(group, segments, owners=None, warnings=None):
+
+    if warnings is None:
+        warnings = []
     sample = group[0]
     face = sample.get("face") or (1.0, 0.0)
     guide = sample.get("guide") or [sample.get("exit_pos") or sample["mast"]]
@@ -2819,28 +2857,14 @@ def _place_interlocking_group(group, segments, owners=None):
     spot = _choose_mast_spot(guide, face, segments, miss, placed, owners)
     if spot is not None:
         mast_xy, aim, dist = spot
-        yaw = _angle(_yaw_facing(aim))
-        mx = _snap_component(mast_xy[0])
-        my = _snap_component(mast_xy[1])
-        for head in group:
-            head["mast_dist"] = dist
-            head["dwarf"] = False
-            head["yaw"] = yaw
-            head["face"] = aim
-            z = rail_z + float(head.get("rung") or HEAD_TOP_Z)
-            head["mast"] = (mx, my, rail_z - MAST_DROP)
-            head["pos"] = (mx, my, z)
-            head["bracket"] = (mx, my, z - 8)
-            dy = head["head_offset"][1]
-            extra = 0.0 if abs(dy) < 1e-6 else (90.0 if dy > 0 else -90.0)
-            head["bracket_yaw"] = _angle(yaw + extra)
-            _seat_head(head)
-            head["cs_pos"] = _rail_cs(_cs_along(guide, (mx, my, rail_z), aim))
+        mx, my = _apply_mast(group, mast_xy, aim, dist, rail_z, guide)
         ok, clearance = _clearance_of(
             (mx, my), segments, guide, placed["station"], placed["normal"], MAST_CLEAR, owners
         )
         if not ok:
-            _fail_clearance(entrance, (mx, my), clearance, len(group), placed=True)
+            warnings.append(
+                _fail_clearance(entrance, (mx, my), clearance, len(group), placed=True)
+            )
         return
     dwarf = _choose_dwarf_spot(
         guide,
@@ -2852,12 +2876,16 @@ def _place_interlocking_group(group, segments, owners=None):
         owners=owners,
     )
     if dwarf is None:
+        _plant_best_clearance(group, sample, face, guide, rail_z, miss)
         station = miss.get("station")
         if station is None:
             station = sample.get("exit_pos") or sample.get("mast") or (0.0, 0.0)
-        _fail_clearance(
-            entrance, station, miss.get("clearance", 0.0), len(group), placed=False
+        warnings.append(
+            _fail_clearance(
+                entrance, station, miss.get("clearance", 0.0), len(group), placed=False
+            )
         )
+        return
     spot_xy, aim, dist = dwarf
     _apply_dwarf(group, spot_xy, aim, rail_z)
     for head in group:
@@ -2866,7 +2894,32 @@ def _place_interlocking_group(group, segments, owners=None):
             head["pos"], segments, guide, placed["station"], placed["normal"], DWARF_CLEAR, owners
         )
         if not ok:
-            _fail_clearance(entrance, head["pos"], clearance, len(group), placed=True)
+            warnings.append(
+                _fail_clearance(entrance, head["pos"], clearance, len(group), placed=True)
+            )
+            return
+
+
+def _plant_best_clearance(group, sample, face, guide, rail_z, miss):
+
+    # The noted candidate is the largest clearance. A tie keeps the mast,
+    # which is tried first. No candidate at all keeps the exit mast.
+    candidate = miss.get("candidate")
+    if candidate is not None and candidate["kind"] == "mast":
+        _apply_mast(
+            group, candidate["xy"], candidate["aim"], candidate["dist"], rail_z, guide
+        )
+        return
+    if candidate is not None:
+        _apply_dwarf(group, candidate["xy"], candidate["aim"], rail_z)
+        for head in group:
+            head["mast_dist"] = candidate["dist"]
+        return
+    origin = sample.get("exit_pos") or sample.get("mast") or (0.0, 0.0)
+    aim = _unit(face)
+    if aim == (0.0, 0.0):
+        aim = (1.0, 0.0)
+    _apply_mast(group, (origin[0], origin[1]), aim, 0.0, rail_z, guide)
 
 
 def _append_interlocking_entities(entities, brushes, group, group_key):
@@ -2927,13 +2980,15 @@ def _nudge_masts(pieces, heads):
 
     # Every mast walks its approach, right side first, and stays parallel
     # to the local tangent. A miss becomes a dwarf. If that misses too,
-    # placement raises instead of planting a foul.
+    # the best spot found is planted and listed as a warning.
     segments, owners = _track_segments(pieces)
     grouped = {}
+    warnings = []
     for head in heads:
         grouped.setdefault(head["mast_key"], []).append(head)
     for group in grouped.values():
-        _place_interlocking_group(group, segments, owners)
+        _place_interlocking_group(group, segments, owners, warnings)
+    return warnings
 
 
 def _yaw_facing(direction):
