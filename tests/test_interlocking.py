@@ -337,22 +337,48 @@ class DwarfHeadClearanceTests(unittest.TestCase):
 
 class ClearanceErrorTests(unittest.TestCase):
 
-    def test_no_legal_spot_raises(self):
+    def test_no_legal_spot_warns_and_keeps_the_head(self):
         guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)]
         segments = [guide, _rail(-50.0), _rail(50.0)]
         group = [
             _head(guide, slot=slot, entrance=("plant", 7), ordinal=index)
             for index, slot in enumerate((-1, 0, 1))
         ]
-        with self.assertRaises(RuntimeError) as caught:
-            _place_interlocking_group(group, segments)
-        text = str(caught.exception)
+        warnings = []
+        _place_interlocking_group(group, segments, warnings=warnings)
+        self.assertEqual(len(warnings), 1)
+        text = warnings[0]
         self.assertIn("('plant', 7)", text)
         self.assertIn("station (64.0, 0.0)", text)
         self.assertIn("heads 3", text)
         self.assertRegex(text, r"nearest clearance \d+\.\d+")
         self.assertIn("128", text)
         self.assertIn("64", text)
+        self.assertEqual(len(group), 3)
+        for head in group:
+            self.assertFalse(head.get("dwarf"))
+            self.assertEqual((head["mast"][0], head["mast"][1]), (64, 128))
+
+    def test_tight_spot_plants_the_largest_clearance(self):
+        # Rails at ±100 foul every mast (128 off) and every dwarf. The dwarf
+        # at the tie edge still clears more than the mast, so that dwarf is
+        # planted and the entrance keeps its head.
+        guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)]
+        segments = [guide, _rail(-100.0), _rail(100.0)]
+        group = [_head(guide, entrance=("tight", 2))]
+        warnings = []
+        _place_interlocking_group(group, segments, warnings=warnings)
+        self.assertEqual(len(group), 1)
+        head = group[0]
+        self.assertTrue(head.get("dwarf"))
+        self.assertEqual((head["mast"][0], head["mast"][1]), (64.0, 64.0))
+        self.assertEqual(len(warnings), 1)
+        text = warnings[0]
+        self.assertIn("('tight', 2)", text)
+        self.assertIn("station (64.0, 0.0)", text)
+        self.assertIn("nearest clearance 36.00", text)
+        self.assertIn("heads 1", text)
+        self.assertIn("no mast", text)
 
 
 class DiagonalSidingTests(unittest.TestCase):
