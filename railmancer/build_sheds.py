@@ -36,10 +36,12 @@ TRACK_YAW = -90
 #          units and entirely in front of it (2 to 4 from the wall)
 #   sill   56 wide, 4 thick, 4 tall, back flush with the wall, front
 #          flush with the posts
-# The leaf's room-facing face is METAL/OFFICEDOOR002. Its u axis runs
-# along +X and its v axis along -Z, scale 0.25, shifted so the leaf's
-# lower-left corner lands on a 256-texel boundary (the same alignment
-# every spawnroom door in that file uses).
+# The leaf's room-facing face is METAL/OFFICEDOOR002, scale 0.25.
+# Owner door reference (16 doors, four facings, two heights): the u axis
+# runs to the viewer's right, so a +Y face uses [-1 0 0] (the vmfpy
+# default for py), and the v axis is [0 0 -1]. The u offset puts the
+# viewer's left edge of the leaf on a 256-texel boundary; the v offset
+# puts the leaf bottom on a 512-texel boundary (the texture is 256x512).
 DOOR_W = 56
 DOOR_LEAF_D = 2
 DOOR_POST_W = 4
@@ -452,23 +454,48 @@ def _track_props(x0, y0, z0, sector_size, margin, pieces):
     return placed
 
 
-def _tex_shift(numerator):
-    """Shift that puts ``numerator / 0.25 + shift`` on a 256 boundary.
+def _tex_shift(coord, period=256):
+    """Offset that puts ``coord / 0.25 + offset`` on a ``period`` boundary.
 
-    That is how the spawnroom door's OFFICEDOOR face is aligned: the
-    leaf's min X and its bottom Z each land on a multiple of 256 texels
-    at scale 0.25.
+    ``coord`` is the world coordinate the texture coordinate grows with
+    along that axis: the viewer's left edge for u, minus the leaf bottom
+    for v. OFFICEDOOR002 repeats every 256 texels across and 512 down.
     """
 
-    shift = (-float(numerator) / 0.25) % 256
-    if shift > 128:
-        shift -= 256
+    shift = (-float(coord) / 0.25) % period
+    if shift > period / 2:
+        shift -= period
     if abs(shift) < 1e-6:
         return 0
     rounded = round(shift)
     if abs(shift - rounded) < 1e-4:
         return int(rounded)
     return round(shift, 3)
+
+
+# u axis of OFFICEDOOR002 per facing: toward the viewer's right.
+# "left" says which end of the leaf is on the viewer's left.
+_DOOR_U = {
+    "+y": ((-1, 0, 0), "hi"),
+    "-y": ((1, 0, 0), "lo"),
+    "+x": ((0, 1, 0), "lo"),
+    "-x": ((0, -1, 0), "hi"),
+}
+
+
+def _door_axes(facing, lo, hi, z_bottom):
+    """uaxis/vaxis strings for an OFFICEDOOR002 leaf face, per the reference."""
+
+    u, left_end = _DOOR_U[facing]
+    left = hi if left_end == "hi" else lo
+    # Texture u grows along the u vector, so align -left when u runs negative.
+    along = u[0] + u[1]
+    u_off = _tex_shift(along * left)
+    v_off = _tex_shift(-z_bottom, 512)
+    return (
+        f"[{u[0]} {u[1]} {u[2]} {u_off}] 0.25",
+        f"[0 0 -1 {v_off}] 0.25",
+    )
 
 
 def _nudge_inside(origin, size, height):
@@ -513,12 +540,7 @@ def _door(x0, y0, z0, size, x_track, return_target, name, visgroup, group_key):
 
     leaf = frame_faces()
     leaf["py"] = DOOR_TEX
-    leaf["axes"] = {
-        "py": (
-            f"[1 0 0 {_tex_shift(panel0)}] 0.25",
-            f"[0 0 -1 {_tex_shift(-z_floor)}] 0.25",
-        )
-    }
+    leaf["axes"] = {"py": _door_axes("+y", panel0, panel1, z_floor)}
     vmfpy.add_faced_brush(
         panel0,
         panel1,
