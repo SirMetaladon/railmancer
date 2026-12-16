@@ -30,6 +30,7 @@ from railmancer.build_sheds import (
     build_targets,
     find_slots,
     fit_straights,
+    _door_axes,
     shed_member_spans,
     spawn_box_from_text,
 )
@@ -448,8 +449,8 @@ class BuildShedTests(unittest.TestCase):
         self.assertIn('"classname" "info_teleport_destination"', text)
         self.assertIn('"targetname" "build1"', text)
         self.assertIn("TOOLS/TOOLSTRIGGER", text)
-        # Spawnroom door: +X and -Z at scale 0.25, leaf corner on a 256 boundary.
-        self.assertIn('"uaxis" "[1 0 0 128] 0.25"', text)
+        # Door reference: +Y face u runs -X, viewer's left edge on a 256 boundary.
+        self.assertIn('"uaxis" "[-1 0 0 96] 0.25"', text)
         self.assertIn('"vaxis" "[0 0 -1 128] 0.25"', text)
 
     def test_add_brush_checks_the_second_z(self):
@@ -559,6 +560,45 @@ def build_sheds_apply():
     from railmancer.build_sheds import apply
 
     return apply()
+
+
+class DoorTextureTests(unittest.TestCase):
+    """OFFICEDOOR002 alignment taken from the owner's door reference VMF."""
+
+    def test_reference_doors(self):
+        # (facing, leaf lo, leaf hi, leaf bottom z, uaxis, vaxis) as in the
+        # reference. The +Y case there stores u offset -208, the same as 48
+        # modulo 256.
+        cases = [
+            ("-y", -60, -4, 136, "[1 0 0 -16] 0.25", "[0 0 -1 32] 0.25"),
+            ("+x", -68, -12, 136, "[0 1 0 16] 0.25", "[0 0 -1 32] 0.25"),
+            ("-x", 12, 68, 136, "[0 -1 0 16] 0.25", "[0 0 -1 32] 0.25"),
+            ("+y", -44, 12, 136, "[-1 0 0 48] 0.25", "[0 0 -1 32] 0.25"),
+            ("-x", 28, 84, 0, "[0 -1 0 80] 0.25", "[0 0 -1 0] 0.25"),
+            ("+x", -76, -20, 0, "[0 1 0 48] 0.25", "[0 0 -1 0] 0.25"),
+            ("-y", -380, -324, 0, "[1 0 0 -16] 0.25", "[0 0 -1 0] 0.25"),
+        ]
+        for facing, lo, hi, z, u, v in cases:
+            with self.subTest(facing=facing, z=z):
+                self.assertEqual(_door_axes(facing, lo, hi, z), (u, v))
+
+    def test_generated_shed_door(self):
+        # Shed doors face +Y. Before the fix these were u [1 0 0 ...] (mirrored)
+        # and, at z -16288, v offset 128 (half the texture off vertically).
+        for origin, u, v in [
+            ((0, 0, 0), "[-1 0 0 96] 0.25", "[0 0 -1 128] 0.25"),
+            ((-16320, -16320, -16384), "[-1 0 0 96] 0.25", "[0 0 -1 -128] 0.25"),
+        ]:
+            with self.subTest(origin=origin):
+                vmfpy.Brushes.clear()
+                vmfpy.Brush_Group_Keys.clear()
+                add_shed("build1", origin, 3264, 1856, 80, "spawn")
+                leaves = [
+                    b for b in vmfpy.Brushes
+                    if b[6] == "faces" and isinstance(b[7], dict) and "axes" in b[7]
+                ]
+                self.assertEqual(len(leaves), 1)
+                self.assertEqual(leaves[0][7]["axes"]["py"], (u, v))
 
 
 if __name__ == "__main__":
