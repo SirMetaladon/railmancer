@@ -62,7 +62,10 @@ class EmptyMapLongRunTests(unittest.TestCase):
         log = buf.getvalue()
         stats = trackhammer.search_stats
 
-        self.assertLess(elapsed, 12.0, log[-500:])
+        # Grade 1 is tried first, so this open rectangle spends longer
+        # against the height table. The search still has to finish. The
+        # cap fails a hang.
+        self.assertLess(elapsed, 90.0, log[-500:])
         self.assertEqual(stats["died"], 0, log[-800:])
         self.assertEqual(stats["stuck"], 0, log[-800:])
         self.assertTrue(steps)

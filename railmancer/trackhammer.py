@@ -17,7 +17,8 @@ _border_override = None
 def _fresh_stats():
 
     # rewound is inches actually popped. rewind_requests is the scheduled
-    # distance for each consecutive failure: 0, then one block, then two.
+    # distance for each backtrack: one block per REJECTIONS_PER_REWIND_BLOCK
+    # rejections against the same wall, and 0 until the first block is earned.
     return {
         "attempts": 0,
         "placements": 0,
@@ -53,18 +54,31 @@ _search_ran = False
 # this many times, then the search stops.
 ROOT_REFILL_LIMIT = 3
 
+# One more block of rewind costs this many rejections against the same
+# wall. No hard cap: a long trap can walk back as far as it needs, and a
+# short streak still drops only the failed step.
+REJECTIONS_PER_REWIND_BLOCK = 1000
+
 # Trouble spots group by a quarter mile along the route.
 _TROUBLE_BIN = 15840.0
 
 _last_reject_reason = "other"
 
 
+def _pos_key(node):
+
+    # Pieces already popped at this joint. Rounded so two arrivals on the
+    # same point and heading share one set. Heading is the direction string.
+    return (tuple(round(float(c)) for c in node[0]), node[1])
+
+
 def _mild_key(model):
 
-    # Ascending |grade|, and a stable sort, so equal grades keep the
-    # shuffled order. The search pops the tail, so the early tries are the
-    # steep end of the band. Popping the front instead walks the mild
-    # pieces first and stalls against the border.
+    # |grade|. A stable sort keeps the shuffled order inside one grade.
+    # generate_selection_of_possible_tracks sorts this descending, and the
+    # search pops the tail, so the early tries are the mild end of the
+    # band. Grade 1 is offered before grade 2. The steeper pieces show up
+    # once the milder ones are gone.
     data = track.track_model_library.get(model)
     if isinstance(data, list):
         data = data[0] if data else None
@@ -607,10 +621,12 @@ def iterate_backbone(model, prev_node, mode):
 # Queries the track system to find valid tracks according to grade and curvature rules, then returns a randomized selection
 def generate_selection_of_possible_tracks(node, count, current_run={}):
 
-    # takes direction, minumum radius level, minimum grade level, maximum grade level
+    # Direction, radius band, and grade band. Descending |grade| puts the
+    # mild pieces at the tail. The search pops that tail, so grade 1 is
+    # tried before grade 2, and grade 2 arrives as grade 1 runs out.
     possible_tracks = track.valid_next_tracks(node[1], current_run[2])
     options = tools.sprinkle_selector(possible_tracks, count)
-    options.sort(key=_mild_key)
+    options.sort(key=_mild_key, reverse=True)
 
     if len(options) == 0:
         print("Failed to find selection: ", node, count, current_run)
@@ -816,8 +832,10 @@ def generation_process(
     candidates_to_generate,
 ):
 
-    # backtrack_distance is the old fixed rewind. Backup now grows by one
-    # horizontal block per consecutive failure, starting at zero.
+    # backtrack_distance is the old fixed rewind. Backup grows by one
+    # horizontal block for every REJECTIONS_PER_REWIND_BLOCK rejections
+    # against the same wall. The first failure still drops only the step
+    # that just ran out.
     quantum = float(BlockHorizontal)
     progress_margin = float(Block_Standoff_Distance)
     print(
@@ -911,23 +929,61 @@ def generation_process(
 
         return 0
 
-    # anchor is the length the stuck streak is measured against. A backtrack
-    # rebases it on the landing, so the streak keeps growing only while the
-    # search is still stuck there. Progress past the standoff from that
-    # landing clears it. A one-piece wiggle inside the standoff does not.
+    # anchor advances only while no wall is open, and only by the standoff.
+    # wall_length is the length where the current stall started. Climbing
+    # back toward it does not clear the streak, and a backtrack does not
+    # move the anchor, so that climb cannot look like progress. Passing
+    # the wall does. pos_tried remembers every piece popped at a point
+    # and heading for the whole run. The root refill does not consult it.
     anchor = 0.0
     stuck = 0
     wall_length = None
+    wall_rej = 0
+    pos_tried = {}
 
     def note_progress(length):
 
         nonlocal anchor, stuck, wall_length
 
-        if length > anchor + progress_margin:
+        if wall_length is not None and length > wall_length:
             anchor = float(length)
             stuck = 0
             wall_length = None
             search_stats["resets"] += 1
+        elif wall_length is None and length > anchor + progress_margin:
+            anchor = float(length)
+
+    def _without_tried(node, models):
+
+        tried = pos_tried.get(_pos_key(node))
+        if not tried:
+            return models
+        return [model for model in models if model not in tried]
+
+    def _full_untried(step):
+
+        drawn = generate_selection_of_possible_tracks(
+            step["node"],
+            99999,
+            step["current_run"],
+        )
+        return _without_tried(step["node"], drawn)
+
+    def _arm_candidates(step):
+
+        # The step was drawn from the normal sprinkle. Drop pieces already
+        # popped at this point. An empty result takes the whole legal pool
+        # and drops those same pieces, so a redraw cannot repeat them.
+        kept = _without_tried(step["node"], step["candidate_tracks"])
+        if not kept:
+            kept = _full_untried(step)
+        step["candidate_tracks"] = kept
+
+    def _pop_candidate(step):
+
+        model = step["candidate_tracks"].pop()
+        pos_tried.setdefault(_pos_key(step["node"]), set()).add(model)
+        return model
 
     def _remember(steps):
 
@@ -936,22 +992,23 @@ def generation_process(
 
     def backtrack(steps, blocks_current_step_index):
 
-        # One exhausted draw is one failure. The first failure in a streak
-        # drops only the failed step. Each failure after that adds one
-        # block of rewind, measured from the wall that opened the streak,
-        # so going back another block costs one more draw and not 12 times
-        # the work already done.
-        nonlocal stuck, wall_length, anchor
+        # Rejections since the wall opened buy blocks of rewind. The first
+        # backtrack of a wall has none yet, so the distance is 0 and the
+        # loop still drops the failed step. There is no rewind cap.
+        nonlocal stuck, wall_length, wall_rej
 
         current_step = steps[-1]
         existing_length = float(current_step["length"])
         if wall_length is None:
             wall_length = existing_length
+            wall_rej = debug_overall_count
         stuck += 1
         if stuck > search_stats["max_streak"]:
             search_stats["max_streak"] = stuck
 
-        distance = (stuck - 1) * quantum
+        wall_rejections = debug_overall_count - wall_rej
+        blocks = wall_rejections // REJECTIONS_PER_REWIND_BLOCK
+        distance = blocks * quantum
         target_length = wall_length - distance
         search_stats["rewind_requests"].append(distance)
         search_stats["backtracks"] += 1
@@ -977,19 +1034,15 @@ def generation_process(
             search_stats["deepest_steps"] = popped
         if len(steps) == 1:
             search_stats["root_returns"] += 1
-        # The next failure still escalates from the same wall. The streak
-        # clears only after the path beats this landing by the standoff,
-        # so a short dead end cannot rewind all the way to the root.
-        anchor = float(landed["length"])
-        # An empty landing would die on the next pass. Draw again, unless
-        # this is the root. An empty root is refilled a few times, then
-        # the search stops.
+            # A fresh departure from the root is not still stuck at the wall.
+            stuck = 0
+            wall_length = None
+        # An empty landing would die on the next pass. Draw the whole pool
+        # again and drop pieces already popped at this point, unless this
+        # is the root. An empty root is refilled a few times, then the
+        # search stops. That refill does not consult pos_tried.
         if len(steps) > 1 and not landed["candidate_tracks"]:
-            landed["candidate_tracks"] = generate_selection_of_possible_tracks(
-                landed["node"],
-                candidates_to_generate,
-                landed["current_run"],
-            )
+            landed["candidate_tracks"] = _full_untried(landed)
             search_stats["fresh_draws"] += 1
 
         return blocks_current_step_index
@@ -1160,6 +1213,7 @@ def generation_process(
             )
         )
         steps[-1]["run_plain"] = landed
+        _arm_candidates(steps[-1])
         search_stats["placements"] += 1
         return True
 
@@ -1180,7 +1234,7 @@ def generation_process(
         target = _run_target(current_step["current_run_id"])
         tol = _tolerance()
         while current_step["candidate_tracks"]:
-            mdl_to_test = current_step["candidate_tracks"].pop()
+            mdl_to_test = _pop_candidate(current_step)
             search_stats["attempts"] += 1
             plain = float(current_step.get("run_plain", 0))
             piece_length = float(track.get_length(mdl_to_test))
@@ -1207,7 +1261,7 @@ def generation_process(
 
         # trackhammer_fit_run_length is off: place pieces, no ladders.
         while current_step["candidate_tracks"]:
-            mdl_to_test = current_step["candidate_tracks"].pop()
+            mdl_to_test = _pop_candidate(current_step)
             search_stats["attempts"] += 1
             result = iterate_backbone(mdl_to_test, current_step["node"], mode)
             if result is None:
@@ -1234,6 +1288,7 @@ def generation_process(
                     mdl_to_test,
                 )
             )
+            _arm_candidates(steps[-1])
             update_longest_fail(steps, new_length)
             return True
         return False
@@ -1361,9 +1416,10 @@ def create_rail_path(start_node, cumulative_track_profile, rollbacks=None, candi
     clear_start_footprint(point_one_block_ahead(start_node))
 
     # One candidate count is the normal search. Rewind distance is not a
-    # search parameter: each consecutive failure adds
-    # trackhammer_block_size_horizontal. Extra values are the old variation
-    # loop, tried in shuffled order. The last result is the one returned.
+    # search parameter: every REJECTIONS_PER_REWIND_BLOCK rejections against
+    # the same wall add one trackhammer_block_size_horizontal. Extra values
+    # are the old variation loop, tried in shuffled order. The last result
+    # is the one returned.
     rollbacks, candidates = normalize_variations(rollbacks, candidates)
     random.shuffle(rollbacks)
     random.shuffle(candidates)
