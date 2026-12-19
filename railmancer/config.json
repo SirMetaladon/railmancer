@@ -29,6 +29,7 @@
   "prop_group_subdivisions": 2,
   "build_sheds_enabled": true,
   "abs_signalling_enabled": true,
+  "signal_system": "abs",
   "feeler_length": 2000,
   "block_backoff": 256,
   "min_block_length": 1024,

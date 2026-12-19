@@ -161,6 +161,12 @@ def initialize(path: str):
     CFG["build_sheds_enabled"] = _flag(CFG.get("build_sheds_enabled", True), True)
     # ABS files and signal entities. False leaves the map as it was.
     CFG["abs_signalling_enabled"] = _flag(CFG.get("abs_signalling_enabled", True), True)
+    # "abs" is the homebrew system. "snagroar" is TrakPak3 CROR speed
+    # signalling. "cror" is accepted as an alias for "snagroar".
+    system = str(CFG.get("signal_system", "abs") or "abs").strip().lower()
+    if system == "cror":
+        system = "snagroar"
+    CFG["signal_system"] = system if system in ("abs", "snagroar") else "abs"
     # A path in config.json still wins. Empty or omitted uses settings
     # (env, then settings.local.json, then the addon folder on this machine).
     # An empty settings value writes the lua trees next to the output VMF.

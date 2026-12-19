@@ -335,6 +335,22 @@ Same flag reading as `build_sheds_enabled` (`cfg.py:163`). A missing key stays o
 
 On: signals, blocks, and lua. Off: none of those. Track, sectors, and terrain do not change.
 
+### `signal_system`
+
+`abs`
+
+Which ruleset the signalling stage writes. `"abs"` is the homebrew system and stays the default when the key is omitted. `"snagroar"` writes TrakPak3's CROR-style speed signalling. `"cror"` is accepted as an alias and is stored as `"snagroar"`. Any other text becomes `"abs"` (`cfg.py`).
+
+`cfg.py` lowercases the value. `signalling.py` reads the same key, so a missing key is still `"abs"`.
+
+`"abs"` keeps one `tp3_signal_master` per head, empty path switchlists, and `signalsystems/<map>/abs.lua`. That output is unchanged.
+
+`"snagroar"` writes `signalsystems/<map>/snagroar.lua`. Each mast keeps one master. Lower heads on that mast are `tp3_signal_slave` entities linked by `slave_1` and `slave_2`. Paths carry the switches the route needs: `false` is main (`tp3_switch_lever_anim` `self.state` false), `true` is diverging (`self.state` true). Speed is 5 on a straight signaled route, 3 when the route diverges, and 1 into dark track. Plain-joint intermediates are tagged `abs`. Interlocking homes stay untagged. A dwarf fallback is one `dwarf_rygl` master, sigtype `cl_dwarf_l`, tagged `slow`.
+
+The generated ruleset tests the CTC value `tp3_signal_master` actually passes into the logic function. Hammer `ctc_state` is `0` Hold, `1` Once, `2` Allow, `3` Force. The master remaps Allow to `1` and Force to `2` before that call. Railmancer still writes `ctc_state "2"` (Allow). The ruleset therefore uses `CTC == 2` for Force (`290a Restricting`) and `CTC == 0` for Hold (`292 Stop`). A raw `CTC == 3` check would never match.
+
+This key does nothing while `abs_signalling_enabled` is false.
+
 ### `feeler_length`
 
 2000 Hammer units.
