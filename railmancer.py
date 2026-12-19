@@ -84,7 +84,7 @@ def main():
                 ],
                 [  # MP11: Horseshoe Bay Tunnel (kept from the hand profile)
                     (0, 0),
-                    0.25,
+                    0.1,
                     {
                         "min_radius": 2,
                         "min_grade": 1,
@@ -194,8 +194,8 @@ def main():
     # Needs the track sample. Leaves one stand, milepost, or warp where a pair was. Skipping drops those pairs at write.
     # Scan all entities for switch stands, determine which side of them is less blocked, place accordingly.
     # Before staged ground hints are inserted: the stand pass measures track only.
-    with tools.stage("Placing switch stands"):
-        sectors.collapse_quantum_switchstands()
+    # with tools.stage("Placing switch stands"):
+    #    sectors.collapse_quantum_switchstands()
 
     # The lua files are named for this VMF, which is the map Trakpak3 loads.
     # abs_data_dir can send them somewhere else; empty keeps them beside it.
@@ -203,10 +203,9 @@ def main():
     # Needs the props and the track library. Leaves signal entities and the lua files. Safe to comment out.
     # Blocks, signals, and the three Trakpak3 lua files. Off when
     # abs_signalling_enabled is false.
-    if cfg.get("abs_signalling_enabled"):
-        with tools.stage("ABS signalling"):
-            map_name = output_vmf[:-4]
-            signalling.apply(map_name)
+    """with tools.stage("ABS signalling"):
+        map_name = output_vmf[:-4]
+        signalling.apply(map_name)"""
 
     # Needs staged ground hints. Leaves them on the track sample. Safe to skip.
     # takes staged building foundation points and makes them ignore sector creation while still being a part of sectors
@@ -246,24 +245,25 @@ def main():
     # Needs the floor and ceiling grids. Leaves them spread across borders. Safe to skip; the seam stays a cliff.
     # Spread those limits across sector borders at noise_floor_ceiling_spillover_slope
     # until the slope has settled, instead of stopping after a fixed 5 passes.
-    # with tools.stage("Spreading floor and ceiling"):
-    # sectors.blur_min_max_grids()
+    with tools.stage("Spreading floor and ceiling"):
+        sectors.blur_min_max_grids()
 
     # Needs the height grids. Leaves the basin surface, or nothing when virgin_terrain is ramp. Safe to skip.
     # River basin, or the older ramp when virgin_terrain is "ramp".
     # Cut-and-fill below still cuts channels and fills embankments.
-    # with tools.stage("Virgin terrain"):
-    # heightmap.generate_virgin_terrain()
+    with tools.stage("Virgin terrain"):
+        heightmap.generate_virgin_terrain()
 
     # Needs the height grids. Leaves the carved surface. Safe to skip; compile then builds shells only.
-    # with tools.stage("Contours"):
-    # heightmap.cut_and_fill_sector_heightmaps()
+    with tools.stage("Contours"):
+        heightmap.cut_and_fill_sector_heightmaps()
 
     # Needs the height grids. Leaves a blurred grid inside the same envelope. Safe to skip.
     # Blur and re-clamp to the envelope and the carve, once per pass, so the
     # average cannot lift ground over a rail or out through the floor/ceiling.
-    # with tools.stage("Relaxing the heightmap"):
-    # heightmap.relax_heightmaps()
+    with tools.stage("Relaxing the heightmap"):
+        heightmap.relax_heightmaps()
+
     # profile.start()
     # Needs the sectors. Leaves brushes, and displacements only if contours ran.
     # Turn the raw sector and heightmap data into brushes and displacements.
@@ -273,8 +273,8 @@ def main():
 
     # Needs the sectors and the height grids. Leaves props. Safe to leave commented out.
     # For each sector, apply the scattering algorithm that places trees, rocks, bushes, etc.
-    # with tools.stage("Scattering props"):
-    # compile.scatter_placables()
+    with tools.stage("Scattering props"):
+        compile.scatter_placables()
 
     with tools.stage("Adding the light"):
         vmfpy.add_light_environment()
