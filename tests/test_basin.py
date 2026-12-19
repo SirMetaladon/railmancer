@@ -365,11 +365,20 @@ class SectorSeamTests(unittest.TestCase):
         loaded = basin.resolve_settings(terrain.get())
         self.assertEqual(loaded["water_offset"], -16.0)
         self.assertEqual(loaded["valley_noise_amplitude"], 72.0)
+        self.assertEqual(loaded["low_flow_flat"], 1.05)
+        self.assertEqual(loaded["low_flow_hill"], 1.40)
+        self.assertEqual(loaded["plain_height"], 32.0)
+        self.assertEqual(loaded["ceiling_knee"], 0.6)
         custom = basin.resolve_settings(
             {"basin_water_offset": -40, "basin_valley_noise_amplitude": 10}
         )
         self.assertEqual(custom["water_offset"], -40.0)
         self.assertEqual(custom["valley_noise_amplitude"], 10.0)
+        missing = basin.resolve_settings({})
+        self.assertEqual(missing["low_flow_flat"], 0.0)
+        self.assertEqual(missing["low_flow_hill"], 0.0)
+        self.assertEqual(missing["plain_height"], 32.0)
+        self.assertEqual(missing["ceiling_knee"], 0.0)
 
     def test_stacked_layers_keep_separate_basins(self):
 
@@ -485,6 +494,102 @@ class SectorSeamTests(unittest.TestCase):
 
         wet = sector["grid"]["basin_wet"]
         return sum(cell[0] >= 0.5 for row in wet for cell in row)
+
+
+class LowCountryAndKneeTests(unittest.TestCase):
+
+    def _mask_settings(self, **over):
+
+        settings = {
+            "low_flow_flat": 1.05,
+            "low_flow_hill": 1.40,
+            "plain_height": 32.0,
+        }
+        settings.update(over)
+        return settings
+
+    def test_low_flow_flattens_tall_extra_and_never_lifts_low_banks(self):
+
+        settings = self._mask_settings()
+        self.assertAlmostEqual(
+            basin.apply_low_country_mask(200.0, 1.05, settings), 32.0
+        )
+        self.assertAlmostEqual(
+            basin.apply_low_country_mask(200.0, 0.4, settings), 32.0
+        )
+        # A bank already below the plain stays where it is.
+        self.assertAlmostEqual(
+            basin.apply_low_country_mask(12.0, 0.4, settings), 12.0
+        )
+        self.assertAlmostEqual(
+            basin.apply_low_country_mask(32.0, 1.05, settings), 32.0
+        )
+
+    def test_high_flow_leaves_extra_unchanged_and_mid_flow_blends(self):
+
+        settings = self._mask_settings()
+        extra = 200.0
+        self.assertAlmostEqual(
+            basin.apply_low_country_mask(extra, 1.40, settings), extra
+        )
+        self.assertAlmostEqual(
+            basin.apply_low_country_mask(extra, 2.0, settings), extra
+        )
+        mid_flow = 1.225
+        low = (1.40 - mid_flow) / (1.40 - 1.05)
+        blended = basin.apply_low_country_mask(extra, mid_flow, settings)
+        expected = low * 32.0 + (1.0 - low) * extra
+        self.assertAlmostEqual(blended, expected)
+        self.assertGreater(blended, 32.0)
+        self.assertLess(blended, extra)
+        nearer_flat = basin.apply_low_country_mask(extra, 1.10, settings)
+        nearer_hill = basin.apply_low_country_mask(extra, 1.30, settings)
+        self.assertLess(nearer_flat, blended)
+        self.assertGreater(nearer_hill, blended)
+
+    def test_ceiling_knee_leaves_short_extra_and_compresses_tall_extra(self):
+
+        settings = {"ceiling_knee": 0.6}
+        for headroom in (100.0, 800.0, 4000.0):
+            knee_h = 0.6 * headroom
+            self.assertAlmostEqual(
+                basin.apply_ceiling_knee(knee_h, headroom, settings), knee_h
+            )
+            self.assertAlmostEqual(
+                basin.apply_ceiling_knee(knee_h * 0.5, headroom, settings),
+                knee_h * 0.5,
+            )
+            tall = knee_h + 250.0
+            compressed = basin.apply_ceiling_knee(tall, headroom, settings)
+            rem = 0.4 * headroom
+            expected = knee_h + rem * (1.0 - math.exp(-(tall - knee_h) / rem))
+            self.assertAlmostEqual(compressed, expected)
+            self.assertGreater(compressed, knee_h)
+            self.assertLess(compressed, headroom)
+            taller = basin.apply_ceiling_knee(tall + 400.0, headroom, settings)
+            self.assertGreater(taller, compressed)
+            self.assertLess(taller, headroom)
+
+    def test_missing_keys_disable_both_features(self):
+
+        settings = basin.resolve_settings({})
+        extra = 180.0
+        self.assertAlmostEqual(
+            basin.apply_low_country_mask(extra, 0.2, settings), extra
+        )
+        self.assertAlmostEqual(
+            basin.apply_low_country_mask(12.0, 0.2, settings), 12.0
+        )
+        self.assertAlmostEqual(
+            basin.apply_ceiling_knee(extra, 200.0, settings), extra
+        )
+        self.assertAlmostEqual(
+            basin.apply_ceiling_knee(extra, 4000.0, settings), extra
+        )
+        off_knee = basin.resolve_settings({"basin_ceiling_knee": 1.0})
+        self.assertAlmostEqual(
+            basin.apply_ceiling_knee(extra, 200.0, off_knee), extra
+        )
 
 
 if __name__ == "__main__":

@@ -163,6 +163,12 @@ def resolve_settings(terrain_block):
         "edge_fade": _number(terrain_block, "basin_edge_fade", 4096, 0, 65536),
         "flow_height": _number(terrain_block, "basin_flow_height", 640, 0, 65536),
         "mask_blur": _number(terrain_block, "basin_mask_blur", 0.85, 0, 8),
+        # Two-threshold flat-pool mask. Both 0 leaves the hillside as it is.
+        "low_flow_flat": _number(terrain_block, "basin_low_flow_flat", 0.0, 0, 8),
+        "low_flow_hill": _number(terrain_block, "basin_low_flow_hill", 0.0, 0, 8),
+        "plain_height": _number(terrain_block, "basin_plain_height", 32.0, 0, 65536),
+        # Soft knee on extra height. 0, or any value outside (0, 1), is off.
+        "ceiling_knee": _number(terrain_block, "basin_ceiling_knee", 0.0, 0, 1),
     }
 
 
@@ -342,12 +348,50 @@ def rise_from_shore(distance, slope_unit, settings):
     return far * distance - (far - near) * run * (1.0 - math.exp(-distance / run))
 
 
-def height_from_samples(water, distance, wetness, flow, slope_unit, settings):
+def apply_low_country_mask(extra, flow, settings):
 
-    # Wet floor is the water table. Across the blurred shore the hillside
-    # fades in, so the mask does not become a step. Flow (land noise plus
-    # edge rise) is added on the dry side: hills where the water refused
-    # to go, and a rise toward the real walls.
+    # Pull dry extra down toward plain_height where flow is low. Hills at
+    # or above low_flow_hill stay put. Banks already at or below
+    # plain_height are not lifted.
+    extra = float(extra)
+    low_flow_flat = float(settings.get("low_flow_flat", 0.0))
+    low_flow_hill = float(settings.get("low_flow_hill", 0.0))
+    if not (low_flow_hill > low_flow_flat and low_flow_hill > 0.0):
+        return extra
+    low = min(
+        max(
+            (low_flow_hill - float(flow)) / (low_flow_hill - low_flow_flat),
+            0.0,
+        ),
+        1.0,
+    )
+    plain_height = float(settings.get("plain_height", 32.0))
+    if low > 0.0 and extra > plain_height:
+        extra = low * plain_height + (1.0 - low) * extra
+    return extra
+
+
+def apply_ceiling_knee(extra, headroom, settings):
+
+    # Leave extra alone up to knee * headroom. Above that, ease the rest
+    # toward headroom so a short sector does not flatten into a mesa.
+    # Tall headroom never inflates or squashes extra that already fits.
+    extra = float(extra)
+    knee = float(settings.get("ceiling_knee", 0.0))
+    headroom = float(headroom)
+    if not (0.0 < knee < 1.0 and headroom > 0.0):
+        return extra
+    knee_h = knee * headroom
+    if extra <= knee_h:
+        return extra
+    rem = (1.0 - knee) * headroom
+    return knee_h + rem * (1.0 - math.exp(-(extra - knee_h) / rem))
+
+
+def _dry_extra(distance, flow, slope_unit, settings):
+
+    # Rise from the shore, plus the faded flow hill. The low-country mask
+    # runs on that extra before the wetness blend.
     rise = rise_from_shore(distance, slope_unit, settings)
     blend = settings["shore_blend"]
     if distance <= 0.0 or blend <= 0.0:
@@ -355,6 +399,16 @@ def height_from_samples(water, distance, wetness, flow, slope_unit, settings):
     else:
         fade = 1.0 - math.exp(-distance / blend)
     extra = rise + fade * float(flow) * settings["flow_height"]
+    return apply_low_country_mask(extra, flow, settings)
+
+
+def height_from_samples(water, distance, wetness, flow, slope_unit, settings):
+
+    # Wet floor is the water table. Across the blurred shore the hillside
+    # fades in, so the mask does not become a step. Flow (land noise plus
+    # edge rise) is added on the dry side: hills where the water refused
+    # to go, and a rise toward the real walls.
+    extra = _dry_extra(distance, flow, slope_unit, settings)
     dry = 1.0 - min(max(float(wetness), 0.0), 1.0)
     return float(water) + dry * extra
 
@@ -789,17 +843,19 @@ def _write_heights(terrain_block, settings):
         for x in range(span):
             for y in range(span):
                 water = sector["grid"][_WATER][x][y][0] + offset
-                value = height_from_samples(
-                    water,
+                extra = _dry_extra(
                     sector["grid"][_SHORE][x][y][0],
-                    sector["grid"][_WETNESS][x][y][0],
                     sector["grid"][_FLOW][x][y][0],
                     sector["grid"][_SLOPE][x][y][0],
                     settings,
                 )
+                lo, hi = heightmap._node_limits(sector, x, y, terrain_block)
+                extra = apply_ceiling_knee(extra, hi - water, settings)
+                wetness = sector["grid"][_WETNESS][x][y][0]
+                dry = 1.0 - min(max(float(wetness), 0.0), 1.0)
+                value = float(water) + dry * extra
                 if units is not None:
                     value += amplitude * float(units[y, x])
-                lo, hi = heightmap._node_limits(sector, x, y, terrain_block)
                 height[x][y][0] = tools.clamped(value, lo, hi)
 
 
