@@ -72,7 +72,7 @@ def main():
     # "straight_only" (or "force_straight") keeps that run on straight pieces.
     # "flat" is min_grade 0 and max_grade 0 for that run.
 
-    # Needs the track library and the block table. Leaves mainline props, curves, and uncollapsed mileposts.
+    """# Needs the track library and the block table. Leaves mainline props, curves, and uncollapsed mileposts.
     with tools.stage("Generating the mainline"):
         trackhammer.generate_mainline(
             Vancouver_Start,
@@ -171,7 +171,7 @@ def main():
             [],  # Warps (unimplemented)
             [0],  # Rollback (why is this zero?)
             [12],  # Candidate Count
-        )
+        )"""
 
     # 2nd number is distance in miles, will keep going until it's over this value
     # 3rd number is minumum radius, 1 = 3072
