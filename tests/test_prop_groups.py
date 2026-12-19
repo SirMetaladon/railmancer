@@ -22,7 +22,7 @@ sys.modules.setdefault("turtle", types.ModuleType("turtle"))
 
 from railmancer import cfg, sectors, vmfpy
 
-TREE_A = "models/props_foliage/tree_pine_tall_01.mdl"
+TREE_A = "models/props_foliage/tree_pine06.mdl"
 TREE_B = "models/props_foliage/tree_pine_huge_snow.mdl"
 ROCK_A = "models/props_wasteland/rockcliff_cluster01b.mdl"
 ROCK_B = "models/props_forest/rock004.mdl"

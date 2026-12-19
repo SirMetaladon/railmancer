@@ -417,7 +417,7 @@ The live biome. Models are the scatter library. Terrain is the ground.
 
 #### Models
 
-Scatter draws one model per kept point, weighted by `weight` (`compile.py:284`). A weight of 0 is never drawn. The three rock models below are in that state. The live weights are 15, 15, and 5, so the first two pines are each 15/35 of the draws and the short pine is 5/35.
+Scatter draws one model per kept point, weighted by `weight` (`compile.py:284`). A weight of 0 is never drawn. The three rock models below are in that state. The live weights are 15, 15, 15, and 10, so the first three pines are each 15/55 of the draws and the large pine is 10/55.
 
 `exclusion_radius` does two jobs. It is subtracted from the distance to the rail before `tree_hard_distance` and `tree_fade_distance` (`compile.py:223`), and it is the radius that keeps two props apart (`compile.py:306`).
 
@@ -431,7 +431,7 @@ Scatter draws one model per kept point, weighted by `weight` (`compile.py:284`).
 
 No model key is clamped in `cfg.py`.
 
-##### `models/props_foliage/tree_pine_tall_01.mdl`
+##### `models/props_foliage/tree_pine06.mdl`
 
 `weight` 15. Share of the draw, as above. Up: more of this pine, fewer of the others. Down: the reverse. 0 removes it.
 
@@ -439,11 +439,11 @@ No model key is clamped in `cfg.py`.
 
 `base_radius` 40 Hammer units. Slope is measured across this stump, and the stump must clear full sky walls by 40 plus the 16-unit wall thickness. Up: a wider slope test, so a small bump counts as steeper, and the prop sits further off a map wall. Down: a tighter test and props closer to walls.
 
-`steepness` 1. Rise/run. About 45 degrees. Steeper ground rejects the pine. Up: pines on steeper banks. Down: pines only on flatter ground.
+`steepness` 2. Rise/run. About 63 degrees. Steeper ground rejects the pine. Up: pines on steeper banks. Down: pines only on flatter ground.
 
 `grouping` `tree`. Shares a Hammer group with other `tree` props in the same subsector cell. A different string splits the group. Removing it leaves the prop ungrouped. It does not change the model.
 
-##### `models/props_foliage/tree_pine_tall_02.mdl`
+##### `models/props_foliage/tree_pine04.mdl`
 
 Same keys, read in the same places.
 
@@ -453,21 +453,35 @@ Same keys, read in the same places.
 
 `base_radius` 50 Hammer units. A wider stump and wall clearance than the first pine.
 
-`steepness` 1. Same cutoff as the first pine.
+`steepness` 2. Same cutoff as the first pine.
 
 `grouping` `tree`. Same groups as the first pine.
 
-##### `models/props_foliage/tree_pine_02.mdl`
+##### `models/props_foliage/tree_pine05.mdl`
 
 Same keys.
 
-`weight` 5. The uncommon pine, 5 of the live 35. Up: more of the short pine. Down: rarer. 0 removes it.
+`weight` 15. Same share as the first two pines.
 
-`exclusion_radius` 175 Hammer units. The widest of the three pines.
+`exclusion_radius` 175 Hammer units. 25 more than the second pine.
 
-`base_radius` 60 Hammer units. The widest stump.
+`base_radius` 60 Hammer units. A wider stump than the second pine.
 
-`steepness` 1. Same cutoff.
+`steepness` 2. Same cutoff.
+
+`grouping` `tree`. Same groups.
+
+##### `models/props_foliage/tree_pine_large.mdl`
+
+Same keys.
+
+`weight` 10. The less common pine, 10 of the live 55. Up: more of the large pine. Down: rarer. 0 removes it.
+
+`exclusion_radius` 200 Hammer units. The widest of the four pines. With `tree_hard_distance` at 128 the clear distance from the centerline is 328.
+
+`base_radius` 70 Hammer units. The widest stump.
+
+`steepness` 2. Same cutoff.
 
 `grouping` `tree`. Same groups.
 
@@ -1025,7 +1039,7 @@ The scatter's base rate (`compile.py:279`). A sector of 3264 by 3264 is about 10
 
 `cfg.py:204` also computes `maximum_models_per_sector` from this and never reads it. No clamp on the rate itself. A missing rate makes that startup division fail.
 
-Up: more trees in the open, and more candidates near the outer walls. Down: a sparser forest. 0 places nothing. The rocks stay absent while their weights are 0, so this number only scales the three pines.
+Up: more trees in the open, and more candidates near the outer walls. Down: a sparser forest. 0 places nothing. The rocks stay absent while their weights are 0, so this number only scales the four pines.
 
 ##### `noise_fields`
 
