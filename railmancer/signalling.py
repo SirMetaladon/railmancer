@@ -1,8 +1,9 @@
 """Automatic Trakpak3 signals for the signaled track network.
 
-``signal_system`` in config selects the ruleset. ``abs`` is the default
-homebrew system. ``snagroar`` (alias ``cror``) is TrakPak3 CROR speed
-signalling. Track graph, blocks, placement, and lua writing stay shared.
+``signal_system`` in config selects the ruleset. ``boss`` is the default
+homebrew Block Occupancy Signaling System; ``abs`` is an alias. ``snagroar``
+(alias ``cror``) is TrakPak3 CROR speed signalling. Track graph, blocks,
+placement, and lua writing stay shared.
 
 Signaled track is every trackhammer prop (logical visgroup 23, New Track)
 plus handmade props in a Hammer visgroup named ``signaled``. A visgroup
@@ -20,14 +21,15 @@ is a zero-length interlocking. Its two signals stand ``MAST_OUT`` from
 the joint and face away from each other. Nothing else is signaled. A
 plain end of track with no dark track beyond has no signal.
 
-In ``abs``, each head is its own master and keeps its own path. The
-aligned route is the top head. Diverging routes step down a rung. A head
-that protects a block which merely ends shows green. Lunar is the path
-into a feeler. An interlocking head leaves its own switchlist empty, so
-every head on the mast stays lit and shows that block or feeler. Its
-next signal is the one head at the far end of that block. In
-``snagroar``, the top head is the master, lower heads are slaves, and
-each route is a path with a switchlist.
+In ``boss``, each head is its own master and keeps its own path. The
+aligned route is the top head. Diverging routes step down a rung and
+stagger left or right. A head that protects a block which merely ends
+shows green. Lunar is the path into a feeler. An interlocking head
+leaves its own switchlist empty, so every head on the mast stays lit
+and shows that block or feeler. Its next signal is the one head at the
+far end of that block. In ``snagroar``, every mast stacks three centered
+heads: the top is the master, the two below are slaves, and each route
+is a path with a switchlist.
 
 Aspects, in order: red when the block ahead is occupied; lunar when the
 path leaves the network; yellow when the next signal is red or lunar;
@@ -64,6 +66,7 @@ HEAD_AHEAD = 16
 CS_DISTANCE = 1024
 MAST_DROP = 16
 HEAD_TOP_Z = 152
+HEAD_TOP = HEAD_TOP_Z
 # Interlocking masts sit 128 off the local tangent and are never pushed
 # wider. The 16-grid can pull that spot inward, so a station is kept only
 # when the snapped mast still clears. Own-rail clearance is that tangent
@@ -77,6 +80,7 @@ CLEAR_EPS = 1e-4
 MAST_SCAN = 512.0
 MAST_STEP = 16.0
 RUNG_DROP = 56.0
+HEAD_STEP = RUNG_DROP
 ALIGN_DEG = 2.0
 # Shortest detection track a block keeps after block_backoff at each end.
 # interlock_span() adds both of those standoffs and is the merge length.
@@ -106,7 +110,7 @@ SIGNAL_MODEL = "models/trakpak3_us/signals/colorlight/rx.mdl"
 SNAGROAR_DWARF_MODEL = "models/trakpak3_us/signals/colorlight/dwarf_rygl.mdl"
 MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl"
 BRACKET_SINGLE = "models/trakpak3_us/signals/generic/bracket_1_single.mdl"
-SYSTEM_NAME = "abs"
+SYSTEM_NAME = "boss"
 SIGNAL_TYPE = "rx"
 DWARF_SIGNAL_TYPE = "dwarf_rx"
 SNAGROAR_NAME = "snagroar"
@@ -215,17 +219,20 @@ def enabled():
 
 
 def signal_system_name(name=None):
-    """``abs`` (default) or ``snagroar``. ``cror`` is an alias for ``snagroar``."""
+    """``boss`` (default) or ``snagroar``.
+
+    ``abs`` is an alias for ``boss``. ``cror`` is an alias for ``snagroar``.
+    """
 
     if name is None:
         if isinstance(cfg.CFG, dict):
-            name = cfg.CFG.get("signal_system", "abs")
+            name = cfg.CFG.get("signal_system", SYSTEM_NAME)
         else:
-            name = "abs"
-    text = str(name or "abs").strip().lower()
-    if text == "cror":
-        text = SNAGROAR_NAME
-    if text == SNAGROAR_NAME:
+            name = SYSTEM_NAME
+    text = str(name or SYSTEM_NAME).strip().lower()
+    if text in ("abs", SYSTEM_NAME):
+        return SYSTEM_NAME
+    if text in ("cror", SNAGROAR_NAME):
         return SNAGROAR_NAME
     return SYSTEM_NAME
 
@@ -819,7 +826,7 @@ def _snagroar_dwarf(restricting):
 
 
 def _snagroar_system():
-    """TrakPak3 snagroar ruleset in the same JSON shape as abs.lua."""
+    """TrakPak3 snagroar ruleset in the same JSON shape as boss.lua."""
 
     return {
         "sysname": SNAGROAR_NAME,
@@ -1214,10 +1221,51 @@ def _snagroar_path(head):
     return path
 
 
+def _center_snagroar_stack(master):
+
+    # Speed aspects need three lamps. Stack them down the mast center so a
+    # lower yellow is not lost to a left/right stagger or a missing head.
+    if master.get("rail_z") is not None:
+        rail_z = float(master["rail_z"])
+    elif master.get("mast") is not None:
+        rail_z = float(master["mast"][2]) + MAST_DROP
+    else:
+        rail_z = float(master["pos"][2]) - HEAD_TOP
+    mast = master.get("mast") or (
+        master["pos"][0],
+        master["pos"][1],
+        rail_z - MAST_DROP,
+    )
+    yaw = master["yaw"]
+    master["mast"] = mast
+    stack = []
+    slaves = []
+    for slot in range(3):
+        rung = HEAD_TOP - slot * HEAD_STEP
+        z = rail_z + rung
+        pose = master if slot == 0 else {"yaw": yaw, "mast": mast}
+        pose["slot"] = slot
+        pose["head_offset"] = (0.0, 0.0)
+        pose["rung"] = rung
+        pose["yaw"] = yaw
+        pose["mast"] = mast
+        pose["pos"] = (mast[0], mast[1], z)
+        pose["bracket"] = (mast[0], mast[1], z - 8)
+        pose["bracket_yaw"] = yaw
+        if slot:
+            pose["name"] = "%s_s%s" % (master["name"], slot)
+            slaves.append(pose)
+        stack.append(pose)
+    master["slaves"] = slaves
+    master["stack"] = stack
+    master["sigtype"] = "cl_high_l3"
+    _seat_head(master)
+
+
 def _group_heads(heads, system):
 
-    # abs keeps one master per head. snagroar keeps one master per mast and
-    # turns the lower heads into slaves.
+    # boss keeps one master per head. snagroar keeps one master per mast
+    # and always stacks three centered heads, the lower two as slaves.
     if system != SNAGROAR_NAME:
         return heads
     by_mast = {}
@@ -1252,22 +1300,10 @@ def _group_heads(heads, system):
             master["head_offset"] = (0.0, 0.0)
             _seat_head(master)
         else:
-            shown = ordered[:3]
-            master["sigtype"] = "cl_high_l%s" % len(shown)
             master["mdl"] = SIGNAL_MODEL
             if _plain_joint(master):
                 master["tags"] = "abs"
-            slaves = []
-            for slot, item in enumerate(shown[1:], start=1):
-                slaves.append(
-                    {
-                        "name": "%s_s%s" % (master["name"], slot),
-                        "pos": item["pos"],
-                        "yaw": item["yaw"],
-                    }
-                )
-            master["slaves"] = slaves
-            master["stack"] = shown
+            _center_snagroar_stack(master)
         masters.append(master)
     for master in masters:
         for path in master["paths"]:

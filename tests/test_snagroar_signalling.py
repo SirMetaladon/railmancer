@@ -14,6 +14,8 @@ import numpy as np
 
 from railmancer import cfg, lines, track
 from railmancer.signalling import (
+    HEAD_STEP,
+    HEAD_TOP,
     SIGNAL_MODEL,
     SNAGROAR_DWARF_MODEL,
     SNAGROAR_DWARF_TYPE,
@@ -140,12 +142,28 @@ class NameTests(unittest.TestCase):
 
     def test_default_alias_and_config_file(self):
 
-        self.assertEqual(signal_system_name(None), "abs")
+        self.assertEqual(signal_system_name(None), "boss")
+        self.assertEqual(signal_system_name("abs"), "boss")
+        self.assertEqual(signal_system_name("ABS"), "boss")
         self.assertEqual(signal_system_name("cror"), "snagroar")
         self.assertEqual(signal_system_name("SNAGROAR"), "snagroar")
         loaded = cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
-        self.assertEqual(loaded["signal_system"], "abs")
-        self.assertEqual(signal_system()["sysname"], "abs")
+        self.assertEqual(loaded["signal_system"], "boss")
+        self.assertEqual(signal_system()["sysname"], "boss")
+
+    def test_boss_alias_keeps_one_master_per_route(self):
+
+        result = plan(_layout(), LIBRARY, signal_system="abs")
+        self.assertEqual(result["signal_system"], "boss")
+        self.assertEqual(len(result["signals"]), 4)
+        self.assertTrue(all(head["kind"] == "master" for head in result["signals"].values()))
+        self.assertEqual(_slaves(result), [])
+        directory = tempfile.mkdtemp()
+        written = write_files(directory, "railmancer_boss", result)
+        self.assertTrue(written["system"].endswith(os.path.join("boss.lua")))
+        with open(written["system"], encoding="utf-8") as handle:
+            dumped = json.load(handle)
+        self.assertEqual(dumped["sysname"], "boss")
 
 
 class RulesetTests(unittest.TestCase):
@@ -198,34 +216,59 @@ class RulesetTests(unittest.TestCase):
 
 class HeadGroupingTests(unittest.TestCase):
 
-    def test_two_head_toe_is_one_master_and_one_slave(self):
+    def _assert_three_centered(self, result, master):
 
-        result = plan(_layout(), LIBRARY)
-        self.assertEqual(validate(result), [])
-        toe = [
-            head
-            for head in result["signals"].values()
-            if head.get("entrance") == (1, 0)
-        ]
-        self.assertEqual(len(toe), 1)
-        master = toe[0]
-        self.assertEqual(master["sigtype"], "cl_high_l2")
-        self.assertEqual(len(master["slaves"]), 1)
-        self.assertEqual(len(result["paths"][master["name"]]), 2)
+        rail_z = float(master["rail_z"])
+        mast = master["mast"]
+        self.assertEqual(master["sigtype"], "cl_high_l3")
+        self.assertEqual(master["head_offset"], (0.0, 0.0))
+        self.assertEqual(master["pos"], (mast[0], mast[1], rail_z + HEAD_TOP))
+        self.assertEqual(len(master["slaves"]), 2)
+        self.assertEqual(master["slaves"][0]["pos"][2], rail_z + HEAD_TOP - HEAD_STEP)
+        self.assertEqual(master["slaves"][1]["pos"][2], rail_z + HEAD_TOP - 2 * HEAD_STEP)
+        for slave in master["slaves"]:
+            self.assertEqual(slave["pos"][0], mast[0])
+            self.assertEqual(slave["pos"][1], mast[1])
         entity = next(
             item
             for item in _masters(result)
             if item["targetname"] == master["name"]
         )
         self.assertEqual(entity["sysname"], "snagroar")
-        self.assertEqual(entity["sigtype"], "cl_high_l2")
+        self.assertEqual(entity["sigtype"], "cl_high_l3")
         self.assertEqual(entity["slave_1"], master["slaves"][0]["name"])
-        self.assertNotIn("slave_2", entity)
-        slaves = _slaves(result)
-        self.assertEqual(len(slaves), 1)
-        self.assertEqual(slaves[0]["targetname"], master["slaves"][0]["name"])
-        self.assertEqual(slaves[0]["mdl"], SIGNAL_MODEL)
-        self.assertEqual(slaves[0]["bodygroups"], "1")
+        self.assertEqual(entity["slave_2"], master["slaves"][1]["name"])
+        brackets = [
+            item
+            for item in result["entities"]
+            if item.get("classname") == "prop_static"
+            and item.get("mdl", "").endswith("bracket_1_single.mdl")
+            and item.get("group_key") == entity.get("group_key")
+        ]
+        self.assertEqual(len(brackets), 3)
+        self.assertEqual(
+            sorted(item["pos"][2] for item in brackets),
+            [
+                rail_z + HEAD_TOP - 2 * HEAD_STEP - 8,
+                rail_z + HEAD_TOP - HEAD_STEP - 8,
+                rail_z + HEAD_TOP - 8,
+            ],
+        )
+        for bracket in brackets:
+            self.assertEqual(bracket["pos"][0], mast[0])
+            self.assertEqual(bracket["pos"][1], mast[1])
+
+    def test_every_mast_stacks_three_centered_heads(self):
+
+        result = plan(_layout(), LIBRARY)
+        self.assertEqual(validate(result), [])
+        toe = next(
+            head
+            for head in result["signals"].values()
+            if head.get("entrance") == (1, 0)
+        )
+        self.assertEqual(len(result["paths"][toe["name"]]), 2)
+        self._assert_three_centered(result, toe)
         heels = [
             head
             for head in result["signals"].values()
@@ -233,8 +276,11 @@ class HeadGroupingTests(unittest.TestCase):
         ]
         self.assertEqual(len(heels), 2)
         for heel in heels:
-            self.assertEqual(heel["sigtype"], "cl_high_l1")
-            self.assertEqual(heel.get("slaves") or [], [])
+            self._assert_three_centered(result, heel)
+        slaves = _slaves(result)
+        self.assertEqual(len(slaves), 2 * len(result["signals"]))
+        self.assertTrue(all(slave["mdl"] == SIGNAL_MODEL for slave in slaves))
+        self.assertTrue(all(slave["bodygroups"] == "1" for slave in slaves))
 
     def test_three_head_mast_links_two_slaves(self):
 
@@ -265,6 +311,9 @@ class HeadGroupingTests(unittest.TestCase):
         self.assertEqual(master["sigtype"], "cl_high_l3")
         self.assertEqual([slave["name"] for slave in master["slaves"]], ["top_s1", "top_s2"])
         self.assertEqual(len(master["paths"]), 3)
+        self.assertEqual(master["pos"][2], HEAD_TOP)
+        self.assertEqual(master["slaves"][0]["pos"][2], HEAD_TOP - HEAD_STEP)
+        self.assertEqual(master["slaves"][1]["pos"][2], HEAD_TOP - 2 * HEAD_STEP)
 
 
 class PathTests(unittest.TestCase):
@@ -323,7 +372,7 @@ class PathTests(unittest.TestCase):
             for head in result["signals"].values()
             if head.get("entrance") == (3, 0) and head.get("face") == (1.0, 0.0)
         )
-        self.assertEqual(at_b["sigtype"], "cl_high_l2")
+        self.assertEqual(at_b["sigtype"], "cl_high_l3")
         upstream = next(
             head
             for head in result["signals"].values()
@@ -358,13 +407,15 @@ class TagAndDwarfTests(unittest.TestCase):
         leaving = result["signals"]["sig_bd_1_out"]
         self.assertEqual(entering["tags"], "abs")
         self.assertEqual(leaving["tags"], "abs")
-        self.assertEqual(entering["sigtype"], "cl_high_l1")
+        self.assertEqual(entering["sigtype"], "cl_high_l3")
+        self.assertEqual(len(entering["slaves"]), 2)
         entity = next(
             item
             for item in _masters(result)
             if item["targetname"] == "sig_bd_1_in"
         )
         self.assertEqual(entity["tags"], "abs")
+        self.assertEqual(entity["sigtype"], "cl_high_l3")
 
         homes = plan(_layout(), LIBRARY)
         for head in homes["signals"].values():
