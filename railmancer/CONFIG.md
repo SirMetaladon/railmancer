@@ -269,11 +269,11 @@ A different path swaps the prop on every post. An empty string comes back as thi
 
 2500 Hammer units.
 
-The search reserves a horizontal grid of cells this wide. Each rail sample occupies the 2 by 2 cells nearest its plan position (`trackhammer.py:271`, `trackhammer.py:799`). A later piece that lands in an occupied cell has to clear `trackhammer_height_clearance`. When the search fails, the rewind grows by one of these cells at a time (`trackhammer.py:1363`).
+The search reserves a horizontal grid of cells this wide. Each rail sample occupies the 2 by 2 cells nearest its plan position (`trackhammer.py:271`, `trackhammer.py:799`). A later piece that lands in an occupied cell has to clear `trackhammer_height_clearance`. While a wall is open, rewind grows by one of these cells for every 1000 rejections against that wall (`trackhammer.py:60`). The first failure of a wall still drops only the failed step.
 
 `cfg.py:78` clamps it to an integer from 100 to 6000. Default if missing: 2000, not 2500.
 
-Up: a coarser reservation, so the mainline treats a wider area as occupied and will not pass near older rail. Rewinds also jump further. Down: a tighter reservation, so two lines can pass closer in plan, and the search rewinds in smaller steps. The vertical gap is the clearance key, not this one.
+Up: a coarser reservation, so the mainline treats a wider area as occupied and will not pass near older rail. Each rewind block is also longer. Down: a tighter reservation, so two lines can pass closer in plan, and each rewind block is shorter. The vertical gap is the clearance key, not this one.
 
 ### `trackhammer_height_direction`
 
