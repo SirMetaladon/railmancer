@@ -139,6 +139,12 @@
         "basin_low_flow_hill": 1.40,
         "basin_plain_height": 32,
         "basin_ceiling_knee": 0.6,
+        "basin_sidehill_height": 640,
+        "basin_sidehill_gain": 2.6,
+        "basin_sidehill_run": 780,
+        "basin_sidehill_drop": 80,
+        "basin_horizon_lift": 820,
+        "basin_horizon_fade": 2200,
         "track_blend_ratio": 4,
         "track_field_scan_cap": 96,
         "track_smooth_length": 240,
@@ -202,6 +208,16 @@
             "warp": 0.15,
             "rotation_sectors": 2,
             "seed_offset": 83
+          },
+          "sidehill": {
+            "scale_sectors": 3.5,
+            "anisotropy": 1,
+            "octaves": 2,
+            "persistence": 0.45,
+            "lacunarity": 2,
+            "warp": 0.2,
+            "rotation_sectors": 0,
+            "seed_offset": 97
           }
         },
         "height_terrain_minimum_to_ceiling": 480,

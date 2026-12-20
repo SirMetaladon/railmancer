@@ -14,7 +14,9 @@ rise still comes from unlinked walls only.
 
 Valley noise is added on wet and dry cells, in height units around the water
 level, and is sampled at the sector floor so two layers do not share a bed.
-Cut-and-fill runs after this and is not part of apply().
+A slow left/right bias then raises one side of the rail and lowers the
+other, and a rim lift pulls the outer scene walls up even on the open
+side. Cut-and-fill runs after this and is not part of apply().
 
 last_debug is a short summary from the latest apply(). The grids themselves
 stay on the sectors. It is not part of the map.
@@ -38,6 +40,10 @@ _FAR = 1.0e12
 # Numpy arrays in this module are [y, x] so a row is north and a column is east.
 _WET = "basin_wet"
 _RAIL = "basin_rail"
+_RAIL_X = "basin_rail_x"
+_RAIL_Y = "basin_rail_y"
+_TAN_X = "basin_tan_x"
+_TAN_Y = "basin_tan_y"
 _SEED_DIST = "basin_seed_dist"
 _FLOW = "basin_flow"
 _SLOPE = "basin_slope"
@@ -50,6 +56,10 @@ _WETNESS = "basin_wetness"
 _BASIN_GRIDS = (
     (_WET, "highest"),
     (_RAIL, "even"),
+    (_RAIL_X, "even"),
+    (_RAIL_Y, "even"),
+    (_TAN_X, "even"),
+    (_TAN_Y, "even"),
     (_SEED_DIST, "lowest"),
     (_FLOW, "even"),
     (_SLOPE, "even"),
@@ -91,6 +101,18 @@ _SLOPE_SPEC = {
     "warp": 0.15,
     "rotation_sectors": 2.0,
     "seed_offset": 83,
+}
+# Used when the terrain block has no sidehill field. Long wavelength so the
+# uphill heading turns slowly along the route.
+_SIDEHILL_SPEC = {
+    "scale_sectors": 3.5,
+    "anisotropy": 1.0,
+    "octaves": 2,
+    "persistence": 0.45,
+    "lacunarity": 2.0,
+    "warp": 0.2,
+    "rotation_sectors": 0.0,
+    "seed_offset": 97,
 }
 # Used when the terrain block has no detail field. Same shape as detail in
 # the shipped biome, so the bed still varies.
@@ -169,6 +191,17 @@ def resolve_settings(terrain_block):
         "plain_height": _number(terrain_block, "basin_plain_height", 32.0, 0, 65536),
         # Soft knee on extra height. 0, or any value outside (0, 1), is off.
         "ceiling_knee": _number(terrain_block, "basin_ceiling_knee", 0.0, 0, 1),
+        # Cross-valley sidehill. 0 height leaves the hillside symmetric.
+        "sidehill_height": _number(
+            terrain_block, "basin_sidehill_height", 0.0, 0, 65536
+        ),
+        "sidehill_gain": _number(terrain_block, "basin_sidehill_gain", 1.0, 0, 8),
+        "sidehill_run": _number(terrain_block, "basin_sidehill_run", 900, 1, 65536),
+        # How far extra may fall below the water line on the downhill side.
+        "sidehill_drop": _number(terrain_block, "basin_sidehill_drop", 0.0, 0, 4096),
+        # Rim extra above the water line. 0 leaves the old wall rise alone.
+        "horizon_lift": _number(terrain_block, "basin_horizon_lift", 0.0, 0, 65536),
+        "horizon_fade": _number(terrain_block, "basin_horizon_fade", 3600, 0, 65536),
     }
 
 
@@ -371,6 +404,112 @@ def apply_low_country_mask(extra, flow, settings):
     return extra
 
 
+def shape_sidehill_bias(raw, gain):
+
+    # Gain pushes ordinary noise toward ±1 so one side is clearly high.
+    # Values that stay near 0 after the gain remain a saddle.
+    gain = max(float(gain), 0.0)
+    scaled = np.clip(np.asarray(raw, dtype=float) * gain, -1.0, 1.0)
+    mag = np.abs(scaled)
+    shaped = mag * mag * (3.0 - 2.0 * mag)
+    out = np.copysign(shaped, scaled)
+    if np.ndim(raw) == 0:
+        return float(out)
+    return out
+
+
+def sidehill_bias(terrain_block, x, y, z=0.0, gain=None):
+
+    # Which side of the rail is high, sampled at the nearest rail so one
+    # cross-section keeps a single high side. About -1 to 1. Near 0 the
+    # cut is more even, which is the occasional saddle.
+    raw = noisefield.sample_spec(
+        _spec(terrain_block, "sidehill", _SIDEHILL_SPEC),
+        terrain_block.get("seed", 0),
+        x,
+        y,
+        z,
+    )
+    if gain is None:
+        gain = _number(terrain_block, "basin_sidehill_gain", 1.0, 0, 8)
+    return shape_sidehill_bias(raw, gain)
+
+
+def signed_side(cell_x, cell_y, rail_x, rail_y, tan_x, tan_y):
+
+    # +1 on the right of travel, -1 on the left, 0 on the rail.
+    dx = float(cell_x) - float(rail_x)
+    dy = float(cell_y) - float(rail_y)
+    dist = math.hypot(dx, dy)
+    if dist <= 1.0e-6:
+        return 0.0
+    tx = float(tan_x)
+    ty = float(tan_y)
+    length = math.hypot(tx, ty)
+    if length <= 1.0e-6:
+        return 0.0
+    tx /= length
+    ty /= length
+    # Right of travel is (ty, -tx), matching the preview sections.
+    return max(min((dx * ty - dy * tx) / dist, 1.0), -1.0)
+
+
+def apply_sidehill(extra, distance, signed, bias, settings):
+
+    # Raise the high side and lower the open side. Fade is 0 on the rail
+    # so the cut-and-fill channel still owns the bed. Height 0 is off.
+    extra = float(extra)
+    height = float(settings.get("sidehill_height", 0.0))
+    run = float(settings.get("sidehill_run", 900.0))
+    if height <= 0.0 or run <= 0.0:
+        return extra
+    distance = max(float(distance), 0.0)
+    fade = 1.0 - math.exp(-distance / run)
+    sided = float(signed) * float(bias)
+    strength = fade * min(abs(sided), 1.0)
+    if strength <= 0.0:
+        return extra
+    drop = float(settings.get("sidehill_drop", 0.0))
+    if sided > 0.0:
+        extra = extra + height * strength
+    else:
+        # The open side becomes a bench even when the old hillside was tall.
+        # A moderate fade already pulls most of the way, so the bench shows
+        # beside the rail instead of staying a slightly lower hill.
+        pull = min(1.0, strength / 0.5)
+        bench = float(settings.get("plain_height", 32.0))
+        if extra > bench:
+            extra = extra * (1.0 - pull) + bench * pull
+        extra = extra - drop * pull
+    if extra < -drop:
+        extra = -drop
+    return extra
+
+
+def apply_horizon_lift(extra, distance, edge_dist, settings):
+
+    # Pull low ground up toward horizon_lift as it nears an unlinked wall.
+    # A hill already above that target stays. Fade is 0 on the rail, and
+    # the lift is 0 when fade distance is 0 or the lift itself is 0.
+    extra = float(extra)
+    lift = float(settings.get("horizon_lift", 0.0))
+    fade_dist = float(settings.get("horizon_fade", 0.0))
+    if lift <= 0.0 or fade_dist <= 0.0:
+        return extra
+    t = min(max(1.0 - float(edge_dist) / fade_dist, 0.0), 1.0)
+    t = t * t * (3.0 - 2.0 * t)
+    # Hold the lift off the bench beside the rail. The rim climb starts
+    # only after that bench, so a wall close to the track does not fill
+    # the open side back in.
+    hold = float(settings.get("sidehill_run", 900.0)) * 1.4
+    away = min(max((max(float(distance), 0.0) - hold) / max(hold, 1.0), 0.0), 1.0)
+    away = away * away * (3.0 - 2.0 * away)
+    weight = t * away
+    if extra < lift:
+        extra = extra + (lift - extra) * weight
+    return extra
+
+
 def apply_ceiling_knee(extra, headroom, settings):
 
     # Leave extra alone up to knee * headroom. Above that, ease the rest
@@ -555,6 +694,42 @@ def _sector_points(sector):
     return points
 
 
+def _point_tangent(sector, points, px, py):
+
+    # Local rail direction from a neighbor 40 to 480 units away. The
+    # sector tree is preferred; a missing tree walks the point list.
+    tree = sector.get("kdtree")
+    data = sector.get("kdtree_data")
+    if tree is not None and data is not None and len(data) > 1:
+        count = min(8, len(data))
+        _dist, indexes = tree.query((px, py), k=count)
+        if count == 1:
+            indexes = [indexes]
+        for index in np.atleast_1d(indexes):
+            other = data[int(index)]
+            dx = float(other[0]) - px
+            dy = float(other[1]) - py
+            span = math.hypot(dx, dy)
+            if 40.0 <= span <= 480.0:
+                return dx / span, dy / span
+    best = None
+    best_d = 1.0e18
+    for other in points:
+        if len(other) < 2:
+            continue
+        dx = float(other[0]) - px
+        dy = float(other[1]) - py
+        span = math.hypot(dx, dy)
+        if span < 40.0 or span > 480.0:
+            continue
+        if span < best_d:
+            best_d = span
+            best = (dx / span, dy / span)
+    if best is None:
+        return 1.0, 0.0
+    return best
+
+
 def _stamp_sector(sector, settings):
 
     # Closer track wins, including on a shared edge. Writing [0] updates
@@ -571,6 +746,10 @@ def _stamp_sector(sector, settings):
     reach = int(math.ceil(radius / max(spacing, 1.0))) + 1
     wet = sector["grid"][_WET]
     rail = sector["grid"][_RAIL]
+    rail_x = sector["grid"][_RAIL_X]
+    rail_y = sector["grid"][_RAIL_Y]
+    tan_x = sector["grid"][_TAN_X]
+    tan_y = sector["grid"][_TAN_Y]
     dist_grid = sector["grid"][_SEED_DIST]
     span = len(wet)
     for point in points:
@@ -603,6 +782,11 @@ def _stamp_sector(sector, settings):
                     continue
                 dist_grid[gx][gy][0] = dist
                 rail[gx][gy][0] = pz
+                rail_x[gx][gy][0] = px
+                rail_y[gx][gy][0] = py
+                tx, ty = _point_tangent(sector, points, px, py)
+                tan_x[gx][gy][0] = tx
+                tan_y[gx][gy][0] = ty
                 wet[gx][gy][0] = 1.0
 
 
@@ -624,29 +808,31 @@ def _zero_seed_distances():
         sectors.overwrite_grid(dist, new_grid)
 
 
-def _chamfer_pass(dist, rail, spacing):
+def _chamfer_pass(dist, companions, spacing):
 
     new_dist = np.array(dist, dtype=float, copy=True)
-    new_rail = None if rail is None else np.array(rail, dtype=float, copy=True)
+    carried = [np.array(item, dtype=float, copy=True) for item in companions]
     for dy, dx, scale in _STEPS:
         cand = _neighbor(dist, dy, dx, _FAR) + spacing * scale
         better = cand < new_dist
         if not np.any(better):
             continue
         new_dist = np.where(better, cand, new_dist)
-        if new_rail is not None:
-            brought = _neighbor(rail, dy, dx, 0.0)
-            new_rail = np.where(better, brought, new_rail)
-    return new_dist, new_rail
+        for index, item in enumerate(companions):
+            brought = _neighbor(item, dy, dx, 0.0)
+            carried[index] = np.where(better, brought, carried[index])
+    return new_dist, carried
 
 
-def _commit_spread(dist_grid, new_dist, rail_grid, new_rail):
+def _commit_spread(dist_grid, new_dist, companion_grids, new_companions):
 
     # Keep the lower distance. A later sector in this pass must not put a
     # large placeholder back onto an edge the neighbor just lowered.
     size = len(dist_grid)
     out_dist = tools.blank_list_grid(2, size, 0.0)
-    out_rail = None if rail_grid is None else tools.blank_list_grid(2, size, 0.0)
+    out_companions = [
+        tools.blank_list_grid(2, size, 0.0) for _grid in companion_grids
+    ]
     changed = False
     for y in range(size):
         for x in range(size):
@@ -655,23 +841,27 @@ def _commit_spread(dist_grid, new_dist, rail_grid, new_rail):
             if cand < old_d - 1.0e-6:
                 changed = True
                 out_dist[x][y][0] = cand
-                if out_rail is not None:
-                    out_rail[x][y][0] = float(new_rail[y, x])
+                for index, grid in enumerate(companion_grids):
+                    out_companions[index][x][y][0] = float(new_companions[index][y, x])
             else:
                 out_dist[x][y][0] = old_d
-                if out_rail is not None:
-                    out_rail[x][y][0] = float(rail_grid[x][y][0])
+                for index, grid in enumerate(companion_grids):
+                    out_companions[index][x][y][0] = float(grid[x][y][0])
     sectors.overwrite_grid(dist_grid, out_dist)
-    if out_rail is not None:
-        sectors.overwrite_grid(rail_grid, out_rail)
+    for grid, written in zip(companion_grids, out_companions):
+        sectors.overwrite_grid(grid, written)
     return changed
 
 
-def _spread(dist_name, rail_name):
+def _spread(dist_name, companion_names):
 
     # Fill a sector from the seeds and edges it can already see, then let
     # the next pass read the shared edge from the neighbor. One inner pass
     # moves one node; `span` of them crosses the sector.
+    if companion_names is None:
+        companion_names = ()
+    elif isinstance(companion_names, str):
+        companion_names = (companion_names,)
     count = max(len(_ready_sectors()), 1)
     for _outer in range(count + 2):
         changed = False
@@ -679,13 +869,24 @@ def _spread(dist_name, rail_name):
             dist_grid = sector["grid"].get(dist_name)
             if not dist_grid:
                 continue
-            rail_grid = sector["grid"].get(rail_name) if rail_name else None
+            companion_grids = []
+            missing = False
+            for name in companion_names:
+                grid = sector["grid"].get(name)
+                if not grid:
+                    missing = True
+                    break
+                companion_grids.append(grid)
+            if missing:
+                continue
             spacing = _spacing(sector)
             for _step in range(len(dist_grid)):
                 dist = _read_array(dist_grid)
-                rail = _read_array(rail_grid) if rail_grid is not None else None
-                new_dist, new_rail = _chamfer_pass(dist, rail, spacing)
-                if _commit_spread(dist_grid, new_dist, rail_grid, new_rail):
+                companions = [_read_array(grid) for grid in companion_grids]
+                new_dist, new_companions = _chamfer_pass(dist, companions, spacing)
+                if _commit_spread(
+                    dist_grid, new_dist, companion_grids, new_companions
+                ):
                     changed = True
                 else:
                     break
@@ -830,25 +1031,68 @@ def _write_heights(terrain_block, settings):
     spec = _spec(terrain_block, "detail", _VALLEY_SPEC)
     seed = terrain_block.get("seed", 0)
     offset = float(settings["water_offset"])
+    segments = scene_wall_segments()
+    sidehill_on = float(settings["sidehill_height"]) > 0.0
+    horizon_on = (
+        float(settings["horizon_lift"]) > 0.0 and float(settings["horizon_fade"]) > 0.0
+    )
     for sector in _ready_sectors():
         height = sector["grid"].get("height")
         if not height:
             continue
         span = len(height)
+        xx, yy = _node_xy(sector, span)
         units = None
+        layer_z = _layer_z(sector)
         if amplitude != 0.0:
-            xx, yy = _node_xy(sector, span)
-            sampled = noisefield.sample_spec(spec, seed, xx, yy, _layer_z(sector))
+            sampled = noisefield.sample_spec(spec, seed, xx, yy, layer_z)
             units = np.clip(np.asarray(sampled, dtype=float), -1.0, 1.0)
+        edge = None
+        if horizon_on:
+            edge = distance_to_scene_walls(xx, yy, segments)
+        bias = None
+        rail_x = rail_y = tan_x = tan_y = seed_dist = None
+        if sidehill_on:
+            rail_x = _read_array(sector["grid"][_RAIL_X])
+            rail_y = _read_array(sector["grid"][_RAIL_Y])
+            tan_x = _read_array(sector["grid"][_TAN_X])
+            tan_y = _read_array(sector["grid"][_TAN_Y])
+            seed_dist = _read_array(sector["grid"][_SEED_DIST])
+            # Plan-view bias. Sampling at the sector floor would slide the
+            # field with depth and can park a station on a near-zero saddle.
+            bias = sidehill_bias(
+                terrain_block,
+                rail_x,
+                rail_y,
+                0.0,
+                gain=settings["sidehill_gain"],
+            )
         for x in range(span):
             for y in range(span):
                 water = sector["grid"][_WATER][x][y][0] + offset
+                shore = sector["grid"][_SHORE][x][y][0]
                 extra = _dry_extra(
-                    sector["grid"][_SHORE][x][y][0],
+                    shore,
                     sector["grid"][_FLOW][x][y][0],
                     sector["grid"][_SLOPE][x][y][0],
                     settings,
                 )
+                if sidehill_on and seed_dist[y, x] < _FAR * 0.5:
+                    signed = signed_side(
+                        xx[y, x],
+                        yy[y, x],
+                        rail_x[y, x],
+                        rail_y[y, x],
+                        tan_x[y, x],
+                        tan_y[y, x],
+                    )
+                    extra = apply_sidehill(
+                        extra, shore, signed, float(bias[y, x]), settings
+                    )
+                if horizon_on:
+                    extra = apply_horizon_lift(
+                        extra, shore, float(edge[y, x]), settings
+                    )
                 lo, hi = heightmap._node_limits(sector, x, y, terrain_block)
                 extra = apply_ceiling_knee(extra, hi - water, settings)
                 wetness = sector["grid"][_WETNESS][x][y][0]
@@ -892,7 +1136,7 @@ def apply(terrain_block=None):
     for sector in ready:
         _stamp_sector(sector, settings)
     _zero_seed_distances()
-    _spread(_SEED_DIST, _RAIL)
+    _spread(_SEED_DIST, (_RAIL, _RAIL_X, _RAIL_Y, _TAN_X, _TAN_Y))
     _write_source(settings)
     history = _automaton_rounds(settings)
     _init_shore()

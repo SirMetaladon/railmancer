@@ -322,6 +322,8 @@ class SectorSeamTests(unittest.TestCase):
                 "basin_noise_amplitude": 0,
                 "basin_edge_amplitude": 0,
                 "basin_valley_noise_amplitude": 0,
+                "basin_sidehill_height": 0,
+                "basin_horizon_lift": 0,
                 "seed": 2,
             }
         )
@@ -369,6 +371,12 @@ class SectorSeamTests(unittest.TestCase):
         self.assertEqual(loaded["low_flow_hill"], 1.40)
         self.assertEqual(loaded["plain_height"], 32.0)
         self.assertEqual(loaded["ceiling_knee"], 0.6)
+        self.assertEqual(loaded["sidehill_height"], 640.0)
+        self.assertEqual(loaded["sidehill_gain"], 2.6)
+        self.assertEqual(loaded["sidehill_run"], 780.0)
+        self.assertEqual(loaded["sidehill_drop"], 80.0)
+        self.assertEqual(loaded["horizon_lift"], 820.0)
+        self.assertEqual(loaded["horizon_fade"], 2200.0)
         custom = basin.resolve_settings(
             {"basin_water_offset": -40, "basin_valley_noise_amplitude": 10}
         )
@@ -379,6 +387,10 @@ class SectorSeamTests(unittest.TestCase):
         self.assertEqual(missing["low_flow_hill"], 0.0)
         self.assertEqual(missing["plain_height"], 32.0)
         self.assertEqual(missing["ceiling_knee"], 0.0)
+        self.assertEqual(missing["sidehill_height"], 0.0)
+        self.assertEqual(missing["sidehill_gain"], 1.0)
+        self.assertEqual(missing["sidehill_drop"], 0.0)
+        self.assertEqual(missing["horizon_lift"], 0.0)
 
     def test_stacked_layers_keep_separate_basins(self):
 
@@ -590,6 +602,261 @@ class LowCountryAndKneeTests(unittest.TestCase):
         self.assertAlmostEqual(
             basin.apply_ceiling_knee(extra, 200.0, off_knee), extra
         )
+
+
+class SidehillAndHorizonTests(unittest.TestCase):
+
+    def _side_settings(self, **over):
+
+        settings = {
+            "sidehill_height": 520.0,
+            "sidehill_run": 900.0,
+            "sidehill_drop": 64.0,
+        }
+        settings.update(over)
+        return settings
+
+    def test_signed_side_is_plus_on_the_right_and_minus_on_the_left(self):
+
+        # Travel +X: right is -Y, left is +Y.
+        self.assertAlmostEqual(
+            basin.signed_side(0.0, -400.0, 0.0, 0.0, 1.0, 0.0), 1.0
+        )
+        self.assertAlmostEqual(
+            basin.signed_side(0.0, 400.0, 0.0, 0.0, 1.0, 0.0), -1.0
+        )
+        self.assertAlmostEqual(
+            basin.signed_side(400.0, 0.0, 0.0, 0.0, 1.0, 0.0), 0.0
+        )
+        self.assertAlmostEqual(
+            basin.signed_side(0.0, 0.0, 0.0, 0.0, 1.0, 0.0), 0.0
+        )
+
+    def test_sidehill_gain_saturates_ordinary_noise_and_keeps_a_saddle(self):
+
+        self.assertAlmostEqual(basin.shape_sidehill_bias(0.0, 2.6), 0.0)
+        mild = basin.shape_sidehill_bias(0.30, 2.6)
+        self.assertGreater(mild, 0.70)
+        self.assertLessEqual(mild, 1.0)
+        self.assertAlmostEqual(basin.shape_sidehill_bias(-0.30, 2.6), -mild)
+        saddle = basin.shape_sidehill_bias(0.04, 2.6)
+        self.assertGreater(saddle, 0.0)
+        self.assertLess(saddle, 0.15)
+        self.assertAlmostEqual(basin.shape_sidehill_bias(0.30, 0.0), 0.0)
+
+    def test_sidehill_raises_uphill_lowers_downhill_and_fades_at_the_rail(self):
+
+        settings = self._side_settings()
+        extra = 400.0
+        settings = self._side_settings(plain_height=32.0)
+        up = basin.apply_sidehill(extra, 900.0, 1.0, 1.0, settings)
+        down = basin.apply_sidehill(extra, 900.0, -1.0, 1.0, settings)
+        fade = 1.0 - math.exp(-900.0 / 900.0)
+        self.assertAlmostEqual(up, extra + 520.0 * fade)
+        pull = min(1.0, fade / 0.5)
+        benched = extra * (1.0 - pull) + 32.0 * pull
+        self.assertAlmostEqual(down, benched - 64.0 * pull)
+        self.assertLess(down, 80.0)
+        self.assertGreater(up, extra)
+        self.assertLess(down, extra)
+        self.assertAlmostEqual(
+            basin.apply_sidehill(extra, 0.0, 1.0, 1.0, settings), extra
+        )
+        nearer = basin.apply_sidehill(extra, 300.0, 1.0, 1.0, settings)
+        self.assertGreater(nearer, extra)
+        self.assertLess(nearer, up)
+        swapped = basin.apply_sidehill(extra, 900.0, 1.0, -1.0, settings)
+        self.assertAlmostEqual(swapped, down)
+        flat = basin.apply_sidehill(extra, 900.0, 1.0, 0.0, settings)
+        self.assertAlmostEqual(flat, extra)
+        dropped = basin.apply_sidehill(10.0, 4000.0, -1.0, 1.0, settings)
+        self.assertLess(dropped, 10.0)
+        self.assertGreaterEqual(dropped, -64.0)
+        off = self._side_settings(sidehill_height=0.0)
+        self.assertAlmostEqual(
+            basin.apply_sidehill(extra, 900.0, 1.0, 1.0, off), extra
+        )
+
+    def test_horizon_lift_raises_the_rim_and_leaves_far_or_tall_ground(self):
+
+        settings = {
+            "horizon_lift": 640.0,
+            "horizon_fade": 2200.0,
+            "sidehill_run": 900.0,
+        }
+        extra = 32.0
+        far = basin.apply_horizon_lift(extra, 4000.0, 2200.0, settings)
+        self.assertAlmostEqual(far, extra)
+        rim = basin.apply_horizon_lift(extra, 4000.0, 0.0, settings)
+        self.assertAlmostEqual(rim, 640.0)
+        mid = basin.apply_horizon_lift(extra, 4000.0, 1100.0, settings)
+        self.assertGreater(mid, extra)
+        self.assertLess(mid, rim)
+        tall = basin.apply_horizon_lift(900.0, 4000.0, 0.0, settings)
+        self.assertAlmostEqual(tall, 900.0)
+        beside_rail = basin.apply_horizon_lift(extra, 0.0, 0.0, settings)
+        self.assertAlmostEqual(beside_rail, extra)
+        bench = basin.apply_horizon_lift(extra, 800.0, 0.0, settings)
+        self.assertAlmostEqual(bench, extra)
+        off = dict(settings)
+        off["horizon_lift"] = 0.0
+        self.assertAlmostEqual(
+            basin.apply_horizon_lift(extra, 4000.0, 0.0, off), extra
+        )
+        no_fade = dict(settings)
+        no_fade["horizon_fade"] = 0.0
+        self.assertAlmostEqual(
+            basin.apply_horizon_lift(extra, 4000.0, 0.0, no_fade), extra
+        )
+
+    def test_missing_keys_disable_sidehill_and_horizon(self):
+
+        settings = basin.resolve_settings({})
+        extra = 180.0
+        self.assertAlmostEqual(
+            basin.apply_sidehill(extra, 1200.0, 1.0, 1.0, settings), extra
+        )
+        self.assertAlmostEqual(
+            basin.apply_horizon_lift(extra, 1200.0, 0.0, settings), extra
+        )
+
+
+class SidehillApplyTests(unittest.TestCase):
+
+    SIZE = 2400
+    SPAN = 9
+
+    @classmethod
+    def setUpClass(cls):
+
+        cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
+
+    def setUp(self):
+
+        sectors.Sectors.clear()
+        sectors.sector_lookup_grid.clear()
+        self._saved_points = list(lines.sampled_points)
+        self._cfg = {
+            "sector_real_size": cfg.CFG["sector_real_size"],
+            "noise_grid_per_sector": cfg.CFG["noise_grid_per_sector"],
+            "sector_minimum_height": cfg.CFG["sector_minimum_height"],
+        }
+        cfg.CFG["sector_real_size"] = self.SIZE
+        cfg.CFG["noise_grid_per_sector"] = self.SPAN
+        cfg.CFG["sector_minimum_height"] = 16
+        self.terrain = terrain.get()
+        self._saved_terrain = dict(self.terrain)
+        self.terrain["seed"] = 2
+        self.terrain["virgin_terrain"] = "basin"
+        self.terrain["height_terrain_minimum_to_floor"] = 0
+        self.terrain["height_terrain_minimum_to_ceiling"] = 0
+
+    def tearDown(self):
+
+        self.terrain.clear()
+        self.terrain.update(self._saved_terrain)
+        cfg.CFG.update(self._cfg)
+        lines.sampled_points = self._saved_points
+        sectors.Sectors.clear()
+        sectors.sector_lookup_grid.clear()
+        basin.last_debug = None
+
+    def _plant(self, x, y, floor=0, ceiling=16000):
+
+        before = set(sectors.Sectors)
+        sectors.new_sector(x, y, floor, ceiling)
+        created = set(sectors.Sectors) - before
+        self.assertEqual(len(created), 1)
+        data = sectors.Sectors[created.pop()]
+        data["neighbors"] = [False, False, False, False]
+        data["points"] = []
+        data["kdtree"] = None
+        return data
+
+    def _lay(self, sector, z):
+
+        y = self.SIZE / 2.0
+        points = []
+        x = 0.0
+        while x <= float(self.SIZE) + 1.0e-6:
+            points.append((x, float(y), float(z)))
+            x += 80.0
+        sector["points"] = points
+        sectors.build_kdtree_for_sector(sector)
+
+    def test_sidehill_makes_opposite_sides_of_the_rail_differ(self):
+
+        sector = self._plant(0, 0)
+        self._lay(sector, 4000.0)
+        self.terrain.update(
+            {
+                "basin_rounds": 0,
+                "basin_seed_radius": 200,
+                "basin_water_blur": 0,
+                "basin_mask_blur": 0,
+                "basin_slope_min_deg": 0,
+                "basin_slope_max_deg": 0,
+                "basin_flow_height": 0,
+                "basin_noise_amplitude": 0,
+                "basin_edge_amplitude": 0,
+                "basin_valley_noise_amplitude": 0,
+                "basin_low_flow_flat": 0,
+                "basin_low_flow_hill": 0,
+                "basin_ceiling_knee": 0,
+                "basin_sidehill_height": 520,
+                "basin_sidehill_run": 900,
+                "basin_sidehill_drop": 64,
+                "basin_horizon_lift": 0,
+                "seed": 2,
+            }
+        )
+        heightmap.generate_sector_heightmaps()
+        sectors.merge_edges()
+        basin.apply(self.terrain)
+        span = len(sector["grid"]["height"])
+        mid = span // 2
+        north = sector["grid"]["height"][mid][mid + 2][0]
+        south = sector["grid"]["height"][mid][mid - 2][0]
+        self.assertGreater(abs(north - south), 40.0)
+        self.assertAlmostEqual(
+            sector["grid"]["basin_rail_x"][mid][mid][0] % 80.0, 0.0, delta=1.0
+        )
+
+    def test_horizon_lift_raises_the_unlinked_rim_above_the_interior(self):
+
+        sector = self._plant(0, 0)
+        self._lay(sector, 4000.0)
+        self.terrain.update(
+            {
+                "basin_rounds": 0,
+                "basin_seed_radius": 200,
+                "basin_water_blur": 0,
+                "basin_mask_blur": 0,
+                "basin_slope_min_deg": 0,
+                "basin_slope_max_deg": 0,
+                "basin_flow_height": 0,
+                "basin_noise_amplitude": 0,
+                "basin_edge_amplitude": 0,
+                "basin_valley_noise_amplitude": 0,
+                "basin_low_flow_flat": 0,
+                "basin_low_flow_hill": 0,
+                "basin_ceiling_knee": 0,
+                "basin_sidehill_height": 0,
+                "basin_horizon_lift": 640,
+                "basin_horizon_fade": 2000,
+                "basin_sidehill_run": 400,
+                "seed": 2,
+            }
+        )
+        heightmap.generate_sector_heightmaps()
+        sectors.merge_edges()
+        basin.apply(self.terrain)
+        span = len(sector["grid"]["height"])
+        mid = span // 2
+        corner = sector["grid"]["height"][0][0][0]
+        interior = sector["grid"]["height"][mid][mid][0]
+        self.assertGreater(corner, interior + 80.0)
+        self.assertGreater(corner, 4000.0)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ Shipped `virgin_terrain` is `"basin"`. Ground height near the track is set in th
 
 1. Cells within `basin_seed_radius` of a track point are marked wet, and they remember that point's height (`basin.py:558`). Each round, a dry cell with at least three wet neighbors can become wet if its flow number is below the nearby seed average. The number of births in a round is `basin_birth_fraction` times the seed count. `basin_rounds` is how many rounds run (`basin.py:241`, `basin.py:706`, `basin.py:747`). With `basin_max_distance` at 0, a cell further than `basin_rounds` times the height-grid spacing cannot become wet. That spacing is `sector_real_size / (noise_grid_per_sector - 1)`, which is 136 units on this file, so the cap is 816 units. `basin_cell_size` is not the spacing that walk uses. See that key.
 
-2. A wet cell sits on the water line: the blurred rail height, plus `basin_water_offset`, plus the valley noise. A fully dry cell starts as that water line plus `rise_from_shore` plus a fade times the flow number times `basin_flow_height` (`basin.py:335`, `basin.py:391`). The fade is 0 on the shore and climbs toward 1. At a distance of `basin_shore_blend` it is about two thirds of the way there. Where the flow number is low, `basin_low_flow_flat` and `basin_low_flow_hill` pull that extra height down toward `basin_plain_height`, and leave extra already at or below the plain alone (`basin.py:351`). Then `basin_ceiling_knee` eases extra that would otherwise slam into the sector headroom, without scaling extra that already fits under the knee (`basin.py:374`, `basin.py:853`). Across the blurred wet mask the same extra height is scaled by how dry the cell is, so the shore is not a step. `basin_mask_blur` is that mask blur. `basin_shore_blend` is the fade distance. They are different knobs.
+2. A wet cell sits on the water line: the blurred rail height, plus `basin_water_offset`, plus the valley noise. A fully dry cell starts as that water line plus `rise_from_shore` plus a fade times the flow number times `basin_flow_height`. The fade is 0 on the shore and climbs toward 1. At a distance of `basin_shore_blend` it is about two thirds of the way there. Where the flow number is low, `basin_low_flow_flat` and `basin_low_flow_hill` pull that extra height down toward `basin_plain_height`, and leave extra already at or below the plain alone. Then `basin_sidehill_height` builds a sidehill bench: a slow bias sampled at the nearest rail picks which side of travel is high, the high side gains that extra height, the open side is pulled down toward `basin_plain_height`, the change fades in over `basin_sidehill_run`, and the open-side extra may fall as far as `-basin_sidehill_drop`. After that, `basin_horizon_lift` pulls low ground up toward that extra height as the cell nears an unlinked scene wall, over `basin_horizon_fade`, so the downhill rim still climbs above the rail. A hill already above the lift stays. Then `basin_ceiling_knee` eases extra that would otherwise slam into the sector headroom, without scaling extra that already fits under the knee. Across the blurred wet mask the same extra height is scaled by how dry the cell is, so the shore is not a step. `basin_mask_blur` is that mask blur. `basin_shore_blend` is the fade distance. They are different knobs. The carve still pins the inner `cut_basewidth` to the bed, so the sidehill and the rim do not fill the rail channel.
 
 3. Cut-and-fill then pulls every node into a window around each nearby rail (`heightmap.py:503`, `heightmap.py:564`). Inside `cut_basewidth` the window is exactly the rail height plus `height_track_to_terrain` (the bed). Past that, the window opens along the old power curve only until the wall's steepness reaches `ramp_near_slope`, and then the wall is a straight slope at that rise/run. Ground above the window is cut down. Ground below it is filled up.
 
@@ -951,6 +951,66 @@ Soft cap on dry extra height (`basin.py:374`, `basin.py:853`). Headroom is the s
 
 Up toward 1: more of the headroom is left linear, and only the last stretch is eased, so fewer hills are compressed. Down toward 0: the ease starts sooner, and low-ceiling sectors stop slamming into the hard clamp as flat mesas. 0, or 1, turns the knee off.
 
+##### `basin_sidehill_height`
+
+640 Hammer units. Default if missing: 0.
+
+How much extra height the high side gains once the fade has reached 1 and the bias is ±1. The open side does not subtract this number. It is pulled toward `basin_plain_height`, and a moderate fade already pulls most of the way, so a tall hillside on that side becomes a bench beside the rail. The bias comes from `noise_fields.sidehill`, sampled at the nearest rail, so one station has one high side. The signed offset is +1 on the right of travel and -1 on the left. Height 0 leaves the old symmetric hillside.
+
+Clamped in `basin.py` from 0 to 65536.
+
+Up: a higher cut bank on the high side. The open side still benches toward the plain. Down: a milder bank. 0 turns the sidehill off, including the bench pull. The carve still pins `cut_basewidth`.
+
+##### `basin_sidehill_gain`
+
+2.6. A multiplier on the sidehill noise. Default if missing: 1.
+
+The raw `sidehill` field, about -1 to 1, is multiplied by this and clipped to ±1. The magnitude is then smoothstepped, so ordinary values sit closer to a fully one-sided bench and only the near-zero band stays a saddle.
+
+Clamped in `basin.py` from 0 to 8.
+
+Up: more of the route is strongly left-high or right-high, and saddles get shorter. Down: the bias follows the raw noise, which on this field is often only a few tenths, so the sidehill stays mild. 0 zeros the bias and turns the sidehill off even if the height is large.
+
+##### `basin_sidehill_run`
+
+780 Hammer units. Default if missing: 900.
+
+The fade distance of the sidehill, `1 - e^(-distance / this)`. The same fade also holds the horizon lift off the rail. At 780 units the sidehill is about two thirds on.
+
+Clamped in `basin.py` from 1 to 65536.
+
+Up: the bench and the cut bank develop further from the rail, so the ground beside the track stays closer to the old hillside. Down: the sidehill starts sooner. The wet strip and the carve bed do not move.
+
+##### `basin_sidehill_drop`
+
+80 Hammer units. Default if missing: 0.
+
+The lowest extra, relative to the water line, that the downhill sidehill may write. Extra below `-basin_sidehill_drop` is raised back to that floor. 0 keeps the downhill side at or above the water line.
+
+Clamped in `basin.py` from 0 to 4096.
+
+Up: the open side may drop further below the water, which reads as a meadow or a drop toward water once the carve window has opened. Down: the downhill side stays closer to the water line. The floor limit `height_terrain_minimum_to_floor` still caps the displacement.
+
+##### `basin_horizon_lift`
+
+820 Hammer units. Default if missing: 0.
+
+The extra height, above the water line, that low ground is pulled toward on an unlinked scene wall. The pull uses a smoothstep of distance to that wall over `basin_horizon_fade`. It stays off through the bench beside the rail, out to 1.4 times `basin_sidehill_run`, and only then climbs, so a wall close to the track does not fill the open side back in. Ground already above the lift is not lowered. Lift 0 turns the rim pull off. The older `basin_edge_amplitude` still raises the flow number near those walls.
+
+Clamped in `basin.py` from 0 to 65536.
+
+Up: a higher outer rim, including on the downhill side, until `basin_ceiling_knee` and the sector ceiling ease it. Down: a lower rim. 0 leaves only the flow-edge rise.
+
+##### `basin_horizon_fade`
+
+2200 Hammer units. Default if missing: 3600.
+
+Distance from an unlinked scene wall over which the horizon lift falls from full to none. The weight is a smoothstep of `1 - edge_distance / this`. Fade 0 turns the lift off even if `basin_horizon_lift` is large.
+
+Clamped in `basin.py` from 0 to 65536.
+
+Up: the rim climb starts further in from the wall. Down: the climb hugs the wall. Linked sector borders are not walls, so an interior join does not grow a ridge.
+
 ##### `track_blend_ratio`
 
 4. A multiplier on distance, no unit.
@@ -1085,7 +1145,7 @@ Up: more trees in the open, and more candidates near the outer walls. Down: a sp
 
 Five named noise fields. Each key is read by `noisefield.py:46` when something samples that field. The raw value is about -1 to 1. The terrain `seed` is a random integer from 0 to 100 chosen at startup (`cfg.py:202`), and `seed_offset` is added to it so the fields do not repeat (`noisefield.py:122`).
 
-On this basin map the live fields are `flow`, `slope`, and `detail`. `flow` is where the valley walks and the hill-height number (`basin.py:313`). `slope` picks the shore angle between the min and max degrees. `detail` is the valley grit under `basin_valley_noise_amplitude`. `mountain` and `terrace` are sampled only by the ramp (`heightmap.py:627`, `heightmap.py:649`). Their numbers do nothing until `virgin_terrain` is `"ramp"`.
+On this basin map the live fields are `flow`, `slope`, `detail`, and `sidehill`. `flow` is where the valley walks and the hill-height number. `slope` picks the shore angle between the min and max degrees. `detail` is the valley grit under `basin_valley_noise_amplitude`. `sidehill` is the slow heading of the uphill direction, sampled at the nearest rail. `mountain` and `terrace` are sampled only by the ramp (`heightmap.py:627`, `heightmap.py:649`). Their numbers do nothing until `virgin_terrain` is `"ramp"`.
 
 `scale` in Hammer units is accepted and wins over `scale_sectors` (`noisefield.py:107`). None of these fields set `scale`.
 
@@ -1190,6 +1250,26 @@ Picks the shore angle between `basin_slope_min_deg` and `basin_slope_max_deg` (`
 `rotation_sectors` 2. Heading of the long axis turns over about 2 sectors. Up: slower heading change. Down: faster. 0 locks it to world X.
 
 `seed_offset` 83. Moves where the shore is steep. It does not change the 5-degree and 45-degree limits.
+
+###### `noise_fields.sidehill`
+
+The slow left/right bias of the sidehill. Sampled at the nearest rail and at z 0, not at the cell and not at the sector floor, so a cross-section keeps one high side and a deep floor does not slide the field onto a saddle. The raw value, about -1 to 1, is positive when the right of travel is high. Height of the slope is `basin_sidehill_height`, not these numbers. A missing field uses the built-in copy in `basin.py`.
+
+`scale_sectors` 3.5. Wavelength about 11424 units. Up: the high side stays put for a longer run. Down: the high side swaps more often, including short saddles where both sides climb.
+
+`anisotropy` 1. Round in plan. Down: the heading regions stretch.
+
+`octaves` 2. Up: finer turns in the heading. Down: a smoother swing.
+
+`persistence` 0.45. The second octave is quieter than the first. Up: busier heading changes. Down: closer to one wave.
+
+`lacunarity` 2. Same role as the other fields.
+
+`warp` 0.2. Mild bending of the heading regions. Up: the high side wanders more. Down: straighter reaches.
+
+`rotation_sectors` 0. The field is not rotated. Any positive value lets the heading patches turn.
+
+`seed_offset` 97. Moves where the high side sits along the route. It does not scale the slope.
 
 ##### `height_terrain_minimum_to_ceiling`
 
