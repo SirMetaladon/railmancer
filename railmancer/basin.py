@@ -12,6 +12,11 @@ water smoothing, and shore distance are per-sector passes: each pass reads
 the shared edge, writes it back in place, and the next sector sees it. Edge
 rise still comes from unlinked walls only.
 
+When basin_trackside_relief or basin_bowl_height is set, dry extra height
+beside the rail is a signed relief instead of a climb off the shore, and a
+smooth bowl lifts the scene edge above the water line. Missing keys keep
+the older shore-rise hillside.
+
 Valley noise is added on wet and dry cells, in height units around the water
 level, and is sampled at the sector floor so two layers do not share a bed.
 Cut-and-fill runs after this and is not part of apply().
@@ -169,6 +174,18 @@ def resolve_settings(terrain_block):
         "plain_height": _number(terrain_block, "basin_plain_height", 32.0, 0, 65536),
         # Soft knee on extra height. 0, or any value outside (0, 1), is off.
         "ceiling_knee": _number(terrain_block, "basin_ceiling_knee", 0.0, 0, 1),
+        # Signed trackside relief, in height units. 0 keeps the shore rise.
+        "trackside_relief": _number(
+            terrain_block, "basin_trackside_relief", 0.0, 0, 65536
+        ),
+        # How far above the water line the scene-edge bowl sits. 0 is off.
+        "bowl_height": _number(terrain_block, "basin_bowl_height", 0.0, 0, 65536),
+        # Distance from an unlinked wall over which the bowl fades inland.
+        "bowl_fade": _number(terrain_block, "basin_bowl_fade", 0.0, 0, 65536),
+        # Track corridor kept free of the far-from-track bowl rise.
+        "trackside_reach": _number(
+            terrain_block, "basin_trackside_reach", 0.0, 0, 65536
+        ),
     }
 
 
@@ -369,6 +386,85 @@ def apply_low_country_mask(extra, flow, settings):
     if low > 0.0 and extra > plain_height:
         extra = low * plain_height + (1.0 - low) * extra
     return extra
+
+
+def free_terrain_enabled(settings):
+
+    # Either knob turns the new surface on. Both at 0 keep rise_from_shore.
+    return (
+        float(settings.get("trackside_relief", 0.0)) > 0.0
+        or float(settings.get("bowl_height", 0.0)) > 0.0
+    )
+
+
+def _smoothstep(value):
+
+    t = min(max(float(value), 0.0), 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def bowl_weight(edge_dist, track_dist, settings):
+
+    # 1 on an unlinked wall, and again once the cell is past the track
+    # corridor. The wall rim is not suppressed beside the rail: cut-and-fill
+    # still opens the channel, and the perimeter has to hide the horizon.
+    fade = float(settings.get("bowl_fade", 0.0))
+    height = float(settings.get("bowl_height", 0.0))
+    if fade <= 0.0 or height <= 0.0:
+        return 0.0
+    wall = _smoothstep(1.0 - float(edge_dist) / fade)
+    reach = float(settings.get("trackside_reach", 0.0))
+    far = 0.0
+    if reach > 0.0:
+        # Optional, and weaker than the wall rim, so a hole in a loop of
+        # track does not become a flat mesa at the bowl height.
+        far = 0.40 * _smoothstep((float(track_dist) - reach) / fade)
+    return max(wall, far)
+
+
+def trackside_extra(flow, detail, distance, settings):
+
+    # Signed multi-scale relief. Low flow sits below the water line so the
+    # carve can fill an embankment. High flow and the detail grit make
+    # benches and shallow cuts. The shore fade keeps the waterline joined.
+    relief = float(settings.get("trackside_relief", 0.0))
+    if relief <= 0.0:
+        return 0.0
+    amp = max(float(settings.get("noise_amplitude", 1.7)), 1.0e-6)
+    signed_flow = min(max((float(flow) / amp) * 2.0 - 1.0, -1.0), 1.0)
+    grit = min(max(float(detail), -1.0), 1.0)
+    # A light negative bias keeps fills in the mix without flattening cuts.
+    unit = 0.58 * signed_flow + 0.42 * grit - 0.06
+    extra = unit * relief
+    blend = float(settings.get("shore_blend", 320.0))
+    # Open the fade inside half the shore blend so relief is visible just
+    # outside the carve strip, instead of staying pinned to the waterline.
+    open_at = max(blend * 0.5, 1.0)
+    if distance <= 0.0:
+        fade = 0.0
+    else:
+        fade = _smoothstep(float(distance) / open_at)
+    extra *= fade
+    if extra > 0.0:
+        extra = apply_low_country_mask(extra, flow, settings)
+    return extra
+
+
+def bowl_extra(detail, settings):
+
+    height = float(settings.get("bowl_height", 0.0))
+    grit = min(max(float(detail), -1.0), 1.0)
+    return height * (0.78 + 0.22 * (grit * 0.5 + 0.5))
+
+
+def free_dry_extra(distance, track_dist, edge_dist, flow, detail, settings):
+
+    trackside = trackside_extra(flow, detail, distance, settings)
+    weight = bowl_weight(edge_dist, track_dist, settings)
+    if weight <= 0.0:
+        return trackside
+    rim = bowl_extra(detail, settings)
+    return (1.0 - weight) * trackside + weight * rim
 
 
 def apply_ceiling_knee(extra, headroom, settings):
@@ -830,25 +926,43 @@ def _write_heights(terrain_block, settings):
     spec = _spec(terrain_block, "detail", _VALLEY_SPEC)
     seed = terrain_block.get("seed", 0)
     offset = float(settings["water_offset"])
+    free = free_terrain_enabled(settings)
+    segments = scene_wall_segments() if free else None
     for sector in _ready_sectors():
         height = sector["grid"].get("height")
         if not height:
             continue
         span = len(height)
         units = None
-        if amplitude != 0.0:
+        edge = None
+        xx = yy = None
+        if amplitude != 0.0 or free:
             xx, yy = _node_xy(sector, span)
+        if amplitude != 0.0:
             sampled = noisefield.sample_spec(spec, seed, xx, yy, _layer_z(sector))
             units = np.clip(np.asarray(sampled, dtype=float), -1.0, 1.0)
+        if free:
+            edge = distance_to_scene_walls(xx, yy, segments)
         for x in range(span):
             for y in range(span):
                 water = sector["grid"][_WATER][x][y][0] + offset
-                extra = _dry_extra(
-                    sector["grid"][_SHORE][x][y][0],
-                    sector["grid"][_FLOW][x][y][0],
-                    sector["grid"][_SLOPE][x][y][0],
-                    settings,
-                )
+                detail = 0.0 if units is None else float(units[y, x])
+                if free:
+                    extra = free_dry_extra(
+                        sector["grid"][_SHORE][x][y][0],
+                        sector["grid"][_SEED_DIST][x][y][0],
+                        float(edge[y, x]),
+                        sector["grid"][_FLOW][x][y][0],
+                        detail,
+                        settings,
+                    )
+                else:
+                    extra = _dry_extra(
+                        sector["grid"][_SHORE][x][y][0],
+                        sector["grid"][_FLOW][x][y][0],
+                        sector["grid"][_SLOPE][x][y][0],
+                        settings,
+                    )
                 lo, hi = heightmap._node_limits(sector, x, y, terrain_block)
                 extra = apply_ceiling_knee(extra, hi - water, settings)
                 wetness = sector["grid"][_WETNESS][x][y][0]

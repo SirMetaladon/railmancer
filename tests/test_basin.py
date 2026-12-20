@@ -322,6 +322,10 @@ class SectorSeamTests(unittest.TestCase):
                 "basin_noise_amplitude": 0,
                 "basin_edge_amplitude": 0,
                 "basin_valley_noise_amplitude": 0,
+                "basin_trackside_relief": 0,
+                "basin_bowl_height": 0,
+                "basin_bowl_fade": 0,
+                "basin_trackside_reach": 0,
                 "seed": 2,
             }
         )
@@ -369,6 +373,10 @@ class SectorSeamTests(unittest.TestCase):
         self.assertEqual(loaded["low_flow_hill"], 1.40)
         self.assertEqual(loaded["plain_height"], 32.0)
         self.assertEqual(loaded["ceiling_knee"], 0.6)
+        self.assertEqual(loaded["trackside_relief"], 500.0)
+        self.assertEqual(loaded["bowl_height"], 1180.0)
+        self.assertEqual(loaded["bowl_fade"], 1600.0)
+        self.assertEqual(loaded["trackside_reach"], 0.0)
         custom = basin.resolve_settings(
             {"basin_water_offset": -40, "basin_valley_noise_amplitude": 10}
         )
@@ -379,6 +387,11 @@ class SectorSeamTests(unittest.TestCase):
         self.assertEqual(missing["low_flow_hill"], 0.0)
         self.assertEqual(missing["plain_height"], 32.0)
         self.assertEqual(missing["ceiling_knee"], 0.0)
+        self.assertEqual(missing["trackside_relief"], 0.0)
+        self.assertEqual(missing["bowl_height"], 0.0)
+        self.assertEqual(missing["bowl_fade"], 0.0)
+        self.assertEqual(missing["trackside_reach"], 0.0)
+        self.assertFalse(basin.free_terrain_enabled(missing))
 
     def test_stacked_layers_keep_separate_basins(self):
 
@@ -590,6 +603,204 @@ class LowCountryAndKneeTests(unittest.TestCase):
         self.assertAlmostEqual(
             basin.apply_ceiling_knee(extra, 200.0, off_knee), extra
         )
+
+
+class EdgeBowlAndTracksideTests(unittest.TestCase):
+
+    def _settings(self, **over):
+
+        settings = basin.resolve_settings(
+            {
+                "basin_trackside_relief": 400,
+                "basin_bowl_height": 820,
+                "basin_bowl_fade": 1700,
+                "basin_trackside_reach": 720,
+                "basin_noise_amplitude": 1.7,
+                "basin_shore_blend": 320,
+                "basin_low_flow_flat": 1.05,
+                "basin_low_flow_hill": 1.40,
+                "basin_plain_height": 32,
+                "basin_ceiling_knee": 0.6,
+            }
+        )
+        settings.update(over)
+        return settings
+
+    def test_bowl_weight_is_full_on_the_wall_and_fades_inland(self):
+
+        settings = self._settings()
+        self.assertAlmostEqual(basin.bowl_weight(0.0, 200.0, settings), 1.0)
+        inland = basin.bowl_weight(1700.0, 200.0, settings)
+        self.assertAlmostEqual(inland, 0.0)
+        mid = basin.bowl_weight(850.0, 200.0, settings)
+        self.assertGreater(mid, 0.2)
+        self.assertLess(mid, 0.8)
+        nearer = basin.bowl_weight(300.0, 200.0, settings)
+        self.assertGreater(nearer, mid)
+        # Past the track corridor the far rise turns on even inland of a wall,
+        # weaker than the wall rim so a hole in a loop is not a full mesa.
+        far = basin.bowl_weight(4000.0, 2600.0, settings)
+        self.assertGreater(far, 0.25)
+        self.assertLess(far, 0.45)
+        beside = basin.bowl_weight(4000.0, 200.0, settings)
+        self.assertAlmostEqual(beside, 0.0)
+        wall_only = self._settings(trackside_reach=0.0)
+        self.assertAlmostEqual(basin.bowl_weight(4000.0, 2600.0, wall_only), 0.0)
+
+    def test_trackside_relief_goes_below_and_above_the_water(self):
+
+        settings = self._settings()
+        low = basin.trackside_extra(0.2, -0.4, 900.0, settings)
+        high = basin.trackside_extra(1.7, 0.6, 900.0, settings)
+        self.assertLess(low, 0.0)
+        self.assertGreater(high, 0.0)
+        self.assertGreater(high, low)
+        # On the shore the fade is still closed, so the waterline stays joined.
+        self.assertAlmostEqual(
+            basin.trackside_extra(1.7, 0.6, 0.0, settings), 0.0
+        )
+
+    def test_low_flow_mask_still_flattens_positive_trackside_extra(self):
+
+        settings = self._settings()
+        # High grit can push a low-flow cell above the plain. The mask pulls
+        # that extra back down, and a fill already below the plain stays put.
+        lifted = basin.trackside_extra(0.4, 1.0, 1200.0, settings)
+        self.assertLessEqual(lifted, 32.0 + 1.0e-6)
+        fill = basin.trackside_extra(0.2, -1.0, 1200.0, settings)
+        self.assertLess(fill, 0.0)
+
+    def test_bowl_overrides_trackside_on_the_rim_and_passes_the_knee(self):
+
+        settings = self._settings()
+        rim = basin.free_dry_extra(900.0, 200.0, 0.0, 0.2, 0.0, settings)
+        self.assertGreater(rim, 300.0)
+        inland = basin.free_dry_extra(900.0, 200.0, 4000.0, 0.2, -0.4, settings)
+        self.assertLess(inland, 0.0)
+        compressed = basin.apply_ceiling_knee(rim, 400.0, settings)
+        self.assertLess(compressed, 400.0)
+        self.assertGreater(compressed, 0.6 * 400.0)
+        # Negative extra is already under the knee and stays a fill.
+        self.assertAlmostEqual(
+            basin.apply_ceiling_knee(-80.0, 400.0, settings), -80.0
+        )
+
+    def test_missing_keys_keep_the_shore_rise(self):
+
+        settings = basin.resolve_settings({})
+        self.assertFalse(basin.free_terrain_enabled(settings))
+        extra = basin._dry_extra(800.0, 1.2, 0.5, settings)
+        self.assertGreater(extra, 0.0)
+        live = self._settings()
+        self.assertTrue(basin.free_terrain_enabled(live))
+
+
+class EdgeBowlSectorTests(unittest.TestCase):
+
+    SIZE = 2400
+    SPAN = 9
+
+    @classmethod
+    def setUpClass(cls):
+
+        cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
+
+    def setUp(self):
+
+        sectors.Sectors.clear()
+        sectors.sector_lookup_grid.clear()
+        self._saved_points = list(lines.sampled_points)
+        self._cfg = {
+            "sector_real_size": cfg.CFG["sector_real_size"],
+            "noise_grid_per_sector": cfg.CFG["noise_grid_per_sector"],
+            "sector_minimum_height": cfg.CFG["sector_minimum_height"],
+        }
+        cfg.CFG["sector_real_size"] = self.SIZE
+        cfg.CFG["noise_grid_per_sector"] = self.SPAN
+        cfg.CFG["sector_minimum_height"] = 16
+        self.terrain = terrain.get()
+        self._saved_terrain = dict(self.terrain)
+        self.terrain["seed"] = 2
+        self.terrain["virgin_terrain"] = "basin"
+        self.terrain["height_terrain_minimum_to_floor"] = 0
+        self.terrain["height_terrain_minimum_to_ceiling"] = 0
+
+    def tearDown(self):
+
+        self.terrain.clear()
+        self.terrain.update(self._saved_terrain)
+        cfg.CFG.update(self._cfg)
+        lines.sampled_points = self._saved_points
+        sectors.Sectors.clear()
+        sectors.sector_lookup_grid.clear()
+        basin.last_debug = None
+
+    def _plant(self):
+
+        before = set(sectors.Sectors)
+        sectors.new_sector(0, 0, 0, 16000)
+        created = set(sectors.Sectors) - before
+        data = sectors.Sectors[created.pop()]
+        data["neighbors"] = [False, False, False, False]
+        data["points"] = []
+        data["kdtree"] = None
+        y = self.SIZE / 2.0
+        points = []
+        x = 0.0
+        while x <= float(self.SIZE) + 1.0e-6:
+            points.append((x, float(y), 4000.0))
+            x += 80.0
+        data["points"] = points
+        sectors.build_kdtree_for_sector(data)
+        return data
+
+    def test_rim_sits_above_the_rail_and_trackside_can_drop_below_water(self):
+
+        sector = self._plant()
+        self.terrain.update(
+            {
+                "basin_rounds": 0,
+                "basin_seed_radius": 200,
+                "basin_water_blur": 0,
+                "basin_mask_blur": 0,
+                "basin_valley_noise_amplitude": 72,
+                "basin_edge_amplitude": 0,
+                "basin_trackside_relief": 400,
+                "basin_bowl_height": 820,
+                "basin_bowl_fade": 700,
+                "basin_trackside_reach": 0,
+                "basin_ceiling_knee": 0.6,
+                "seed": 2,
+            }
+        )
+        heightmap.generate_sector_heightmaps()
+        sectors.merge_edges()
+        basin.apply(self.terrain)
+
+        span = len(sector["grid"]["height"])
+        mid = span // 2
+        water = 4000.0 - 16.0
+        corner = sector["grid"]["height"][0][0][0]
+        self.assertGreater(corner, 4000.0)
+        # A dry node beside the rail, inland of the short sector's walls.
+        beside = None
+        for y in range(span):
+            if sector["grid"]["basin_wet"][mid][y][0] >= 0.5:
+                continue
+            shore = sector["grid"]["basin_shore"][mid][y][0]
+            if shore < 200.0:
+                continue
+            beside = sector["grid"]["height"][mid][y][0]
+            break
+        self.assertIsNotNone(beside)
+        heights = [
+            sector["grid"]["height"][x][y][0]
+            for x in range(span)
+            for y in range(span)
+            if sector["grid"]["basin_wet"][x][y][0] < 0.5
+        ]
+        self.assertTrue(any(value < 4000.0 for value in heights))
+        self.assertGreater(max(heights) - min(heights), 80.0)
 
 
 if __name__ == "__main__":
