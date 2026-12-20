@@ -8,17 +8,17 @@ The map always uses the biome `hl2_white_forest`. `terrain.get()` and `terrain.b
 
 `max_mapsize` is not in the file. `cfg.py:53` sets it to 32768. That is the width of the Hammer grid, and several clamps below use it as their ceiling.
 
-## Terrain: why track sits in a cut
+## Terrain: cuts, benches, and sub-track floodplains
 
 Shipped `virgin_terrain` is `"basin"`. Ground height near the track is set in three steps.
 
-1. Cells within `basin_seed_radius` of a track point are marked wet, and they remember that point's height (`basin.py:558`). Each round, a dry cell with at least three wet neighbors can become wet if its flow number is below the nearby seed average. The number of births in a round is `basin_birth_fraction` times the seed count. `basin_rounds` is how many rounds run (`basin.py:241`, `basin.py:706`, `basin.py:747`). With `basin_max_distance` at 0, a cell further than `basin_rounds` times the height-grid spacing cannot become wet. That spacing is `sector_real_size / (noise_grid_per_sector - 1)`, which is 136 units on this file, so the cap is 816 units. `basin_cell_size` is not the spacing that walk uses. See that key.
+1. Cells within `basin_seed_radius` of a track point are marked wet, and they remember that point's height (`basin.py:585`). Each round, a dry cell with at least three wet neighbors can become wet if its flow number is below the nearby seed average. The number of births in a round is `basin_birth_fraction` times the seed count. `basin_rounds` is how many rounds run (`basin.py:247`, `basin.py:733`, `basin.py:774`). With `basin_max_distance` at 0, a cell further than `basin_rounds` times the height-grid spacing cannot become wet. That spacing is `sector_real_size / (noise_grid_per_sector - 1)`, which is 136 units on this file, so the cap is 816 units. `basin_cell_size` is not the spacing that walk uses. See that key.
 
-2. A wet cell sits on the water line: the blurred rail height, plus `basin_water_offset`, plus the valley noise. A fully dry cell starts as that water line plus `rise_from_shore` plus a fade times the flow number times `basin_flow_height` (`basin.py:335`, `basin.py:391`). The fade is 0 on the shore and climbs toward 1. At a distance of `basin_shore_blend` it is about two thirds of the way there. Where the flow number is low, `basin_low_flow_flat` and `basin_low_flow_hill` pull that extra height down toward `basin_plain_height`, and leave extra already at or below the plain alone (`basin.py:351`). Then `basin_ceiling_knee` eases extra that would otherwise slam into the sector headroom, without scaling extra that already fits under the knee (`basin.py:374`, `basin.py:853`). Across the blurred wet mask the same extra height is scaled by how dry the cell is, so the shore is not a step. `basin_mask_blur` is that mask blur. `basin_shore_blend` is the fade distance. They are different knobs.
+2. A wet cell sits on the water line: the blurred rail height, plus `basin_water_offset`, plus the valley noise. A fully dry cell starts as that water line plus `rise_from_shore` plus a fade times the flow number times `basin_flow_height` (`basin.py:341`, `basin.py:418`). The fade is 0 on the shore and climbs toward 1. At a distance of `basin_shore_blend` it is about two thirds of the way there. Where the flow number is low, `basin_low_flow_flat` and `basin_low_flow_hill` pull that extra height down toward `basin_plain_height`, and leave extra already at or below the plain alone (`basin.py:375`). The same two thresholds also drive `basin_floodplain_depth`: low-flow water drops by that many units, so creek beds, meadows, and river flats sit below the rail, while mid-flow ground blends and high-flow ridges keep the old water line (`basin.py:357`, `basin.py:388`, `basin.py:874`). Then `basin_ceiling_knee` eases extra that would otherwise slam into the sector headroom, without scaling extra that already fits under the knee (`basin.py:401`, `basin.py:882`). Across the blurred wet mask the same extra height is scaled by how dry the cell is, so the shore is not a step. `basin_mask_blur` is that mask blur. `basin_shore_blend` is the fade distance. They are different knobs.
 
 3. Cut-and-fill then pulls every node into a window around each nearby rail (`heightmap.py:503`, `heightmap.py:564`). Inside `cut_basewidth` the window is exactly the rail height plus `height_track_to_terrain` (the bed). Past that, the window opens along the old power curve only until the wall's steepness reaches `ramp_near_slope`, and then the wall is a straight slope at that rise/run. Ground above the window is cut down. Ground below it is filled up.
 
-The bed is 35 units under the rail sample, and the basin water line is only 16 under it, so the carve digs the inner strip below the basin floor. Outside that strip the dry cells are already climbing, which is why the rail sits in a cut rather than on a plain.
+The bed is 35 units under the rail sample. `basin_water_offset` is still -16, so a high-flow bank starts near the rail and the carve cuts it. A low-flow cell also drops by `basin_floodplain_depth`, so that same strip of valley sits well below the rail and the carve fills an embankment. Outer unlinked walls still add `basin_edge_amplitude` to the flow number, so the scene edge stays above the track and hides the horizon.
 
 **Wider valley floor, same distant hills.** Two knobs do this on the current chain.
 
@@ -795,11 +795,11 @@ Up: births and deaths compare against a smoother regional flow, so the valley fo
 
 -16 Hammer units.
 
-Added to the blurred rail height to make the water line (`basin.py:832`, `basin.py:845`). The wet floor is this line plus the valley noise. Dry cells add their hillside on top of the same line.
+Added to the blurred rail height to make the water line (`basin.py:873`). Low-flow cells then drop further by `basin_floodplain_depth` (`basin.py:874`). The wet floor is this line plus the valley noise. Dry cells add their hillside on top of the same line.
 
 `basin.py:151` clamps it from -4096 to 4096. Default if missing: -16.
 
-Up: the whole basin, wet floor and hills, rises together. Down: the whole basin drops. The carve then cuts the inner `cut_basewidth` back to `height_track_to_terrain` regardless, so the ditch at the rail stays put and the ground beside it moves. A large positive offset makes a deeper cut. A large negative offset can put the basin below the carve's fill line, and the carve builds an embankment instead.
+Up: the whole basin, wet floor and hills, rises together. Down: the whole basin drops. The carve then cuts the inner `cut_basewidth` back to `height_track_to_terrain` regardless, so the ditch at the rail stays put and the ground beside it moves. A large positive offset makes a deeper cut. A large negative offset can put the basin below the carve's fill line, and the carve builds an embankment instead. On this file the sub-track drop is `basin_floodplain_depth`, which leaves high-flow ridges on this water line.
 
 ##### `basin_valley_noise_amplitude`
 
@@ -915,27 +915,27 @@ Up across a whole number: a wider soft band where the ground is part water and p
 
 1.05. In flow-field units, not Hammer units. Default if missing: 0.
 
-The lower threshold of the low-country mask (`basin.py:351`). Where the flow number is at or below this, and the dry extra height is already above `basin_plain_height`, that extra is pulled all the way down to the plain. The mask runs only when `basin_low_flow_hill` is greater than this and greater than 0. Both keys at the default 0 leave the hillside as `rise_from_shore` plus the faded flow hill.
+The lower threshold of the low-country mask and of the floodplain drop (`basin.py:357`, `basin.py:375`, `basin.py:388`). Where the flow number is at or below this, and the dry extra height is already above `basin_plain_height`, that extra is pulled all the way down to the plain. The same cells also take the full `basin_floodplain_depth`. The mask runs only when `basin_low_flow_hill` is greater than this and greater than 0. Both keys at the default 0 leave the hillside as `rise_from_shore` plus the faded flow hill, and they also leave the floodplain drop off.
 
 `basin.py:167` clamps it from 0 to 8.
 
-Up: more of the low-flow ground counts as a full flat pool, so the benches spread. Down: only the lowest flow still flattens completely, and more of the blend band stays partly hilly. It does not move wet cells, and it does not lift a bank that is already at or below `basin_plain_height`.
+Up: more of the low-flow ground counts as a full flat pool, so the benches and the dropped floodplain spread. Down: only the lowest flow still flattens and drops completely, and more of the blend band stays partly hilly. It does not lift a bank that is already at or below `basin_plain_height`.
 
 ##### `basin_low_flow_hill`
 
 1.40. In flow-field units, not Hammer units. Default if missing: 0.
 
-The upper threshold of the same mask (`basin.py:351`). Where the flow number is at or above this, the dry extra height is left 100% unchanged, so ridges and unlinked walls stay tall. Between `basin_low_flow_flat` and this value the extra blends smoothly from the plain toward the original hill. The mask is off unless this is greater than `basin_low_flow_flat` and greater than 0.
+The upper threshold of the same mask and of the floodplain drop (`basin.py:357`, `basin.py:375`, `basin.py:388`). Where the flow number is at or above this, the dry extra height is left 100% unchanged and the water line is not dropped, so ridges and unlinked walls stay tall. Between `basin_low_flow_flat` and this value the extra blends smoothly from the plain toward the original hill, and the floodplain drop blends the same way. The mask is off unless this is greater than `basin_low_flow_flat` and greater than 0.
 
 `basin.py:168` clamps it from 0 to 8.
 
-Up: the blend band reaches higher flow, so more of the hillside is partly flattened, and only the highest ridges stay untouched. Down toward `basin_low_flow_flat`: the blend band narrows, and hills come back sooner as flow rises. At or below `basin_low_flow_flat`, or at 0, the mask stays off.
+Up: the blend band reaches higher flow, so more of the hillside is partly flattened and partly dropped, and only the highest ridges stay untouched. Down toward `basin_low_flow_flat`: the blend band narrows, and hills come back sooner as flow rises. At or below `basin_low_flow_flat`, or at 0, the mask stays off.
 
 ##### `basin_plain_height`
 
 32 Hammer units. Default if missing: 32.
 
-The extra height, above the water line, that a fully flattened low-flow cell sits at (`basin.py:351`). A dry cell with flow at or below `basin_low_flow_flat` and extra already above this is pulled to this height. A bank already at or below this is not lifted. Wet cells stay on the water line because extra is scaled by how dry the cell is.
+The extra height, above the water line, that a fully flattened low-flow cell sits at (`basin.py:375`). A dry cell with flow at or below `basin_low_flow_flat` and extra already above this is pulled to this height. A bank already at or below this is not lifted. Wet cells stay on the water line because extra is scaled by how dry the cell is. After `basin_floodplain_depth` drops that water line, this plain still sits `basin_plain_height` above the dropped water, so a shipped depth of 180 puts the dry floodplain about 164 units below the rail before valley noise.
 
 `basin.py:169` clamps it from 0 to 65536.
 
@@ -945,11 +945,21 @@ Up: the flat pools sit higher above the water, and fewer banks are tall enough t
 
 0.6. A fraction of the headroom above the water line. Default if missing: 0.
 
-Soft cap on dry extra height (`basin.py:374`, `basin.py:853`). Headroom is the sector ceiling limit minus the water line. Extra at or below `basin_ceiling_knee` times that headroom is left 100% unchanged, so a tall sector never inflates or squashes a hill that already fits. Extra above the knee is eased toward the headroom with `knee_h + rem * (1 - e^(-(extra - knee_h) / rem))`, where `rem` is the remaining fraction of headroom. The result stays strictly below the headroom. The final clamp to the floor and ceiling still runs after the valley noise. The knee is off unless this is strictly between 0 and 1.
+Soft cap on dry extra height (`basin.py:401`, `basin.py:882`). Headroom is the sector ceiling limit minus the water line after `basin_floodplain_depth`. Extra at or below `basin_ceiling_knee` times that headroom is left 100% unchanged, so a tall sector never inflates or squashes a hill that already fits. Extra above the knee is eased toward the headroom with `knee_h + rem * (1 - e^(-(extra - knee_h) / rem))`, where `rem` is the remaining fraction of headroom. The result stays strictly below the headroom. The final clamp to the floor and ceiling still runs after the valley noise. The knee is off unless this is strictly between 0 and 1.
 
 `basin.py:171` clamps it from 0 to 1.
 
 Up toward 1: more of the headroom is left linear, and only the last stretch is eased, so fewer hills are compressed. Down toward 0: the ease starts sooner, and low-ceiling sectors stop slamming into the hard clamp as flat mesas. 0, or 1, turns the knee off.
+
+##### `basin_floodplain_depth`
+
+180 Hammer units. Default if missing: 0.
+
+How far a fully low-flow cell drops below the rail-following water line (`basin.py:388`, `basin.py:874`). The drop uses the same `low_country_weight` as the flat-pool mask: full depth at or below `basin_low_flow_flat`, none at or above `basin_low_flow_hill`, and a straight blend between them. `basin_water` itself stays the blurred rail height. The drop is applied when the height grid is written, after `basin_water_offset`. High-flow ridges and unlinked walls keep the old water line, so their hills still start near the rail and climb. Low-flow creek beds, meadows, and river flats fall below the rail, and cut-and-fill then builds the embankment. The knee reads headroom from the dropped water, so a deeper floodplain gives the ridge above it more room before the ceiling ease.
+
+`basin.py:176` clamps it from 0 to 4096.
+
+Up: deeper valleys beside the track, more fill, and a taller embankment. Past the sector floor the clamp stops the drop. Down: shallower floodplains, closer to the old near-track water. 0 turns the drop off, which is the default when the key is missing. The drop also stays off while the two flow thresholds leave the low-country mask off.
 
 ##### `track_blend_ratio`
 

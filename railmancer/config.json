@@ -139,6 +139,7 @@
         "basin_low_flow_hill": 1.40,
         "basin_plain_height": 32,
         "basin_ceiling_knee": 0.6,
+        "basin_floodplain_depth": 180,
         "track_blend_ratio": 4,
         "track_field_scan_cap": 96,
         "track_smooth_length": 240,

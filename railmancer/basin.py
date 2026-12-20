@@ -14,7 +14,9 @@ rise still comes from unlinked walls only.
 
 Valley noise is added on wet and dry cells, in height units around the water
 level, and is sampled at the sector floor so two layers do not share a bed.
-Cut-and-fill runs after this and is not part of apply().
+Low-flow cells then drop by basin_floodplain_depth, so creek beds and
+meadows sit below the rail while high-flow ridges keep the old water
+line. Cut-and-fill runs after this and is not part of apply().
 
 last_debug is a short summary from the latest apply(). The grids themselves
 stay on the sectors. It is not part of the map.
@@ -169,6 +171,12 @@ def resolve_settings(terrain_block):
         "plain_height": _number(terrain_block, "basin_plain_height", 32.0, 0, 65536),
         # Soft knee on extra height. 0, or any value outside (0, 1), is off.
         "ceiling_knee": _number(terrain_block, "basin_ceiling_knee", 0.0, 0, 1),
+        # How far low-flow floodplains drop below the rail-following water
+        # line. 0 leaves the old near-track water. High-flow ridges and
+        # unlinked walls keep that water and still climb above the rail.
+        "floodplain_depth": _number(
+            terrain_block, "basin_floodplain_depth", 0.0, 0, 4096
+        ),
     }
 
 
@@ -348,27 +356,48 @@ def rise_from_shore(distance, slope_unit, settings):
     return far * distance - (far - near) * run * (1.0 - math.exp(-distance / run))
 
 
-def apply_low_country_mask(extra, flow, settings):
+def low_country_weight(flow, settings):
 
-    # Pull dry extra down toward plain_height where flow is low. Hills at
-    # or above low_flow_hill stay put. Banks already at or below
-    # plain_height are not lifted.
-    extra = float(extra)
+    # 1 at or below low_flow_flat, 0 at or above low_flow_hill, and a
+    # straight blend between those two flow numbers. The mask is off
+    # unless the hill threshold is above the flat threshold and above 0.
     low_flow_flat = float(settings.get("low_flow_flat", 0.0))
     low_flow_hill = float(settings.get("low_flow_hill", 0.0))
     if not (low_flow_hill > low_flow_flat and low_flow_hill > 0.0):
-        return extra
-    low = min(
+        return 0.0
+    return min(
         max(
             (low_flow_hill - float(flow)) / (low_flow_hill - low_flow_flat),
             0.0,
         ),
         1.0,
     )
+
+
+def apply_low_country_mask(extra, flow, settings):
+
+    # Pull dry extra down toward plain_height where flow is low. Hills at
+    # or above low_flow_hill stay put. Banks already at or below
+    # plain_height are not lifted.
+    extra = float(extra)
+    low = low_country_weight(flow, settings)
     plain_height = float(settings.get("plain_height", 32.0))
     if low > 0.0 and extra > plain_height:
         extra = low * plain_height + (1.0 - low) * extra
     return extra
+
+
+def apply_floodplain_depth(water, flow, settings):
+
+    # Low-flow creek beds, meadows, and river flats drop below the
+    # rail-following water line. High-flow ridges keep that line, so the
+    # hillside still starts near the rail and climbs. The same two flow
+    # thresholds as the flat-pool mask decide how far a cell drops.
+    water = float(water)
+    depth = float(settings.get("floodplain_depth", 0.0))
+    if depth <= 0.0:
+        return water
+    return water - depth * low_country_weight(flow, settings)
 
 
 def apply_ceiling_knee(extra, headroom, settings):
@@ -842,10 +871,12 @@ def _write_heights(terrain_block, settings):
             units = np.clip(np.asarray(sampled, dtype=float), -1.0, 1.0)
         for x in range(span):
             for y in range(span):
+                flow = sector["grid"][_FLOW][x][y][0]
                 water = sector["grid"][_WATER][x][y][0] + offset
+                water = apply_floodplain_depth(water, flow, settings)
                 extra = _dry_extra(
                     sector["grid"][_SHORE][x][y][0],
-                    sector["grid"][_FLOW][x][y][0],
+                    flow,
                     sector["grid"][_SLOPE][x][y][0],
                     settings,
                 )
