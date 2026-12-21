@@ -58,7 +58,8 @@ def main():
         trackhammer.exclude_existing()
 
     Vancouver_Start = [(7568, 3552, -14040), "0fw", -90, False]
-    Squamish_Start = [(-15448, 2760, -7044), "0fw", -90, False]  #
+    Squamish_Start = [(-15448, 2760, -7044), "0fw", -90, False]
+    Pemberton_Start = [(-10216, 992, -1784), "0fw", -90, False]
     Lillooet_SB_Start = [(-9760, 14560, 12780), "0fw", 180, False]
     # Each run is (tracks left, tracks right), miles, parameters.
     # "signaling": (left, right) is how many tracks out from the core get
@@ -172,7 +173,7 @@ def main():
             [0],  # Rollback (why is this zero?)
             [12],  # Candidate Count
         )"""
-
+    """
     # Needs the track library and the block table. Leaves mainline props, curves, and uncollapsed mileposts.
     with tools.stage("Generating the mainline"):
         trackhammer.generate_mainline(
@@ -281,27 +282,45 @@ def main():
                 ],
                 [  # MP76.7 to MP77.6: Mons siding, right
                     (0, 1),
-                    0.3,
+                    0.25,
                     {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
                 [  # MP77.6 to MP78.1: Mons tanker (77.6-77.7) + MOW stub (77.9-78.0), right, as the hand Mainline does it; tanker and MOW tracks dark
-                    (0, 3),
-                    0.1,
+                    (0, 2),
+                    0.05,
+                    {
+                        "min_radius": 2,
+                        "max_grade": 2,
+                        "signaling": (0, 1),
+                    },
+                ],
+                [  # mons fix end of tanker passthrough
+                    (0, 1),
+                    0.05,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                    },
+                ],
+                [  # mons mow siding on right plus main siding
+                    (0, 2),
+                    0.05,
                     {
                         "min_radius": 2,
                         "min_grade": 1,
                         "max_grade": 2,
                         "signaling": (0, 1),
+                        "join": {"left": "switch", "right": "stub"},
                     },
                 ],
-                [  # MP78.0 to MP78.1: Mons siding rejoins; the tanker and MOW tracks stub out here (the hand Mainline's end piece)
+                [
                     (0, 1),
                     0.02,
                     {
                         "min_radius": 2,
                         "min_grade": 1,
                         "max_grade": 2,
-                        "join": {"left": "switch", "right": "stub"},
                     },
                 ],
                 [  # MP78.1 to MP82.3: Mons to MP82
@@ -379,6 +398,159 @@ def main():
             [],  # Warps (unimplemented)
             [0],  # Rollback (why is this zero?)
             [12],  # Candidate Count
+        )"""
+
+    # Needs the track library and the block table. Leaves mainline props, curves, and uncollapsed mileposts.
+    with tools.stage("Generating the mainline"):
+        trackhammer.generate_mainline(
+            Pemberton_Start,
+            [
+                [  # MP95.3 to MP99.7: Pemberton to Mt. Currie (ballast pit spur MP97.7 left for hand work)
+                    (0, 0),
+                    0.242285,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP99.7: Mt. Currie pole spur, side not in doc; left and flat as the hand Mainline has it; stub, dark
+                    (1, 0),
+                    0.1,
+                    {"min_radius": 2, "flat": True, "signaling": (0, 0)},
+                ],
+                [  # MP99.8 to MP105.8: Mt. Currie to Creekside
+                    (0, 0),
+                    0.330389,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": "stub"},
+                ],
+                [  # MP105.8 to MP106.2: Creekside siding + 3rd track, LEFT per doc (hand Mainline: right, 3rd track at the far end: check); 3rd track dark
+                    (2, 0),
+                    0.12,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (1, 0),
+                    },
+                ],
+                [  # MP106.2 to MP107.2: Creekside siding, left
+                    (1, 0),
+                    0.28,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP107.2 to MP111.9: Creekside to Birken
+                    (0, 0),
+                    0.258804,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP111.9 to MP113.3: Birken siding, right
+                    (0, 1),
+                    0.4,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP113.3 to MP122.3: Birken to D'Arcy (abandoned Gates Lake stub MP113.8-114.1 not built)
+                    (0, 0),
+                    0.495583,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP122.3 to MP123.1: D'Arcy siding, right
+                    (0, 1),
+                    0.25,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP123.1 to MP123.6: D'Arcy 3rd track, right (both end MP123.6); 3rd track dark
+                    (0, 2),
+                    0.15,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (0, 1),
+                    },
+                ],
+                [  # MP123.6 to MP130.4: Anderson Lake (tunnel MP125.6, deep cut MP127.8)
+                    (0, 0),
+                    0.374441,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP130.4 to MP130.8: McGillivray siding, LEFT per doc (hand Mainline: right: check)
+                    (1, 0),
+                    0.4,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP130.8 to MP138.9: McGillivray to Seton Portage
+                    (0, 0),
+                    0.446025,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP138.9 to MP139.0: Seton Portage siding, left
+                    (1, 0),
+                    0.05,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP139.0 to MP139.5: Seton 2nd track, left; gap MP139.3-139.4 (trailer dock) cut by hand; 2nd track dark (to confirm)
+                    (2, 0),
+                    0.15,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (1, 0),
+                    },
+                ],
+                [  # MP139.5 to MP140.2: Seton Portage siding, left
+                    (1, 0),
+                    0.2,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP140.2 to MP141.1: Seton tunnel MP140.3-141.0
+                    (0, 0),
+                    0.05,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP141.1 to MP141.2: BC Hydro generating station stub, right; stub end north; dark
+                    (0, 1),
+                    0.1,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (0, 0),
+                    },
+                ],
+                [  # MP141.2 to MP148.7: Seton Lake
+                    (0, 0),
+                    0.412986,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "join": {"left": "switch", "right": "stub"},
+                    },
+                ],
+                [  # MP148.7 to MP148.8: Retakit siding, right
+                    (0, 1),
+                    0.05,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP148.8 to MP149.1: Retakit 2nd track, right (dark)
+                    (0, 2),
+                    0.1,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (0, 1),
+                    },
+                ],
+                [  # MP149.1 to MP149.9: Retakit siding, right
+                    (0, 1),
+                    0.25,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP149.9 to MP160.0: Retakit to Lillooet
+                    (0, 0),
+                    0.556154,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+            ],
         )
 
     # 2nd number is distance in miles, will keep going until it's over this value
@@ -402,8 +574,8 @@ def main():
     # Needs the track sample. Leaves one stand, milepost, or warp where a pair was. Skipping drops those pairs at write.
     # Scan all entities for switch stands, determine which side of them is less blocked, place accordingly.
     # Before staged ground hints are inserted: the stand pass measures track only.
-    # with tools.stage("Placing switch stands"):
-    #    sectors.collapse_quantum_switchstands()
+    with tools.stage("Placing switch stands"):
+        sectors.collapse_quantum_switchstands()
 
     # The lua files are named for this VMF, which is the map Trakpak3 loads.
     # abs_data_dir can send them somewhere else; empty keeps them beside it.
@@ -411,10 +583,10 @@ def main():
     # Needs the props and the track library. Leaves signal entities and the lua files. Safe to comment out.
     # Blocks, signals, and the three Trakpak3 lua files. Off when
     # abs_signalling_enabled is false.
-    with tools.stage("ABS signalling"):
+    """with tools.stage("ABS signalling"):
         map_name = output_vmf[:-4]
-        signalling.apply(map_name)
-
+        signalling.apply(map_name)"""
+    """
     # Needs staged ground hints. Leaves them on the track sample. Safe to skip.
     # takes staged building foundation points and makes them ignore sector creation while still being a part of sectors
     with tools.stage("Inserting staged points"):
@@ -434,7 +606,7 @@ def main():
     # sector-size change can be compared on the next run.
     with tools.stage("Measuring wall clearance"):
         sectors.report_wall_clearance()
-
+    
     # Needs sectors and the track sample. Leaves a point tree on each sector. The carve uses it.
     # Takes points and puts them in buckets for sector processing.
     with tools.stage("Assigning points to sectors"):
@@ -485,7 +657,7 @@ def main():
         compile.scatter_placables()
 
     with tools.stage("Adding the light"):
-        vmfpy.add_light_environment()
+        vmfpy.add_light_environment()"""
 
     # Needs the fitted sectors. Leaves shed brushes. Safe to comment out.
     # Sheds sit in columns the fitted sectors left open, including stacked
