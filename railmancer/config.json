@@ -144,6 +144,7 @@
         "basin_sidehill_gain": 2.6,
         "basin_sidehill_run": 780,
         "basin_sidehill_drop": 80,
+        "basin_floodplain_depth": 180,
         "basin_rim_height": 220,
         "basin_rim_fade": 2800,
         "track_blend_ratio": 4,
