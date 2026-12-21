@@ -14,15 +14,15 @@ Shipped `virgin_terrain` is `"basin"`. Ground height near the track is set in th
 
 1. Cells within `basin_seed_radius` of a track point are marked wet, and they remember that point's height (`basin.py:558`). Each round, a dry cell with at least three wet neighbors can become wet if its flow number is below the nearby seed average. The number of births in a round is `basin_birth_fraction` times the seed count. `basin_rounds` is how many rounds run (`basin.py:241`, `basin.py:706`, `basin.py:747`). With `basin_max_distance` at 0, a cell further than `basin_rounds` times the height-grid spacing cannot become wet. That spacing is `sector_real_size / (noise_grid_per_sector - 1)`, which is 136 units on this file, so the cap is 816 units. `basin_cell_size` is not the spacing that walk uses. See that key.
 
-2. A wet cell sits on the water line: the blurred rail height, plus `basin_water_offset`, plus the valley noise. A fully dry cell starts as that water line plus `rise_from_shore` plus a fade times the flow number times `basin_flow_height`. The fade is 0 on the shore and climbs toward 1. At a distance of `basin_shore_blend` it is about two thirds of the way there. Where the flow number is low, `basin_low_flow_flat` and `basin_low_flow_hill` pull that extra height down toward `basin_plain_height`, and leave extra already at or below the plain alone. Then `basin_sidehill_height` builds a sidehill bench: a slow bias sampled at the nearest rail picks which side of travel is high, the high side gains that extra height, the open side is pulled down toward `basin_plain_height`, the change fades in over `basin_sidehill_run`, and the open-side extra may fall as far as `-basin_sidehill_drop`. After that, `basin_horizon_lift` pulls low ground up toward that extra height as the cell nears an unlinked scene wall, over `basin_horizon_fade`, so the downhill rim still climbs above the rail. A hill already above the lift stays. Then `basin_ceiling_knee` eases extra that would otherwise slam into the sector headroom, without scaling extra that already fits under the knee. Across the blurred wet mask the same extra height is scaled by how dry the cell is, so the shore is not a step. `basin_mask_blur` is that mask blur. `basin_shore_blend` is the fade distance. They are different knobs. The carve still pins the inner `cut_basewidth` to the bed, so the sidehill and the rim do not fill the rail channel.
+2. A wet cell sits on the water line: the blurred rail height, plus `basin_water_offset`, plus the valley noise. A fully dry cell starts as that water line plus a shore fade times (`rise_from_shore` plus the flow number times `basin_flow_height`). The fade is 0 on the shore and climbs toward 1, so the bank beside the water is no longer forced into an immediate climb. At a distance of `basin_shore_blend` the fade is about two thirds of the way there. Where the flow number is low, `basin_low_flow_flat` and `basin_low_flow_hill` pull that extra height down toward `basin_plain_height`, and leave extra already at or below the plain alone. Then `basin_sidehill_height` builds a sidehill bench: a slow bias sampled at the nearest rail picks which side of travel is high, the high side gains that extra height, the open side is pulled down toward `basin_plain_height`, the change fades in over `basin_sidehill_run`, and the open-side extra may fall as far as `-basin_sidehill_drop`. After that, `basin_rim_height` adds a linear lift from each unlinked wall, full on the wall and gone at `basin_rim_fade`, so the open side still climbs above the rail at the edge of the scene. Then `basin_ceiling_knee` eases extra that would otherwise slam into the sector headroom, without scaling extra that already fits under the knee. Across the blurred wet mask the same extra height is scaled by how dry the cell is, so the shore is not a step. `basin_mask_blur` is that mask blur. `basin_shore_blend` is the fade distance. They are different knobs. The carve still pins the inner `cut_basewidth` to the bed, so the sidehill and the rim do not fill the rail channel.
 
 3. Cut-and-fill then pulls every node into a window around each nearby rail (`heightmap.py:503`, `heightmap.py:564`). Inside `cut_basewidth` the window is exactly the rail height plus `height_track_to_terrain` (the bed). Past that, the window opens along the old power curve only until the wall's steepness reaches `ramp_near_slope`, and then the wall is a straight slope at that rise/run. Ground above the window is cut down. Ground below it is filled up.
 
-The bed is 35 units under the rail sample, and the basin water line is only 16 under it, so the carve digs the inner strip below the basin floor. Outside that strip the dry cells are already climbing, which is why the rail sits in a cut rather than on a plain.
+The bed is 35 units under the rail sample, and the basin water line is only 16 under it, so the carve digs the inner strip below the basin floor. Outside that strip the dry cells follow the flow and plain band: a low-flow bank can sit near the plain, a high-flow bank can hill, and the valley noise can dip. The scene rim is the later lift, so the outer walls still sit above the rail.
 
 **Wider valley floor, same distant hills.** Two knobs do this on the current chain.
 
-- `basin_shore_blend`. A larger value delays the fade-in of `flow * basin_flow_height`. Far from the shore the fade is already 1, so that hill term still reaches the same height. The low ground beside the wet cells extends further. `rise_from_shore` does not use this knob, so the shallow shore slope still starts at the water.
+- `basin_shore_blend`. A larger value delays both `rise_from_shore` and `flow * basin_flow_height`. Far from the shore the fade is already 1, so those terms still reach the same height. The low ground beside the wet cells extends further.
 - `cut_basewidth`. A larger value widens the strip pinned flat to the bed, and the wall slope starts further out. A hill far enough that the window is already above it does not move. Ground in the newly widened strip is cut down to the bed. That is a wider floor, not a shorter skyline.
 
 These move the distant ground, so they are the wrong knobs for that goal.
@@ -334,6 +334,22 @@ When this is true the run writes ABS signals and the three lua files (`railmance
 Same flag reading as `build_sheds_enabled` (`cfg.py:163`). A missing key stays on.
 
 On: signals, blocks, and lua. Off: none of those. Track, sectors, and terrain do not change.
+
+### `signal_system`
+
+`boss`
+
+Which ruleset the signalling stage writes. `"boss"` is the homebrew Block Occupancy Signaling System and stays the default when the key is omitted. `"abs"` is accepted as an alias and is stored as `"boss"`. `"snagroar"` writes TrakPak3's CROR-style speed signalling. `"cror"` is accepted as an alias and is stored as `"snagroar"`. Any other text becomes `"boss"` (`cfg.py`).
+
+`cfg.py` lowercases the value. `signalling.py` reads the same key, so a missing key is still `"boss"`.
+
+`"boss"` keeps one `tp3_signal_master` per head, empty path switchlists, left/right head stagger, lunar into dark track, and `signalsystems/<map>/boss.lua`. That signalling behavior is unchanged.
+
+`"snagroar"` writes `signalsystems/<map>/snagroar.lua`. Each mast keeps one master and always stacks three heads down the mast center: top master `cl_high_l3`, then `slave_1` and `slave_2`, with matching `bracket_1_single` props. Paths carry the switches the route needs: `false` is main (`tp3_switch_lever_anim` `self.state` false), `true` is diverging (`self.state` true). Speed is 5 on a straight signaled route, 3 when the route diverges, and 1 into dark track. Plain-joint intermediates are tagged `abs`. Interlocking homes stay untagged. A dwarf fallback is one `dwarf_rygl` master, sigtype `cl_dwarf_l`, tagged `slow`.
+
+The generated ruleset tests the CTC value `tp3_signal_master` actually passes into the logic function. Hammer `ctc_state` is `0` Hold, `1` Once, `2` Allow, `3` Force. The master remaps Allow to `1` and Force to `2` before that call. Railmancer still writes `ctc_state "2"` (Allow). The ruleset therefore uses `CTC == 2` for Force (`290a Restricting`) and `CTC == 0` for Hold (`292 Stop`). A raw `CTC == 3` check would never match.
+
+This key does nothing while `abs_signalling_enabled` is false.
 
 ### `feeler_length`
 
@@ -823,19 +839,19 @@ Up across a whole number: the water line follows the rail with more smoothing, s
 
 ##### `basin_shore_blend`
 
-320 Hammer units.
+720 Hammer units.
 
-How fast the dry hillside's flow term fades in with distance from the shore (`basin.py:398`). The fade is `1 - e^(-distance / this)`. At 320 units the flow term is about two thirds on. At a few times 320 it is fully on. `rise_from_shore` is not delayed by this. See the terrain section. This is the knob that widens the low apron without lowering the distant hills.
+How fast the dry hillside fades in with distance from the shore (`basin.py:394`, `basin.py:422`). The fade is `1 - e^(-distance / this)`. The same fade multiplies `rise_from_shore` and the flow hill. At 720 units both terms are about two thirds on. At a few times 720 they are fully on. See the terrain section. This is the knob that widens the low apron without lowering the distant hills.
 
 `basin.py:157` clamps it from 1 to 8192. Default if missing: 320.
 
-Up: the big hill term stays small further from the water, so the valley floor reads wider, and far away the hills still reach the same height. Down: hills climb sooner beside the shore. It does not move the wet cells.
+Up: the climb and the hill stay small further from the water, so the valley floor reads wider, and far away the hills still reach the same height. Down: hills climb sooner beside the shore. It does not move the wet cells.
 
 ##### `basin_slope_min_deg`
 
-5 degrees.
+2 degrees.
 
-The shore slope starts at this angle (`basin.py:335`). The tangent of the angle is the rise/run at the water. 5 degrees is a gentle start, about 0.09 up per 1 out.
+The shore slope starts at this angle (`basin.py:335`). The tangent of the angle is the rise/run at the water. 2 degrees is a gentle start, about 0.03 up per 1 out. The shore fade then delays that climb further.
 
 `basin.py:130` clamps it from 0 to 80 degrees. If it is above `basin_slope_max_deg` the two are swapped. Default if missing: 5.
 
@@ -905,7 +921,7 @@ Up: higher hills everywhere the fade is on, including far from the rail. Down: l
 
 0.85. Not a sigma.
 
-The wet mask is copied and then neighbor-averaged. The pass count is the ceiling of this number (`basin.py:802`, `basin.py:903`). 0.85 ceilings to 1 pass. 1.1 would be 2. The fraction does not scale a gaussian. The blurred mask is how dry a cell is, and the hillside is multiplied by that (`basin.py:412`). This is the soft step at the shore. `basin_shore_blend` is the longer fade of the hill term.
+The wet mask is copied and then neighbor-averaged. The pass count is the ceiling of this number (`basin.py:802`, `basin.py:903`). 0.85 ceilings to 1 pass. 1.1 would be 2. The fraction does not scale a gaussian. The blurred mask is how dry a cell is, and the hillside is multiplied by that (`basin.py:412`). This is the soft step at the shore. `basin_shore_blend` is the longer fade of the climb and the hill term.
 
 `basin.py:165` clamps it from 0 to 8. Default if missing: 0.85.
 
@@ -913,7 +929,7 @@ Up across a whole number: a wider soft band where the ground is part water and p
 
 ##### `basin_low_flow_flat`
 
-1.05. In flow-field units, not Hammer units. Default if missing: 0.
+1.10. In flow-field units, not Hammer units. Default if missing: 0.
 
 The lower threshold of the low-country mask (`basin.py:351`). Where the flow number is at or below this, and the dry extra height is already above `basin_plain_height`, that extra is pulled all the way down to the plain. The mask runs only when `basin_low_flow_hill` is greater than this and greater than 0. Both keys at the default 0 leave the hillside as `rise_from_shore` plus the faded flow hill.
 
@@ -923,7 +939,7 @@ Up: more of the low-flow ground counts as a full flat pool, so the benches sprea
 
 ##### `basin_low_flow_hill`
 
-1.40. In flow-field units, not Hammer units. Default if missing: 0.
+1.45. In flow-field units, not Hammer units. Default if missing: 0.
 
 The upper threshold of the same mask (`basin.py:351`). Where the flow number is at or above this, the dry extra height is left 100% unchanged, so ridges and unlinked walls stay tall. Between `basin_low_flow_flat` and this value the extra blends smoothly from the plain toward the original hill. The mask is off unless this is greater than `basin_low_flow_flat` and greater than 0.
 
@@ -933,7 +949,7 @@ Up: the blend band reaches higher flow, so more of the hillside is partly flatte
 
 ##### `basin_plain_height`
 
-32 Hammer units. Default if missing: 32.
+24 Hammer units. Default if missing: 32.
 
 The extra height, above the water line, that a fully flattened low-flow cell sits at (`basin.py:351`). A dry cell with flow at or below `basin_low_flow_flat` and extra already above this is pulled to this height. A bank already at or below this is not lifted. Wet cells stay on the water line because extra is scaled by how dry the cell is.
 
@@ -945,7 +961,7 @@ Up: the flat pools sit higher above the water, and fewer banks are tall enough t
 
 0.6. A fraction of the headroom above the water line. Default if missing: 0.
 
-Soft cap on dry extra height (`basin.py:374`, `basin.py:853`). Headroom is the sector ceiling limit minus the water line. Extra at or below `basin_ceiling_knee` times that headroom is left 100% unchanged, so a tall sector never inflates or squashes a hill that already fits. Extra above the knee is eased toward the headroom with `knee_h + rem * (1 - e^(-(extra - knee_h) / rem))`, where `rem` is the remaining fraction of headroom. The result stays strictly below the headroom. The final clamp to the floor and ceiling still runs after the valley noise. The knee is off unless this is strictly between 0 and 1.
+Soft cap on dry extra height (`basin.py:374`, `basin.py:890`). Headroom is the sector ceiling limit minus the water line. Extra at or below `basin_ceiling_knee` times that headroom is left 100% unchanged, so a tall sector never inflates or squashes a hill that already fits. Extra above the knee is eased toward the headroom with `knee_h + rem * (1 - e^(-(extra - knee_h) / rem))`, where `rem` is the remaining fraction of headroom. The result stays strictly below the headroom. The final clamp to the floor and ceiling still runs after the valley noise. The knee is off unless this is strictly between 0 and 1.
 
 `basin.py:171` clamps it from 0 to 1.
 
@@ -975,7 +991,7 @@ Up: more of the route is strongly left-high or right-high, and saddles get short
 
 780 Hammer units. Default if missing: 900.
 
-The fade distance of the sidehill, `1 - e^(-distance / this)`. The same fade also holds the horizon lift off the rail. At 780 units the sidehill is about two thirds on.
+The fade distance of the sidehill, `1 - e^(-distance / this)`. At 780 units the sidehill is about two thirds on.
 
 Clamped in `basin.py` from 1 to 65536.
 
@@ -991,25 +1007,25 @@ Clamped in `basin.py` from 0 to 4096.
 
 Up: the open side may drop further below the water, which reads as a meadow or a drop toward water once the carve window has opened. Down: the downhill side stays closer to the water line. The floor limit `height_terrain_minimum_to_floor` still caps the displacement.
 
-##### `basin_horizon_lift`
+##### `basin_rim_height`
 
-820 Hammer units. Default if missing: 0.
+220 Hammer units. Default if missing: 0.
 
-The extra height, above the water line, that low ground is pulled toward on an unlinked scene wall. The pull uses a smoothstep of distance to that wall over `basin_horizon_fade`. It stays off through the bench beside the rail, out to 1.4 times `basin_sidehill_run`, and only then climbs, so a wall close to the track does not fill the open side back in. Ground already above the lift is not lowered. Lift 0 turns the rim pull off. The older `basin_edge_amplitude` still raises the flow number near those walls.
+Lift added on dry extra after the low-country mask and before the ceiling knee (`basin.py:404`, `basin.py:433`). The lift is full on an unlinked wall and falls linearly to 0 at `basin_rim_fade`. It is not multiplied by the shore fade, so a wall that sits close to the wet basin still rises. Low-flow ground inland stays on the plain; the rim is what keeps the scene edge above the rail. Wet cells pick up the lift only in proportion to how dry they are, because extra is scaled by dryness. The knee still eases a rim that would otherwise slam into a short ceiling.
 
-Clamped in `basin.py` from 0 to 65536.
+`basin.py:173` clamps it from 0 to 65536.
 
-Up: a higher outer rim, including on the downhill side, until `basin_ceiling_knee` and the sector ceiling ease it. Down: a lower rim. 0 leaves only the flow-edge rise.
+Up: higher walls at the edge of the scene. Down: a lower rim. 0 turns the rim off. Linked sector borders are not rims.
 
-##### `basin_horizon_fade`
+##### `basin_rim_fade`
 
-2200 Hammer units. Default if missing: 3600.
+2800 Hammer units. Default if missing: 0.
 
-Distance from an unlinked scene wall over which the horizon lift falls from full to none. The weight is a smoothstep of `1 - edge_distance / this`. Fade 0 turns the lift off even if `basin_horizon_lift` is large.
+Distance from an unlinked wall over which `basin_rim_height` falls to 0 (`basin.py:404`). 0, or a missing key, turns the rim off even if the height is set.
 
-Clamped in `basin.py` from 0 to 65536.
+`basin.py:174` clamps it from 0 to 65536.
 
-Up: the rim climb starts further in from the wall. Down: the climb hugs the wall. Linked sector borders are not walls, so an interior join does not grow a ridge.
+Up: the rim reaches further inland, so more of the map is lifted toward the walls. Down: the lift hugs the wall. It does not change the wet walk. `basin_edge_amplitude` is a separate flow-field rim that still runs.
 
 ##### `track_blend_ratio`
 
