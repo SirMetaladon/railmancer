@@ -553,6 +553,13 @@ def synthesize_entities(Entities):
             NextSignal = ""
             if Ent.get("nextsignal"):
                 NextSignal = f'\n                "nextsignal" "{Ent.get("nextsignal")}"'
+            Extra = ""
+            if Ent.get("tags"):
+                Extra += f'\n                "tags" "{Ent.get("tags")}"'
+            if Ent.get("slave_1"):
+                Extra += f'\n                "slave_1" "{Ent.get("slave_1")}"'
+            if Ent.get("slave_2"):
+                Extra += f'\n                "slave_2" "{Ent.get("slave_2")}"'
             EntityString += f"""entity
             {{
                 "id" "{get_ID()}"
@@ -565,7 +572,7 @@ def synthesize_entities(Entities):
                 "bodygroups" "{Ent.get("bodygroups", "")}"
                 "sysname" "{Ent.get("sysname", "")}"
                 "sigtype" "{Ent.get("sigtype", "")}"
-                "block" "{Ent.get("block", "")}"{NextSignal}
+                "block" "{Ent.get("block", "")}"{NextSignal}{Extra}
                 "automatic" "{Ent.get("automatic", 1)}"
                 "ctc_state" "{Ent.get("ctc_state", 2)}"
                 "interlock" "{Ent.get("interlock", 0)}"
@@ -573,6 +580,27 @@ def synthesize_entities(Entities):
                 "up_powered" "{Ent.get("up_powered", 0)}"
                 "cs_pos" "{Ent.get("cs_pos", "0 0 0")}"
                 "gmod_allowtools" "wire_adv wire_debugger tp3_path_configurator"
+                editor
+                {{
+                    "color" "220 60 60"
+                    "visgroupshown" "1"
+                    "visgroupautoshown" "1"{VisgroupData}{_editor_group(Ent)}
+                    "logicalpos" "[0 0]"
+                }}
+            }}"""
+
+        elif Ent.get("classname", False) == "tp3_signal_slave":
+
+            EntityString += f"""entity
+            {{
+                "id" "{get_ID()}"
+                "classname" "tp3_signal_slave"
+                "targetname" "{Ent.get("targetname", "signal")}"
+                "origin" "{Ent["pos"][0]} {Ent["pos"][1]} {Ent["pos"][2]}"
+                "angles" "{Ent["ang"][0]} {Ent["ang"][1]} {Ent["ang"][2]}"
+                "model" "{Ent.get("mdl", "")}"
+                "skin" "{Ent.get("skin", 0)}"
+                "bodygroups" "{Ent.get("bodygroups", "1")}"
                 editor
                 {{
                     "color" "220 60 60"
