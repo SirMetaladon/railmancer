@@ -56,9 +56,9 @@ Entity links use **is connected to** or **copies from**. A BOSS master is connec
 
 ## Signaled track
 
-Auto-generated mainline track is signaled by default. Handmade track is signaled when it sits in a Hammer visgroup named `signaled`. A visgroup named `interlocking` is signaled too, and each connected set of those pieces is one interlocking. Railmancer does not create either group. Hidden track is already left out of the import.
+Auto-generated track is signaled by default. Trackhammer writes those props into a Hammer visgroup named `signaled`, and creates that group when the input map does not already have one. A generated parallel marked unsignaled stays in New Track and stays out of `signaled`. Handmade track is signaled when it sits in `signaled`. A visgroup named `interlocking` is signaled too, and each connected set of those pieces is one interlocking. Railmancer does not create `interlocking`. Hidden track is already left out of the import.
 
-`route_builder` and the run list take `"signaling": (left, right)`: how many tracks out from the core get signals. `(1, 0)` on a `(2, 0)` run signals the core and the first left track. `(-1, 1)` signals only the first track to the right. Leave the key out and every track in the run is signaled. A generated parallel can stay in New Track and still be marked unsignaled.
+`route_builder` and the run list take `"signaling": (left, right)`: how many tracks out from the core get signals. `(1, 0)` on a `(2, 0)` run signals the core and the first left track. `(-1, 1)` signals only the first track to the right. Leave the key out and every track in the run is signaled. A generated parallel can stay in New Track and still be marked unsignaled, and that mark keeps it out of the `signaled` visgroup.
 
 Cascadia rule:
 
