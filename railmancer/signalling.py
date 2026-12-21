@@ -27,9 +27,9 @@ stagger left or right. A head that protects a block which merely ends
 shows green. Lunar is the path into a feeler. An interlocking head
 leaves its own switchlist empty, so every head on the mast stays lit
 and shows that block or feeler. Its next signal is the one head at the
-far end of that block. In ``snagroar``, every mast stacks three centered
-heads: the top is the master, the two below are slaves, and each route
-is a path with a switchlist.
+far end of that block. In ``snagroar``, every mast stacks three heads
+16 units forward of the mast: the top is the master, the two below are
+slaves, and each route is a path with a switchlist.
 
 Aspects, in order: red when the block ahead is occupied; lunar when the
 path leaves the network; yellow when the next signal is red or lunar;
@@ -110,6 +110,9 @@ SIGNAL_MODEL = "models/trakpak3_us/signals/colorlight/rx.mdl"
 SNAGROAR_DWARF_MODEL = "models/trakpak3_us/signals/colorlight/dwarf_rygl.mdl"
 MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl"
 BRACKET_SINGLE = "models/trakpak3_us/signals/generic/bracket_1_single.mdl"
+BRACKET_TRIPLE = "models/trakpak3_us/signals/generic/bracket_1_triple.mdl"
+# Triple bracket origin above the mast. Top head is 8 above that.
+BRACKET_TRIPLE_Z = 160
 SYSTEM_NAME = "boss"
 SIGNAL_TYPE = "rx"
 DWARF_SIGNAL_TYPE = "dwarf_rx"
@@ -1223,8 +1226,9 @@ def _snagroar_path(head):
 
 def _center_snagroar_stack(master):
 
-    # Speed aspects need three lamps. Stack them down the mast center so a
-    # lower yellow is not lost to a left/right stagger or a missing head.
+    # Speed aspects need three lamps. Stack them with no left/right stagger.
+    # Each head sits HEAD_AHEAD forward so the lamp stands outside the mast.
+    # One triple bracket is centered on the mast, 160 above the mast origin.
     if master.get("rail_z") is not None:
         rail_z = float(master["rail_z"])
     elif master.get("mast") is not None:
@@ -1245,27 +1249,29 @@ def _center_snagroar_stack(master):
         z = rail_z + rung
         pose = master if slot == 0 else {"yaw": yaw, "mast": mast}
         pose["slot"] = slot
-        pose["head_offset"] = (0.0, 0.0)
+        pose["head_offset"] = (float(HEAD_AHEAD), 0.0)
         pose["rung"] = rung
         pose["yaw"] = yaw
         pose["mast"] = mast
         pose["pos"] = (mast[0], mast[1], z)
-        pose["bracket"] = (mast[0], mast[1], z - 8)
+        pose["bracket"] = None
         pose["bracket_yaw"] = yaw
         if slot:
             pose["name"] = "%s_s%s" % (master["name"], slot)
             slaves.append(pose)
+        _seat_head(pose)
         stack.append(pose)
     master["slaves"] = slaves
     master["stack"] = stack
     master["sigtype"] = "cl_high_l3"
-    _seat_head(master)
+    master["bracket"] = (mast[0], mast[1], mast[2] + BRACKET_TRIPLE_Z)
+    master["bracket_yaw"] = yaw
 
 
 def _group_heads(heads, system):
 
     # boss keeps one master per head. snagroar keeps one master per mast
-    # and always stacks three centered heads, the lower two as slaves.
+    # and always stacks three heads 16 units forward, the lower two as slaves.
     if system != SNAGROAR_NAME:
         return heads
     by_mast = {}
@@ -3435,19 +3441,18 @@ def _append_interlocking_entities(entities, brushes, group, group_key, system=No
         }
     )
     if sample.get("stack"):
-        for pose in sample["stack"]:
-            if pose.get("bracket"):
-                entities.append(
-                    {
-                        "classname": "prop_static",
-                        "mdl": BRACKET_SINGLE,
-                        "pos": pose["bracket"],
-                        "ang": (0, _angle(pose.get("bracket_yaw", pose["yaw"])), 0),
-                        "skin": 0,
-                        "visgroup": vmfpy.VISGROUP_SIGNALS,
-                        "group_key": group_key,
-                    }
-                )
+        if sample.get("bracket"):
+            entities.append(
+                {
+                    "classname": "prop_static",
+                    "mdl": BRACKET_TRIPLE,
+                    "pos": sample["bracket"],
+                    "ang": (0, _angle(sample.get("bracket_yaw", sample["yaw"])), 0),
+                    "skin": 0,
+                    "visgroup": vmfpy.VISGROUP_SIGNALS,
+                    "group_key": group_key,
+                }
+            )
         sample["group_key"] = group_key
         entities.append(_head_entity(sample))
         for slave in sample.get("slaves") or []:
