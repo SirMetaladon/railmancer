@@ -1,4 +1,9 @@
-"""Automatic Trakpak3 ABS for the signaled track network.
+"""Automatic Trakpak3 signals for the signaled track network.
+
+``signal_system`` in config selects the ruleset. ``boss`` is the default
+homebrew Block Occupancy Signaling System; ``abs`` is an alias. ``snagroar``
+(alias ``cror``) is TrakPak3 CROR speed signalling. Track graph, blocks,
+placement, and lua writing stay shared.
 
 Signaled track is every trackhammer prop (logical visgroup 23, New Track)
 plus handmade props in a Hammer visgroup named ``signaled``. A visgroup
@@ -16,12 +21,15 @@ is a zero-length interlocking. Its two signals stand ``MAST_OUT`` from
 the joint and face away from each other. Nothing else is signaled. A
 plain end of track with no dark track beyond has no signal.
 
-Each head is its own master and keeps its own path. The aligned route is
-the top head. Diverging routes step down a rung. A head that protects a
-block which merely ends shows green. Lunar is the path into a feeler.
-An interlocking head leaves its own switchlist empty, so every head on
-the mast stays lit and shows that block or feeler. Its next signal is
-the one head at the far end of that block.
+In ``boss``, each head is its own master and keeps its own path. The
+aligned route is the top head. Diverging routes step down a rung and
+stagger left or right. A head that protects a block which merely ends
+shows green. Lunar is the path into a feeler. An interlocking head
+leaves its own switchlist empty, so every head on the mast stays lit
+and shows that block or feeler. Its next signal is the one head at the
+far end of that block. In ``snagroar``, every mast stacks three centered
+heads: the top is the master, the two below are slaves, and each route
+is a path with a switchlist.
 
 Aspects, in order: red when the block ahead is occupied; lunar when the
 path leaves the network; yellow when the next signal is red or lunar;
@@ -58,6 +66,7 @@ HEAD_AHEAD = 16
 CS_DISTANCE = 1024
 MAST_DROP = 16
 HEAD_TOP_Z = 152
+HEAD_TOP = HEAD_TOP_Z
 # Interlocking masts sit 128 off the local tangent and are never pushed
 # wider. The 16-grid can pull that spot inward, so a station is kept only
 # when the snapped mast still clears. Own-rail clearance is that tangent
@@ -71,6 +80,7 @@ CLEAR_EPS = 1e-4
 MAST_SCAN = 512.0
 MAST_STEP = 16.0
 RUNG_DROP = 56.0
+HEAD_STEP = RUNG_DROP
 ALIGN_DEG = 2.0
 # Shortest detection track a block keeps after block_backoff at each end.
 # interlock_span() adds both of those standoffs and is the merge length.
@@ -86,6 +96,7 @@ CONCRETE_FLOOR = "CONCRETE/CONCRETEFLOOR009A"
 NODRAW = "TOOLS/TOOLSNODRAW"
 
 SPEED_FULL = 5
+SPEED_MEDIUM = 3
 SPEED_RESTRICTED = 1
 SPEED_STOP = 0
 
@@ -96,11 +107,15 @@ ASPECT_LUNAR = "Lunar"
 ASPECT_RED = "Red"
 
 SIGNAL_MODEL = "models/trakpak3_us/signals/colorlight/rx.mdl"
+SNAGROAR_DWARF_MODEL = "models/trakpak3_us/signals/colorlight/dwarf_rygl.mdl"
 MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl"
 BRACKET_SINGLE = "models/trakpak3_us/signals/generic/bracket_1_single.mdl"
-SYSTEM_NAME = "abs"
+SYSTEM_NAME = "boss"
 SIGNAL_TYPE = "rx"
 DWARF_SIGNAL_TYPE = "dwarf_rx"
+SNAGROAR_NAME = "snagroar"
+SNAGROAR_DWARF_TYPE = "cl_dwarf_l"
+_ACTIVE_SYSTEM = None
 # Color bodygroup, applied by Trakpak3 as SetBodygroup(1, n) because the
 # exploded bg string is 1-indexed. Order is the rx.mdl Color submodels.
 _BODY = {
@@ -203,6 +218,32 @@ def enabled():
     return bool(cfg.CFG.get("abs_signalling_enabled", True))
 
 
+def signal_system_name(name=None):
+    """``boss`` (default) or ``snagroar``.
+
+    ``abs`` is an alias for ``boss``. ``cror`` is an alias for ``snagroar``.
+    """
+
+    if name is None:
+        if isinstance(cfg.CFG, dict):
+            name = cfg.CFG.get("signal_system", SYSTEM_NAME)
+        else:
+            name = SYSTEM_NAME
+    text = str(name or SYSTEM_NAME).strip().lower()
+    if text in ("abs", SYSTEM_NAME):
+        return SYSTEM_NAME
+    if text in ("cror", SNAGROAR_NAME):
+        return SNAGROAR_NAME
+    return SYSTEM_NAME
+
+
+def _is_snagroar(name=None):
+
+    if name is None and _ACTIVE_SYSTEM:
+        name = _ACTIVE_SYSTEM
+    return signal_system_name(name) == SNAGROAR_NAME
+
+
 def data_directory(output_dir=None):
     """Folder the three lua trees are written under.
 
@@ -220,13 +261,13 @@ def data_directory(output_dir=None):
     return settings.get("vmf_output_dir")
 
 
-def plan(props, library, signaled_ids=None, interlocking_ids=None):
+def plan(props, library, signaled_ids=None, interlocking_ids=None, signal_system=None):
     """Blocks, signals, and paths for these props. Does not touch the VMF."""
 
     pieces = collect_pieces(
         props, library, signaled_ids or set(), interlocking_ids or set()
     )
-    return compile_network(pieces)
+    return compile_network(pieces, signal_system=signal_system)
 
 
 def apply(map_name, output_dir=None, props=None, library=None):
@@ -252,7 +293,13 @@ def apply(map_name, output_dir=None, props=None, library=None):
         text = vmfpy.base_map.text
         signaled_ids = vmfparse.visgroup_ids_named(text, SIGNALED_VISGROUP_NAME)
         interlocking_ids = vmfparse.visgroup_ids_named(text, INTERLOCK_VISGROUP_NAME)
-    result = plan(props, library, signaled_ids, interlocking_ids)
+    result = plan(
+        props,
+        library,
+        signaled_ids,
+        interlocking_ids,
+        signal_system=signal_system_name(),
+    )
     if text and vmfpy.base_map is not None:
         vmfpy.base_map.consumed_spans.extend(signal_member_spans(text))
     _throw_levers(result["thrown_levers"])
@@ -332,8 +379,20 @@ def collect_pieces(props, library, signaled_ids, interlocking_ids=None):
     return pieces
 
 
-def compile_network(pieces):
+def compile_network(pieces, signal_system=None):
     """Cut signaled plain track at switches and build the TP3 tables."""
+
+    global _ACTIVE_SYSTEM
+    system = signal_system_name(signal_system)
+    previous = _ACTIVE_SYSTEM
+    _ACTIVE_SYSTEM = system
+    try:
+        return _compile_network(pieces, system)
+    finally:
+        _ACTIVE_SYSTEM = previous
+
+
+def _compile_network(pieces, system):
 
     layout, thrown = _layout_switches(pieces)
     adj = _plain_adjacency(pieces)
@@ -380,13 +439,14 @@ def compile_network(pieces):
     blocks.extend(feelers)
     _name_heads(heads)
     _wire_next(blocks, heads)
+    heads = _group_heads(heads, system)
 
     signals = {}
     paths = {}
     for head in heads:
         head["kind"] = "master"
         signals[head["name"]] = head
-        paths[head["name"]] = [head["path"]]
+        paths[head["name"]] = list(head.get("paths") or [head["path"]])
 
     node_index = {}
     node_list = []
@@ -406,7 +466,7 @@ def compile_network(pieces):
             "Skips": skips,
         }
     switch_names = {piece["lever"] for piece in pieces if piece["switch"] and piece["lever"]}
-    entities, brushes = _entities(blocks, signals)
+    entities, brushes = _entities(blocks, signals, system)
     result = {
         "blocks": blocks,
         "signals": signals,
@@ -418,6 +478,7 @@ def compile_network(pieces):
         "warnings": warnings,
         "entities": entities,
         "brushes": brushes,
+        "signal_system": system,
         "counts": {
             "blocks": len(blocks),
             "signals": len(signals),
@@ -464,25 +525,33 @@ def validate(result):
 def write_files(root, map_name, result):
     """``lua/trakpak3/nodes``, ``pathconfig``, and ``signalsystems/<map>``."""
 
-    paths = output_paths(root, map_name)
+    paths = output_paths(root, map_name, result.get("signal_system"))
     _dump(paths["nodes"], {"NodeList": result["nodes"], "NodeChainList": result["chains"]})
     _dump(paths["paths"], _path_document(result["paths"]))
-    _dump(paths["system"], signal_system())
+    _dump(paths["system"], signal_system(result.get("signal_system")))
     return paths
 
 
-def output_paths(root, map_name):
+def output_paths(root, map_name, signal_system=None):
 
     base = os.path.join(root, "lua", "trakpak3")
+    sysname = signal_system_name(signal_system)
     return {
         "nodes": os.path.join(base, "nodes", f"{map_name}.lua"),
         "paths": os.path.join(base, "pathconfig", f"{map_name}.lua"),
-        "system": os.path.join(base, "signalsystems", map_name, f"{SYSTEM_NAME}.lua"),
+        "system": os.path.join(base, "signalsystems", map_name, f"{sysname}.lua"),
     }
 
 
-def signal_system():
+def signal_system(name=None):
     """SigEdit graph plus the func_text Trakpak3 actually runs."""
+
+    if _is_snagroar(name):
+        return _snagroar_system()
+    return _abs_system()
+
+
+def _abs_system():
 
     return {
         "sysname": SYSTEM_NAME,
@@ -672,6 +741,270 @@ def _appearance(bodygroup):
     }
 
 
+def _heads_appearance(bg1, bg2="1", bg3="1"):
+
+    return {
+        "cycle1": "",
+        "skin1": "",
+        "bg1": str(bg1),
+        "skin2": "",
+        "cycle3": "",
+        "skin3": "",
+        "bg2": str(bg2),
+        "bg3": str(bg3),
+        "cycle2": "",
+    }
+
+
+def _override_appearance(aspect_name):
+
+    item = _heads_appearance("", "", "")
+    item["override"] = aspect_name
+    return item
+
+
+# CROR aspects on a three-head colorlight. Restricting lunar moves to the
+# numbered head on cl_high_l1 / l2 / l3.
+_SNAGROAR_HIGH = {
+    "278 Clear": (6, 1, 1),
+    "279 Advance Approach": (5, 1, 1),
+    "280 Approach Limited": (6, 5, 1),
+    "281 Approach Medium": (6, 4, 1),
+    "282 Approach Slow": (6, 1, 4),
+    "283 Approach": (4, 1, 1),
+    "284 Limited Clear": (1, 7, 1),
+    "285 Limited Approach": (1, 5, 1),
+    "286 Medium Clear": (1, 6, 1),
+    "287 Medium Approach": (1, 4, 1),
+    "288 Slow Clear": (1, 1, 6),
+    "289 Slow Approach": (1, 1, 4),
+    "290a Restricting": (2, 1, 1),
+    "290b Grade Signal": (1, 1, 1),
+    "291 Stop And Proceed": (1, 1, 1),
+    "292 Stop": (1, 1, 1),
+}
+_SNAGROAR_DWARF = {
+    "292 Stop": "1 1 1 1",
+    "291 Stop And Proceed": "1 1 1 1",
+    "290b Grade Signal": "1 1 1 1",
+    "288 Slow Clear": "6 6 6 6",
+    "289 Slow Approach": "4 4 4 4",
+    "286 Medium Clear": "1 6 6 6",
+    "287 Medium Approach": "1 4 4 4",
+    "284 Limited Clear": "1 7 7 7",
+    "285 Limited Approach": "1 5 5 5",
+}
+_SNAGROAR_DWARF_OVERRIDE = {
+    "278 Clear": "284 Limited Clear",
+    "279 Advance Approach": "284 Limited Clear",
+    "280 Approach Limited": "284 Limited Clear",
+    "281 Approach Medium": "286 Medium Clear",
+    "282 Approach Slow": "288 Slow Clear",
+    "283 Approach": "285 Limited Approach",
+}
+
+
+def _snagroar_high(restricting):
+
+    types = {}
+    for name, body in _SNAGROAR_HIGH.items():
+        bg1, bg2, bg3 = restricting if name == "290a Restricting" else body
+        types[name] = _heads_appearance(bg1, bg2, bg3)
+    types["test"] = True
+    return types
+
+
+def _snagroar_dwarf(restricting):
+
+    types = {"test": True}
+    for name, body in _SNAGROAR_DWARF.items():
+        types[name] = _heads_appearance(body, "0", "0")
+    types["290a Restricting"] = _heads_appearance(restricting, "0", "0")
+    for name, target in _SNAGROAR_DWARF_OVERRIDE.items():
+        types[name] = _override_appearance(target)
+    return types
+
+
+def _snagroar_system():
+    """TrakPak3 snagroar ruleset in the same JSON shape as boss.lua."""
+
+    return {
+        "sysname": SNAGROAR_NAME,
+        "panels": {"nodes": {}},
+        "sigtypes": {
+            "cl_high": _snagroar_high((2, 1, 1)),
+            "cl_high_l1": _snagroar_high((3, 1, 1)),
+            "cl_high_l2": _snagroar_high((1, 3, 1)),
+            "cl_high_l3": _snagroar_high((1, 1, 3)),
+            "cl_dwarf": _snagroar_dwarf("2 2 2 2"),
+            "cl_dwarf_l": _snagroar_dwarf("3 3 3 3"),
+        },
+        "tags": {
+            "restricted": True,
+            "slow": True,
+            "grade": True,
+            "limited": True,
+            "abs": True,
+            "medium": True,
+            "permissive": True,
+        },
+        "func_text": _snagroar_func_text(),
+        "rules": [
+            {"name": "292 Stop", "speed": "STOP/DANGER", "description": "Stop.", "color": "Red"},
+            {
+                "name": "291 Stop And Proceed",
+                "speed": "RESTRICTED",
+                "description": "Stop, then proceed at restricted speed.",
+                "color": "Red",
+            },
+            {
+                "name": "290b Grade Signal",
+                "speed": "RESTRICTED",
+                "description": "Grade signal.",
+                "color": "Red",
+            },
+            {
+                "name": "290a Restricting",
+                "speed": "RESTRICTED",
+                "description": "Proceed at restricted speed.",
+                "color": "Lunar White",
+            },
+            {
+                "name": "289 Slow Approach",
+                "speed": "SLOW",
+                "description": "Proceed at slow speed prepared to stop at the next signal.",
+                "color": "Amber",
+            },
+            {
+                "name": "288 Slow Clear",
+                "speed": "SLOW",
+                "description": "Proceed at slow speed.",
+                "color": "Yellow-Green",
+            },
+            {
+                "name": "287 Medium Approach",
+                "speed": "MEDIUM",
+                "description": "Proceed at medium speed prepared to stop at the next signal.",
+                "color": "Amber",
+            },
+            {
+                "name": "286 Medium Clear",
+                "speed": "MEDIUM",
+                "description": "Proceed at medium speed.",
+                "color": "Yellow-Green",
+            },
+            {
+                "name": "285 Limited Approach",
+                "speed": "LIMITED",
+                "description": "Proceed at limited speed prepared to stop at the next signal.",
+                "color": "Amber",
+            },
+            {
+                "name": "284 Limited Clear",
+                "speed": "LIMITED",
+                "description": "Proceed at limited speed.",
+                "color": "Yellow-Green",
+            },
+            {
+                "name": "283 Approach",
+                "speed": "FULL",
+                "description": "Proceed prepared to stop at the next signal.",
+                "color": "Amber",
+            },
+            {
+                "name": "282 Approach Slow",
+                "speed": "FULL",
+                "description": "Proceed prepared to pass the next signal at slow speed.",
+                "color": "Yellow-Green",
+            },
+            {
+                "name": "281 Approach Medium",
+                "speed": "FULL",
+                "description": "Proceed prepared to pass the next signal at medium speed.",
+                "color": "Yellow-Green",
+            },
+            {
+                "name": "280 Approach Limited",
+                "speed": "FULL",
+                "description": "Proceed prepared to pass the next signal at limited speed.",
+                "color": "Yellow-Green",
+            },
+            {
+                "name": "279 Advance Approach",
+                "speed": "FULL",
+                "description": "Next signal is Approach. Proceed.",
+                "color": "Green",
+            },
+            {"name": "278 Clear", "speed": "FULL", "description": "Proceed.", "color": "Green"},
+        ],
+    }
+
+
+def _snagroar_func_text():
+
+    # tp3_signal_master remaps Hammer CTC Allow (2) to 1 and Force (3) to 2
+    # before this function runs. CTC == 2 is Force. CTC == 0 is Hold.
+    return (
+        "function(OCCUPIED, DIVERGING, SPEED, NEXTASPECT, NEXTSPEED, TAGS, CTC, NEXTDIV)\n"
+        "\tif ( CTC == 2 ) then\n"
+        '\t\treturn "290a Restricting"\n'
+        "\telse\n"
+        "\t\tif ( CTC == 0 ) then\n"
+        '\t\t\treturn "292 Stop"\n'
+        "\t\telse\n"
+        "\t\t\tif ( OCCUPIED ) or ( SPEED == 0 ) then\n"
+        "\t\t\t\tif ( TAGS.grade ) then\n"
+        '\t\t\t\t\treturn "290b Grade Signal"\n'
+        "\t\t\t\telseif ( TAGS.abs ) or ( TAGS.permissive ) then\n"
+        '\t\t\t\t\treturn "291 Stop And Proceed"\n'
+        "\t\t\t\telse\n"
+        '\t\t\t\t\treturn "292 Stop"\n'
+        "\t\t\t\tend\n"
+        "\t\t\telseif ( SPEED == 1 ) or ( TAGS.restricted ) then\n"
+        '\t\t\t\treturn "290a Restricting"\n'
+        "\t\t\telseif ( SPEED == 2 ) or ( TAGS.slow ) then\n"
+        "\t\t\t\tif ( NEXTSPEED < 2 ) then\n"
+        '\t\t\t\t\treturn "289 Slow Approach"\n'
+        "\t\t\t\telse\n"
+        '\t\t\t\t\treturn "288 Slow Clear"\n'
+        "\t\t\t\tend\n"
+        "\t\t\telseif ( SPEED == 3 ) or ( TAGS.medium ) then\n"
+        "\t\t\t\tif ( NEXTSPEED < 2 ) then\n"
+        '\t\t\t\t\treturn "287 Medium Approach"\n'
+        "\t\t\t\telseif ( NEXTSPEED == 2 ) then\n"
+        '\t\t\t\t\treturn "288 Slow Clear"\n'
+        "\t\t\t\telse\n"
+        '\t\t\t\t\treturn "286 Medium Clear"\n'
+        "\t\t\t\tend\n"
+        "\t\t\telseif ( SPEED == 4 ) or ( TAGS.limited ) then\n"
+        "\t\t\t\tif ( NEXTSPEED < 2 ) then\n"
+        '\t\t\t\t\treturn "285 Limited Approach"\n'
+        "\t\t\t\telseif ( NEXTSPEED == 2 ) then\n"
+        '\t\t\t\t\treturn "288 Slow Clear"\n'
+        "\t\t\t\telseif ( NEXTSPEED == 3 ) then\n"
+        '\t\t\t\t\treturn "286 Medium Clear"\n'
+        "\t\t\t\telse\n"
+        '\t\t\t\t\treturn "284 Limited Clear"\n'
+        "\t\t\t\tend\n"
+        "\t\t\telseif ( NEXTSPEED < 2 ) then\n"
+        '\t\t\t\treturn "283 Approach"\n'
+        "\t\t\telseif ( NEXTSPEED == 2 ) then\n"
+        '\t\t\t\treturn "282 Approach Slow"\n'
+        "\t\t\telseif ( NEXTSPEED == 3 ) then\n"
+        '\t\t\t\treturn "281 Approach Medium"\n'
+        "\t\t\telseif ( NEXTSPEED == 4 ) then\n"
+        '\t\t\t\treturn "280 Approach Limited"\n'
+        '\t\t\telseif ( NEXTASPECT == "283 Approach" ) then\n'
+        '\t\t\t\treturn "279 Advance Approach"\n'
+        "\t\t\telse\n"
+        '\t\t\t\treturn "278 Clear"\n'
+        "\t\t\tend\n"
+        "\t\tend\n"
+        "\tend\n"
+        "end"
+    )
+
+
 def _path_document(paths):
 
     document = {}
@@ -691,7 +1024,7 @@ def _path_document(paths):
     return document
 
 
-def _entities(blocks, signals):
+def _entities(blocks, signals, system=None):
 
     entities = []
     brushes = []
@@ -716,7 +1049,9 @@ def _entities(blocks, signals):
         key = head["mast_key"]
         masts.setdefault(key, []).append(head)
     for key in sorted(masts, key=lambda item: (item[0], item[1], item[2])):
-        _append_interlocking_entities(entities, brushes, masts[key], ("mast", key))
+        _append_interlocking_entities(
+            entities, brushes, masts[key], ("mast", key), system
+        )
     return entities, brushes
 
 
@@ -724,7 +1059,7 @@ def _head_entity(head):
 
     yaw = _angle(head["yaw"])
     cs = head["cs_pos"]
-    return {
+    entity = {
         "classname": "tp3_signal_master",
         "targetname": head["name"],
         "pos": head["pos"],
@@ -732,8 +1067,9 @@ def _head_entity(head):
         "mdl": head.get("mdl") or SIGNAL_MODEL,
         "skin": 0,
         "bodygroups": "0 1",
-        "sysname": SYSTEM_NAME,
-        "sigtype": DWARF_SIGNAL_TYPE if head.get("dwarf") else SIGNAL_TYPE,
+        "sysname": head.get("sysname") or SYSTEM_NAME,
+        "sigtype": head.get("sigtype")
+        or (DWARF_SIGNAL_TYPE if head.get("dwarf") else SIGNAL_TYPE),
         "block": head["path"].get("block") or "",
         "nextsignal": head["path"].get("nextsignal") or "",
         "automatic": "1",
@@ -744,6 +1080,29 @@ def _head_entity(head):
         "cs_pos": f"{cs[0]} {cs[1]} {cs[2]}",
         "visgroup": vmfpy.VISGROUP_SIGNALS,
         "group_key": head.get("group_key"),
+    }
+    if head.get("tags"):
+        entity["tags"] = head["tags"]
+    slaves = head.get("slaves") or []
+    if slaves:
+        entity["slave_1"] = slaves[0]["name"]
+    if len(slaves) > 1:
+        entity["slave_2"] = slaves[1]["name"]
+    return entity
+
+
+def _slave_entity(slave, group_key):
+
+    return {
+        "classname": "tp3_signal_slave",
+        "targetname": slave["name"],
+        "pos": slave["pos"],
+        "ang": (0, _angle(slave["yaw"]), 0),
+        "mdl": SIGNAL_MODEL,
+        "skin": 0,
+        "bodygroups": "1",
+        "visgroup": vmfpy.VISGROUP_SIGNALS,
+        "group_key": group_key,
     }
 
 
@@ -838,6 +1197,123 @@ def _wire_next(blocks, heads):
             if _dot(candidate.get("face") or (0.0, 0.0), into) > 0.5:
                 head["path"]["nextsignal"] = candidate["name"]
                 break
+
+
+def _plain_joint(head):
+
+    entrance = head.get("entrance")
+    return isinstance(entrance, tuple) and entrance and entrance[0] == "jn"
+
+
+def _snagroar_path(head):
+
+    path = dict(head["path"])
+    switches = dict(head.get("route_switches") or {})
+    diverging = bool(head.get("diverging"))
+    path["switchlist"] = switches
+    path["divergence"] = diverging
+    if path.get("speed") == SPEED_RESTRICTED:
+        path["speed"] = SPEED_RESTRICTED
+    elif diverging or any(switches.values()):
+        path["speed"] = SPEED_MEDIUM
+    else:
+        path["speed"] = SPEED_FULL
+    return path
+
+
+def _center_snagroar_stack(master):
+
+    # Speed aspects need three lamps. Stack them down the mast center so a
+    # lower yellow is not lost to a left/right stagger or a missing head.
+    if master.get("rail_z") is not None:
+        rail_z = float(master["rail_z"])
+    elif master.get("mast") is not None:
+        rail_z = float(master["mast"][2]) + MAST_DROP
+    else:
+        rail_z = float(master["pos"][2]) - HEAD_TOP
+    mast = master.get("mast") or (
+        master["pos"][0],
+        master["pos"][1],
+        rail_z - MAST_DROP,
+    )
+    yaw = master["yaw"]
+    master["mast"] = mast
+    stack = []
+    slaves = []
+    for slot in range(3):
+        rung = HEAD_TOP - slot * HEAD_STEP
+        z = rail_z + rung
+        pose = master if slot == 0 else {"yaw": yaw, "mast": mast}
+        pose["slot"] = slot
+        pose["head_offset"] = (0.0, 0.0)
+        pose["rung"] = rung
+        pose["yaw"] = yaw
+        pose["mast"] = mast
+        pose["pos"] = (mast[0], mast[1], z)
+        pose["bracket"] = (mast[0], mast[1], z - 8)
+        pose["bracket_yaw"] = yaw
+        if slot:
+            pose["name"] = "%s_s%s" % (master["name"], slot)
+            slaves.append(pose)
+        stack.append(pose)
+    master["slaves"] = slaves
+    master["stack"] = stack
+    master["sigtype"] = "cl_high_l3"
+    _seat_head(master)
+
+
+def _group_heads(heads, system):
+
+    # boss keeps one master per head. snagroar keeps one master per mast
+    # and always stacks three centered heads, the lower two as slaves.
+    if system != SNAGROAR_NAME:
+        return heads
+    by_mast = {}
+    order = []
+    for head in heads:
+        key = head["mast_key"]
+        if key not in by_mast:
+            order.append(key)
+            by_mast[key] = []
+        by_mast[key].append(head)
+    rename = {}
+    masters = []
+    for key in order:
+        ordered = sorted(
+            by_mast[key],
+            key=lambda item: (-float(item["pos"][2]), item.get("ordinal") or 0),
+        )
+        master = ordered[0]
+        dwarf = bool(master.get("dwarf"))
+        paths = [_snagroar_path(item) for item in ordered]
+        master["paths"] = paths
+        master["path"] = paths[0]
+        master["sysname"] = SNAGROAR_NAME
+        for item in ordered:
+            rename[item["name"]] = master["name"]
+        if dwarf:
+            master["sigtype"] = SNAGROAR_DWARF_TYPE
+            master["mdl"] = SNAGROAR_DWARF_MODEL
+            master["tags"] = "slow"
+            master["slaves"] = []
+            master["stack"] = []
+            master["head_offset"] = (0.0, 0.0)
+            _seat_head(master)
+        else:
+            master["mdl"] = SIGNAL_MODEL
+            if _plain_joint(master):
+                master["tags"] = "abs"
+            _center_snagroar_stack(master)
+        masters.append(master)
+    for master in masters:
+        for path in master["paths"]:
+            nxt = path.get("nextsignal")
+            if nxt in rename:
+                path["nextsignal"] = rename[nxt]
+        nxt = master["path"].get("nextsignal")
+        if nxt in rename:
+            master["path"]["nextsignal"] = rename[nxt]
+    return masters
 
 
 def _trim_segments(segments, distance, from_end):
@@ -2231,6 +2707,7 @@ def _plant_heads(pieces, blocks, group, feelers):
                     "yaw": yaw,
                     "cs_pos": _rail_cs(entrance["pos"]),
                     "path": path,
+                    "route_switches": dict(item.get("switches") or {}),
                     "stand": stand,
                     "approach_block": entrance["block"],
                     "approach_end": entrance["end_index"],
@@ -2500,7 +2977,7 @@ def _routes_from(pieces, links, group, start):
 
     found = {}
 
-    def walk(index, entered, used, length):
+    def walk(index, entered, used, length, switches):
         piece = pieces[index]
         if piece["switch"]:
             leaves = (1, 2) if entered == 0 else (0,)
@@ -2508,6 +2985,12 @@ def _routes_from(pieces, links, group, start):
             leaves = (1 - entered,)
         for leg in leaves:
             span = _port_span(piece, entered, leg)
+            taken = dict(switches)
+            if piece["switch"] and piece.get("lever"):
+                # Lever self.state is false on main and true on diverging.
+                # Toe entry leaves on leg 1 (main) or 2 (diverging). Heel
+                # entry is diverging only when the train arrived on leg 2.
+                taken[piece["lever"]] = bool(entered == 2 or leg == 2)
             for kind, payload, extra in _depart(pieces, links, group, index, leg):
                 if kind == "exit":
                     if payload == start:
@@ -2518,14 +3001,15 @@ def _routes_from(pieces, links, group, start):
                         found[payload] = {
                             "dest": payload,
                             "length": total,
+                            "switches": taken,
                         }
                     continue
                 nxt, nleg = payload
                 if nxt in used:
                     continue
-                walk(nxt, nleg, used | {nxt}, length + span + extra)
+                walk(nxt, nleg, used | {nxt}, length + span + extra, taken)
 
-    walk(start[0], start[1], {start[0]}, 0.0)
+    walk(start[0], start[1], {start[0]}, 0.0, {})
     return list(found.values())
 
 
@@ -2786,9 +3270,10 @@ def _apply_dwarf(group, origin, face, rail_z):
     laterals = _centered_laterals(len(ordered))
     brush = _dwarf_bounds(origin, aim, rail_z, _dwarf_half(len(ordered)))
     ox, oy = float(origin[0]), float(origin[1])
+    model = SNAGROAR_DWARF_MODEL if _is_snagroar() else DWARF_MODEL
     for head, dy in zip(ordered, laterals):
         head["dwarf"] = True
-        head["mdl"] = DWARF_MODEL
+        head["mdl"] = model
         head["head_offset"] = (0.0, float(dy))
         head["mast"] = (ox, oy, rail_z)
         head["yaw"] = yaw
@@ -2922,7 +3407,7 @@ def _plant_best_clearance(group, sample, face, guide, rail_z, miss):
     _apply_mast(group, (origin[0], origin[1]), aim, 0.0, rail_z, guide)
 
 
-def _append_interlocking_entities(entities, brushes, group, group_key):
+def _append_interlocking_entities(entities, brushes, group, group_key, system=None):
 
     sample = group[0]
     if sample.get("dwarf"):
@@ -2932,9 +3417,10 @@ def _append_interlocking_entities(entities, brushes, group, group_key):
             brush["visgroup"] = vmfpy.VISGROUP_SIGNALS
             brushes.append(brush)
         ordered = sorted(group, key=lambda head: head.get("ordinal", 0))
+        model = SNAGROAR_DWARF_MODEL if _is_snagroar(system) else DWARF_MODEL
         for head in ordered:
             head["group_key"] = group_key
-            head["mdl"] = DWARF_MODEL
+            head["mdl"] = head.get("mdl") or model
             entities.append(_head_entity(head))
         return
     entities.append(
@@ -2948,6 +3434,25 @@ def _append_interlocking_entities(entities, brushes, group, group_key):
             "group_key": group_key,
         }
     )
+    if sample.get("stack"):
+        for pose in sample["stack"]:
+            if pose.get("bracket"):
+                entities.append(
+                    {
+                        "classname": "prop_static",
+                        "mdl": BRACKET_SINGLE,
+                        "pos": pose["bracket"],
+                        "ang": (0, _angle(pose.get("bracket_yaw", pose["yaw"])), 0),
+                        "skin": 0,
+                        "visgroup": vmfpy.VISGROUP_SIGNALS,
+                        "group_key": group_key,
+                    }
+                )
+        sample["group_key"] = group_key
+        entities.append(_head_entity(sample))
+        for slave in sample.get("slaves") or []:
+            entities.append(_slave_entity(slave, group_key))
+        return
     ordered = sorted(group, key=lambda head: (-head["pos"][2], head.get("ordinal", 0)))
     for head in ordered:
         entities.append(
