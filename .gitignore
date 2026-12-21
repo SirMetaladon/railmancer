@@ -1,3 +1,4 @@
 *.pyc
 /vmf inputs
 railmancer/settings.local.json
+railmancer/model_bounds.cache.json
