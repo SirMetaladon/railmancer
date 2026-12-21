@@ -140,6 +140,7 @@
         "basin_low_flow_hill": 1.45,
         "basin_plain_height": 24,
         "basin_ceiling_knee": 0.6,
+        "basin_floodplain_depth": 180,
         "basin_rim_height": 0,
         "basin_rim_fade": 2800,
         "basin_trackside_relief": 500,
