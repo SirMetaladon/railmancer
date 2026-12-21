@@ -177,6 +177,9 @@ def resolve_settings(terrain_block):
         "floodplain_depth": _number(
             terrain_block, "basin_floodplain_depth", 0.0, 0, 4096
         ),
+        # Perimeter lift. 0 height or 0 fade leaves the rim off.
+        "rim_height": _number(terrain_block, "basin_rim_height", 0.0, 0, 65536),
+        "rim_fade": _number(terrain_block, "basin_rim_fade", 0.0, 0, 65536),
     }
 
 
@@ -417,27 +420,59 @@ def apply_ceiling_knee(extra, headroom, settings):
     return knee_h + rem * (1.0 - math.exp(-(extra - knee_h) / rem))
 
 
-def _dry_extra(distance, flow, slope_unit, settings):
+def shore_fade(distance, settings):
 
-    # Rise from the shore, plus the faded flow hill. The low-country mask
-    # runs on that extra before the wetness blend.
-    rise = rise_from_shore(distance, slope_unit, settings)
-    blend = settings["shore_blend"]
+    # 0 on the shore. Climbs toward 1 over basin_shore_blend. A blend of 0
+    # turns the fade off past the shore, matching the old hill term.
+    blend = float(settings["shore_blend"])
     if distance <= 0.0 or blend <= 0.0:
-        fade = 0.0 if distance <= 0.0 else 1.0
-    else:
-        fade = 1.0 - math.exp(-distance / blend)
+        return 0.0 if distance <= 0.0 else 1.0
+    return 1.0 - math.exp(-float(distance) / blend)
+
+
+def rim_lift(edge_dist, settings):
+
+    # Full basin_rim_height on an unlinked wall, linear to 0 at rim_fade.
+    # Missing keys, a closed ring, or a cell past the fade contribute nothing.
+    height = float(settings.get("rim_height", 0.0))
+    fade = float(settings.get("rim_fade", 0.0))
+    if height <= 0.0 or fade <= 0.0:
+        return 0.0
+    try:
+        dist = float(edge_dist)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(dist):
+        return 0.0
+    t = min(max(1.0 - dist / fade, 0.0), 1.0)
+    return height * t
+
+
+def _dry_extra(distance, flow, slope_unit, settings, edge_dist=None):
+
+    # The shore fade now delays both the climb and the flow hill, so the
+    # bank beside the water can stay a plain, a dip, or a hill. The
+    # low-country mask still runs on that extra. The rim is added after
+    # the mask so a low-flow wall is not flattened, then the ceiling knee
+    # in _write_heights eases the sum.
+    fade = shore_fade(distance, settings)
+    rise = rise_from_shore(distance, slope_unit, settings) * fade
     extra = rise + fade * float(flow) * settings["flow_height"]
-    return apply_low_country_mask(extra, flow, settings)
+    extra = apply_low_country_mask(extra, flow, settings)
+    if edge_dist is not None:
+        extra += rim_lift(edge_dist, settings)
+    return extra
 
 
-def height_from_samples(water, distance, wetness, flow, slope_unit, settings):
+def height_from_samples(
+    water, distance, wetness, flow, slope_unit, settings, edge_dist=None
+):
 
     # Wet floor is the water table. Across the blurred shore the hillside
     # fades in, so the mask does not become a step. Flow (land noise plus
     # edge rise) is added on the dry side: hills where the water refused
     # to go, and a rise toward the real walls.
-    extra = _dry_extra(distance, flow, slope_unit, settings)
+    extra = _dry_extra(distance, flow, slope_unit, settings, edge_dist)
     dry = 1.0 - min(max(float(wetness), 0.0), 1.0)
     return float(water) + dry * extra
 
@@ -859,14 +894,16 @@ def _write_heights(terrain_block, settings):
     spec = _spec(terrain_block, "detail", _VALLEY_SPEC)
     seed = terrain_block.get("seed", 0)
     offset = float(settings["water_offset"])
+    segments = scene_wall_segments()
     for sector in _ready_sectors():
         height = sector["grid"].get("height")
         if not height:
             continue
         span = len(height)
+        xx, yy = _node_xy(sector, span)
+        edge = distance_to_scene_walls(xx, yy, segments)
         units = None
         if amplitude != 0.0:
-            xx, yy = _node_xy(sector, span)
             sampled = noisefield.sample_spec(spec, seed, xx, yy, _layer_z(sector))
             units = np.clip(np.asarray(sampled, dtype=float), -1.0, 1.0)
         for x in range(span):
@@ -879,6 +916,7 @@ def _write_heights(terrain_block, settings):
                     flow,
                     sector["grid"][_SLOPE][x][y][0],
                     settings,
+                    float(edge[y, x]),
                 )
                 lo, hi = heightmap._node_limits(sector, x, y, terrain_block)
                 extra = apply_ceiling_knee(extra, hi - water, settings)
