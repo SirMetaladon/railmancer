@@ -58,7 +58,7 @@ def main():
         trackhammer.exclude_existing()
 
     Vancouver_Start = [(7568, 3552, -14040), "0fw", -90, False]
-    Squamish_Start = [(-15456, 2736, -2204), "0fw", -90, False]  #
+    Squamish_Start = [(-15448, 2760, -7044), "0fw", -90, False]  #
     Lillooet_SB_Start = [(-9760, 14560, 12780), "0fw", 180, False]
     # Each run is (tracks left, tracks right), miles, parameters.
     # "signaling": (left, right) is how many tracks out from the core get
@@ -173,6 +173,214 @@ def main():
             [12],  # Candidate Count
         )"""
 
+    # Needs the track library and the block table. Leaves mainline props, curves, and uncollapsed mileposts.
+    with tools.stage("Generating the mainline"):
+        trackhammer.generate_mainline(
+            Squamish_Start,
+            [
+                [  # Squamish yard exit to MP49.1: to Cheakamus (truss bridge MP41.8)
+                    (0, 0),
+                    0.391971,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP49.1 to MP50.1: Cheakamus / Paradise Valley siding, right
+                    (0, 1),
+                    0.15,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP50.1: tanker spur(s) on the far right: two extra tracks, right, 0.1 long, stub ends south, / merge back into the siding track at the north (per Metaladon; placement within the siding is a guess); the two stubs dark
+                    (0, 3),
+                    0.1,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "join": {"left": "switch", "right": "stub"},
+                        "signaling": (0, 1),
+                    },
+                ],
+                [  # MP50.1 to MP50.7: Cheakamus / Paradise Valley siding, right
+                    (0, 1),
+                    0.15,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP50.7 to MP59.0: Cheakamus canyon
+                    (0, 0),
+                    0.428073,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP59.0 to MP59.4: Garibaldi siding, LEFT per doc (confirmed by Metaladon)
+                    (1, 0),
+                    0.12,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP59.4 to MP59.8: Garibaldi middle track, left (dark)
+                    (2, 0),
+                    0.13,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (1, 0),
+                    },
+                ],
+                [  # MP59.8 to MP60.3: Garibaldi siding, left
+                    (1, 0),
+                    0.15,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP60.3 to MP66.7: Garibaldi to Whistler
+                    (0, 0),
+                    0.330081,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP66.7 to MP67.8: Whistler siding, right
+                    (0, 1),
+                    0.3,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP67.8 to MP68.0: Whistler 3rd track, right (dark)
+                    (0, 2),
+                    0.05,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (0, 1),
+                    },
+                ],
+                [  # MP68.0 to MP68.1: Whistler siding back to double track briefly before the siding ends (kept per Metaladon)
+                    (0, 1),
+                    0.05,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP68.1 to MP74.5: Whistler to Alta Lake (no video MP71.8-72.6)
+                    (0, 0),
+                    0.330081,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP74.5 to MP74.8: Alta Lake MOW stub, RIGHT per doc (confirmed by Metaladon); stub end north (dark)
+                    (0, 1),
+                    0.1,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (0, 0),
+                    },
+                ],
+                [  # MP74.8 to MP76.7: Alta Lake to Mons
+                    (0, 0),
+                    0.097993,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "join": {"left": "switch", "right": "stub"},
+                    },
+                ],
+                [  # MP76.7 to MP77.6: Mons siding, right
+                    (0, 1),
+                    0.3,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP77.6 to MP78.1: Mons tanker (77.6-77.7) + MOW stub (77.9-78.0), right, as the hand Mainline does it; tanker and MOW tracks dark
+                    (0, 3),
+                    0.1,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (0, 1),
+                    },
+                ],
+                [  # MP78.0 to MP78.1: Mons siding rejoins; the tanker and MOW tracks stub out here (the hand Mainline's end piece)
+                    (0, 1),
+                    0.02,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "join": {"left": "switch", "right": "stub"},
+                    },
+                ],
+                [  # MP78.1 to MP82.3: Mons to MP82
+                    (0, 0),
+                    0.216615,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP82.3 to MP82.4: MOW stub, right; stub end north (the end the doc calls 'stub'); dark
+                    (0, 1),
+                    0.1,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (0, 0),
+                    },
+                ],
+                [  # MP82.4 to MP83.9: to the destroyed siding
+                    (0, 0),
+                    0.283663,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "join": {"left": "switch", "right": "stub"},
+                    },
+                ],
+                [  # MP83.9 to MP84.2: destroyed siding, right: disconnected siding with stub ends both ends (per Metaladon; length 0.1 assumed); dark
+                    (0, 1),
+                    0.1,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "join": {"left": "switch", "right": "stub"},
+                        "signaling": (0, 0),
+                    },
+                ],
+                [  # MP84.2 to MP89.7: to Tisdall
+                    (0, 0),
+                    0.077363,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "join": {"left": "switch", "right": "stub"},
+                    },
+                ],
+                [  # MP89.7 to MP90.5: Tisdall siding, right
+                    (0, 1),
+                    0.22,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP90.5 to MP90.7: Tisdall MOW tie track, right (dark)
+                    (0, 2),
+                    0.07,
+                    {
+                        "min_radius": 2,
+                        "min_grade": 1,
+                        "max_grade": 2,
+                        "signaling": (0, 1),
+                    },
+                ],
+                [  # MP90.7 to MP91.1: Tisdall siding, right
+                    (0, 1),
+                    0.11,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+                [  # MP91.1 to MP94.8: Tisdall to Pemberton
+                    (0, 0),
+                    0.190828,
+                    {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+                ],
+            ],
+            [],  # Warps (unimplemented)
+            [0],  # Rollback (why is this zero?)
+            [12],  # Candidate Count
+        )
+
     # 2nd number is distance in miles, will keep going until it's over this value
     # 3rd number is minumum radius, 1 = 3072
     # 4th number is minimum grade level, in this case 0 is level
@@ -203,9 +411,9 @@ def main():
     # Needs the props and the track library. Leaves signal entities and the lua files. Safe to comment out.
     # Blocks, signals, and the three Trakpak3 lua files. Off when
     # abs_signalling_enabled is false.
-    """with tools.stage("ABS signalling"):
+    with tools.stage("ABS signalling"):
         map_name = output_vmf[:-4]
-        signalling.apply(map_name)"""
+        signalling.apply(map_name)
 
     # Needs staged ground hints. Leaves them on the track sample. Safe to skip.
     # takes staged building foundation points and makes them ignore sector creation while still being a part of sectors
