@@ -1,4 +1,4 @@
-import random, math, time
+import random, math, time, threading
 from railmancer import tools, track, lines, vmfpy
 from railmancer import cfg as TEST
 from scipy.spatial import distance
@@ -39,6 +39,7 @@ def _fresh_stats():
         "farthest": 0.0,
         "reject_reasons": {"border": 0, "height": 0, "other": 0},
         "trouble": {},
+        "halted": 0,
     }
 
 
@@ -63,6 +64,41 @@ REJECTIONS_PER_REWIND_BLOCK = 1000
 _TROUBLE_BIN = 15840.0
 
 _last_reject_reason = "other"
+
+# IDE halt. Set while a search is running so F8 / the Halt button can
+# stop the pass the same way the attempt cap does: keep the longest stub
+# and let the later stages write the partial VMF.
+_halt_event = threading.Event()
+_halt_pump = None
+_in_variation_loop = False
+
+
+def request_halt():
+
+    _halt_event.set()
+
+
+def halt_requested():
+
+    return _halt_event.is_set()
+
+
+def clear_halt():
+
+    _halt_event.clear()
+
+
+def set_halt_pump(callback):
+
+    global _halt_pump
+    _halt_pump = callback
+
+
+def _pump_halt():
+
+    callback = _halt_pump
+    if callback is not None:
+        callback()
 
 
 def _pos_key(node):
@@ -94,6 +130,7 @@ def reset_session():
 
     global HeightTable, search_stats, debug_overall_count, logLength
     global _border_override, _initialized, _search_ran, _last_reject_reason
+    global _halt_pump, _in_variation_loop
 
     HeightTable = {}
     _border_override = None
@@ -103,6 +140,9 @@ def reset_session():
     _initialized = False
     _search_ran = False
     _last_reject_reason = "other"
+    clear_halt()
+    _halt_pump = None
+    _in_variation_loop = False
 
 
 def ensure_initialized():
@@ -136,10 +176,16 @@ def announce_incomplete():
         )
     else:
         kind = "STUCK"
-        reason = (
-            "Hit the attempt limit while still searching. "
-            "The file is only the longest stub, not a finished mainline."
-        )
+        if search_stats.get("halted") or halt_requested():
+            reason = (
+                "Halted while still searching. "
+                "The file is only the longest stub, not a finished mainline."
+            )
+        else:
+            reason = (
+                "Hit the attempt limit while still searching. "
+                "The file is only the longest stub, not a finished mainline."
+            )
     line = "!" * 72
     print(f"\n{line}\nTRACKHAMMER {kind} at {miles} miles. {reason}\n{line}\n")
 
@@ -848,6 +894,10 @@ def generation_process(
     global debug_overall_count, logLength, search_stats, _search_ran
 
     # The attempt limit is per search. A previous call must not spend it.
+    # Tests call this directly, so a leftover halt from an earlier search
+    # is cleared here. The variation loop keeps a halt so later pairs stop.
+    if not _in_variation_loop:
+        clear_halt()
     _search_ran = True
     debug_overall_count = 0
     search_stats = _fresh_stats()
@@ -1321,6 +1371,25 @@ def generation_process(
         seal_written_blocks(steps, longest_fail)
         return longest_fail
 
+    def _keep_partial(halted=False):
+
+        # Same stub the attempt cap keeps: longest route so far, then the
+        # later stages write that partial mainline into the VMF.
+        report = longest_fail if longest_fail else steps
+        reached = 0 if not report else round(tools.miles(report[-1]["length"]), 3)
+        print(
+            "Longest usable section loaded: ",
+            reached,
+        )
+        search_stats["stuck"] = 1
+        if halted:
+            search_stats["halted"] = 1
+        _remember(report)
+        announce_incomplete()
+        print_travel_summary()
+        seal_written_blocks(steps, report)
+        return report
+
     # START OF PROCESS
     steps = new_step(start_node, 0, cumulative_track_profile[0], 0, [], "", True)
 
@@ -1328,7 +1397,10 @@ def generation_process(
         len(steps) > 0
         and not _route_finished(steps[-1])
         and debug_overall_count < debug_maximum_count
+        and not halt_requested()
     ):
+
+        _pump_halt()
 
         blocks_current_step_index = update_blocks(
             steps,
@@ -1362,21 +1434,12 @@ def generation_process(
             return _die()
 
     # if the process has concluded:
-    if debug_overall_count >= debug_maximum_count:
+    finished = len(steps) > 0 and _route_finished(steps[-1])
+    if not finished and (
+        halt_requested() or debug_overall_count >= debug_maximum_count
+    ):
 
-        report = longest_fail if longest_fail else steps
-        reached = 0 if not report else round(tools.miles(report[-1]["length"]), 3)
-        print(
-            "Longest usable section loaded: ",
-            reached,
-        )
-        search_stats["stuck"] = 1
-        _remember(report)
-        announce_incomplete()
-        print_travel_summary()
-        seal_written_blocks(steps, report)
-
-        return report
+        return _keep_partial(halted=halt_requested())
 
     sec = tools.stopwatch_click(
         "trackhammer",
@@ -1407,6 +1470,8 @@ def normalize_variations(rollbacks, candidates):
 
 def create_rail_path(start_node, cumulative_track_profile, rollbacks=None, candidates=None):
 
+    global _in_variation_loop
+
     ensure_initialized()
     tools.stopwatch_click("trackhammer")
 
@@ -1424,16 +1489,27 @@ def create_rail_path(start_node, cumulative_track_profile, rollbacks=None, candi
     random.shuffle(rollbacks)
     random.shuffle(candidates)
 
-    for backtrack_distance in rollbacks:
+    steps_found = []
+    _in_variation_loop = True
+    try:
+        for backtrack_distance in rollbacks:
 
-        for candidates_to_generate in candidates:
+            for candidates_to_generate in candidates:
 
-            steps_found = generation_process(
-                start_node,
-                cumulative_track_profile,
-                backtrack_distance,
-                candidates_to_generate,
-            )
+                if halt_requested():
+                    break
+
+                steps_found = generation_process(
+                    start_node,
+                    cumulative_track_profile,
+                    backtrack_distance,
+                    candidates_to_generate,
+                )
+            else:
+                continue
+            break
+    finally:
+        _in_variation_loop = False
 
     tools.stopwatch_click("submodule", "Track path complete")
     return steps_found
@@ -1476,12 +1552,16 @@ def generate_mainline(
         start_node,
     )
 
-    steps_found = create_rail_path(
-        start_node,
-        cumulative_track_profile,
-        rollbacks=rollbacks,
-        candidates=candidates,
-    )
+    from railmancer import halt_ui
+
+    clear_halt()
+    with halt_ui.watching():
+        steps_found = create_rail_path(
+            start_node,
+            cumulative_track_profile,
+            rollbacks=rollbacks,
+            candidates=candidates,
+        )
 
     display_blocks_in_vmf()
 

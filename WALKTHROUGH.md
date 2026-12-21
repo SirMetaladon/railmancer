@@ -38,6 +38,8 @@ If the TrakPak folder is missing or has no pieces, the run uses `data/trakpak3_m
 
 Open `railmancer.py` and run it. The file prints the input path, the output folder, which track library it used, and a one-line summary at the end.
 
+While Trackhammer is searching, press **F8** or use the Halt (F8) button on the Trackhammer window. That stops further tries the same way the attempt cap does, then the run keeps going and writes the partial VMF. F8 does nothing when Trackhammer is not running.
+
 `tools.reset_shared_state()` at the top clears lines, sectors, entities, and track caches so a second run in the same session does not reuse the first. Leave that call in.
 
 Starts, the run list, and `Warps` are plain Python next to `generate_mainline`. `HammerRollbacks` and `HammerCandidates` are the old search variations. `[0]` and `[12]` is the normal search. Add numbers to try more pairs; each pair runs, and the last result is the one written. The 3500-unit block standoff stays in `config.json`.
