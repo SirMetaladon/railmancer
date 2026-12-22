@@ -399,7 +399,7 @@ def main():
             [0],  # Rollback (why is this zero?)
             [12],  # Candidate Count
         )"""
-
+    """
     # Needs the track library and the block table. Leaves mainline props, curves, and uncollapsed mileposts.
     with tools.stage("Generating the mainline"):
         trackhammer.generate_mainline(
@@ -551,7 +551,7 @@ def main():
                     {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
             ],
-        )
+        )"""
 
     # 2nd number is distance in miles, will keep going until it's over this value
     # 3rd number is minumum radius, 1 = 3072
@@ -586,7 +586,7 @@ def main():
     """with tools.stage("ABS signalling"):
         map_name = output_vmf[:-4]
         signalling.apply(map_name)"""
-    """
+
     # Needs staged ground hints. Leaves them on the track sample. Safe to skip.
     # takes staged building foundation points and makes them ignore sector creation while still being a part of sectors
     with tools.stage("Inserting staged points"):
@@ -606,7 +606,7 @@ def main():
     # sector-size change can be compared on the next run.
     with tools.stage("Measuring wall clearance"):
         sectors.report_wall_clearance()
-    
+
     # Needs sectors and the track sample. Leaves a point tree on each sector. The carve uses it.
     # Takes points and puts them in buckets for sector processing.
     with tools.stage("Assigning points to sectors"):
@@ -657,7 +657,7 @@ def main():
         compile.scatter_placables()
 
     with tools.stage("Adding the light"):
-        vmfpy.add_light_environment()"""
+        vmfpy.add_light_environment()
 
     # Needs the fitted sectors. Leaves shed brushes. Safe to comment out.
     # Sheds sit in columns the fitted sectors left open, including stacked
