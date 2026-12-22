@@ -177,7 +177,7 @@ Emits `snagroar.lua` with 16 rules, `278 Clear` through `292 Stop`:
 
 `278 Clear`, `279 Advance Approach`, `280 Approach Limited`, `281 Approach Medium`, `282 Approach Slow`, `283 Approach`, `284 Limited Clear`, `285 Limited Approach`, `286 Medium Clear`, `287 Medium Approach`, `288 Slow Clear`, `289 Slow Approach`, `290a Restricting`, `290b Grade Signal`, `291 Stop And Proceed`, `292 Stop`.
 
-Every mast always stacks 3 centered heads: top `tp3_signal_master` sigtype `cl_high_l3`, then `slave_1` and `slave_2` as `tp3_signal_slave`. The master is connected to those two slaves. Each slave copies its aspect from the master. Zero side stagger. Three centered `bracket_1_single` props.
+Every mast always stacks 3 heads with zero side stagger: top `tp3_signal_master` sigtype `cl_high_l3`, then `slave_1` and `slave_2` as `tp3_signal_slave`. The master is connected to those two slaves. Each slave copies its aspect from the master. One `bracket_1_triple` prop sits on the mast center at `z_mast + 160`. Each head sits `HEAD_AHEAD` (16) forward along the facing vector `(cos(yaw), sin(yaw))`, at `z_mast + 168`, `z_mast + 112`, and `z_mast + 56`.
 
 Paths carry switchlists (`false` main, `true` diverging) and speeds:
 
@@ -217,4 +217,3 @@ As of Dec 20:
 - Possible mainline cantilever fallback under `"snagroar"` if mainline tracks fall back to dwarfs. A CROR dwarf is one `dwarf_rygl` and cannot show the three-lamp speed aspects.
 - Absorbed short plain joints: after a short signaled stretch merges, check the remaining lone lunar into the dark.
 - Extra dwarf check on older maps, for heads placed before the PR #51 warn-and-keep rule.
-- Dec 20: evaluate using a single triple bracket model instead of three `bracket_1_single` props on CROR (`snagroar`) 3-head masts.
