@@ -43,7 +43,7 @@ class SettingsTests(unittest.TestCase):
 
         self.assertEqual(
             settings.get("vmf_output_dir"),
-            "C:/Users/Metaladon/Desktop/Model Data/VMFS/railmancer",
+            "C:/Users/Metaladon/Desktop/railmancer vmfs",
         )
         self.assertTrue(settings.get("track_library").endswith("trakpak3_rsg"))
         self.assertEqual(settings.get("vmf_input"), "vmf inputs/gm_cascadia.vmf")

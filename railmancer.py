@@ -59,7 +59,7 @@ def main():
 
     Vancouver_Start = [(7568, 3552, -14040), "0fw", -90, False]
     Squamish_Start = [(-15448, 2760, -7044), "0fw", -90, False]
-    Pemberton_Start = [(-10216, 992, -1784), "0fw", -90, False]
+    Pemberton_Start = [(-10216, 992, -1784 + 500), "0fw", -90, False]
     Lillooet_SB_Start = [(-9760, 14560, 12780), "0fw", 180, False]
     # Each run is (tracks left, tracks right), miles, parameters.
     # "signaling": (left, right) is how many tracks out from the core get

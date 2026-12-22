@@ -25,7 +25,7 @@ DEFAULTS = {
         "garrysmod/addons/trakpak/models/trakpak3_rsg"
     ),
     "vmf_input": "vmf inputs/gm_cascadia.vmf",
-    "vmf_output_dir": "C:/Users/Metaladon/Desktop/Model Data/VMFS/railmancer",
+    "vmf_output_dir": "C:/Users/Metaladon/Desktop/railmancer vmfs",
     "switchstands_track_library": (
         "C:/Program Files (x86)/Steam/steamapps/common/"
         "Source SDK Base 2013 Singleplayer/ep2/custom/trakpak/models/trakpak3_rsg"

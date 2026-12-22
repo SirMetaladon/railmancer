@@ -9,7 +9,6 @@ from contextlib import redirect_stderr, redirect_stdout
 
 from railmancer import cfg, parser, track, vmfpy
 
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(ROOT, "railmancer", "config.json")
 
@@ -37,7 +36,9 @@ class FailureMessageTests(unittest.TestCase):
         try:
             sink = io.StringIO()
             with redirect_stdout(sink):
-                track.build_track_library("/no/such/trakpak/models/trakpak3_rsg", ".mdl")
+                track.build_track_library(
+                    "/no/such/trakpak/models/trakpak3_rsg", ".mdl"
+                )
             text = sink.getvalue()
             self.assertIn("TRACK LIBRARY", text)
             self.assertIn("built-in library", text)
