@@ -319,7 +319,8 @@ class PreserveVmfTests(unittest.TestCase):
         self.assertTrue(lines.staged_points)
 
         # visgroupshown 0 is not flipped, and hidden wrappers stay hidden.
-        self.assertEqual(output.count('"visgroupshown" "0"'), shown_zero_before)
+        # The new Blocks solid is written hidden, so it adds one more.
+        self.assertEqual(output.count('"visgroupshown" "0"'), shown_zero_before + 1)
         self.assertIn('"targetname" "keep_unshown"', output)
         blocks = vmfparse.parse_blocks(output)
         top_hidden = [
@@ -439,6 +440,8 @@ class PreserveVmfTests(unittest.TestCase):
             if block.name == "solid" and "RAILMANCER_BLOCK_TEX" in _block_text(output, block)
         )
         self.assertIn(f'"visgroupid" "{blocks_id}"', block_solid)
+        self.assertIn('"visgroupshown" "0"', block_solid)
+        self.assertIn('"visgroupautoshown" "0"', block_solid)
         self.assertNotIn(f'"visgroupid" "{original_id}"', block_solid)
         disp = next(
             _block_text(output, block)

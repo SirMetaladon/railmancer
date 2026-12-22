@@ -6,10 +6,13 @@ homebrew Block Occupancy Signaling System; ``abs`` is an alias. ``snagroar``
 placement, and lua writing stay shared.
 
 Signaled track is every trackhammer prop (logical visgroup 23, New Track)
-plus handmade props in a Hammer visgroup named ``signaled``. A visgroup
-named ``interlocking`` is signaled too, and each connected set of those
-pieces is one interlocking. Railmancer does not create either group.
-Hidden track is already left out of the import.
+plus handmade props in a Hammer visgroup named ``signaled``. Trackhammer
+writes signaled props into that visgroup, creating it when the input map
+does not already have one. A generated parallel marked unsignaled stays
+out of ``signaled``. A visgroup named ``interlocking`` is signaled too,
+and each connected set of those pieces is one interlocking. Railmancer
+does not create ``interlocking``. Hidden track is already left out of
+the import.
 
 One signal system covers every site: each signaled switch, and each joint
 where signaled track meets unsignaled track. Sites joined by signaled

@@ -559,6 +559,7 @@ def _place_layout(
                 direction,
                 heading,
                 _ladder_signaled(track_index, incoming, outgoing, signaling),
+                int(track_index) == 0,
             )
 
 
@@ -650,6 +651,9 @@ def _mark_switches(
         yaw = heading + 180 if reverse else heading
         position = _station(origin, direction, heading, origin_s, switch["track"])
         lever_id = parser.get_lever()
+        signaled = _ladder_signaled(
+            switch["track"], incoming, outgoing, signaling
+        )
         vmfpy.add_entity(
             {
                 "classname": "tp3_switch",
@@ -658,8 +662,9 @@ def _mark_switches(
                 "mdl": spec["mn"],
                 "visgroup": "23",
                 "lever": lever_id,
-                "signaled": _ladder_signaled(
-                    switch["track"], incoming, outgoing, signaling
+                "signaled": signaled,
+                "extra_visgroups": track.extra_track_visgroups(
+                    signaled, int(switch["track"]) == 0
                 ),
             }
         )

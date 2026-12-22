@@ -689,7 +689,17 @@ def add_lines_from_track(pos, track_objects, heading, source=None, owner=None):
         )
 
 
-def write_track(model, pos, yaw, signaled=True):
+def extra_track_visgroups(signaled=True, mainline=False):
+
+    extra = []
+    if signaled:
+        extra.append(vmfpy.VISGROUP_SIGNALED)
+    if mainline:
+        extra.append(vmfpy.VISGROUP_MILEPOST_PATH)
+    return extra
+
+
+def write_track(model, pos, yaw, signaled=True, mainline=False):
 
     add_lines_from_track(pos, track_model_library[model], yaw, lines.SOURCE_TRACKHAMMER)
 
@@ -701,6 +711,7 @@ def write_track(model, pos, yaw, signaled=True):
             "visgroup": "23",
             # False keeps the prop as new track but outside the ABS network.
             "signaled": bool(signaled),
+            "extra_visgroups": extra_track_visgroups(signaled, mainline),
         }
     )
 
@@ -932,7 +943,9 @@ def _as_track_length(distance):
     return nearest
 
 
-def create_straight(StartPosition, Distance, Direction, Heading, signaled=True):
+def create_straight(
+    StartPosition, Distance, Direction, Heading, signaled=True, mainline=False
+):
 
     Distance = _as_track_length(Distance)
 
@@ -952,6 +965,7 @@ def create_straight(StartPosition, Distance, Direction, Heading, signaled=True):
                 final_position,
                 prop_yaw,
                 signaled,
+                mainline,
             )
 
 
@@ -989,11 +1003,12 @@ def _place_reversed_piece(model, prev_node, new_node, yaw, track_mode, bounds=No
         mesh_end = updated_position(entrance, move_in_trackspace(gap_in, d_in), h_in)
         model_pos = np.subtract(mesh_end, tools.rot_orth(mesh, yaw))
         on = index_signaled(track, bounds)
-        write_track(model, model_pos, yaw, on)
+        mainline = int(track) == 0
+        write_track(model, model_pos, yaw, on, mainline)
         if gap_in > 0:
-            create_straight(entrance, gap_in, d_in, h_in, on)
+            create_straight(entrance, gap_in, d_in, h_in, on, mainline)
         if gap_out > 0:
-            create_straight(model_pos, gap_out, d_out, h_out, on)
+            create_straight(model_pos, gap_out, d_out, h_out, on, mainline)
 
 
 def write_track_from_trackhammer_steps(steps):
@@ -1023,6 +1038,7 @@ def write_track_from_trackhammer_steps(steps):
                     prev_node[1],
                     prev_node[2],
                     index_signaled(track_index, bounds),
+                    int(track_index) == 0,
                 )
             prev_node = new_node
             prev_run = step["current_run"]
@@ -1142,7 +1158,8 @@ def write_track_from_trackhammer_steps(steps):
             final_move = move_in_trackspace(fore_aft, Direction, track)
             curve_pos = updated_position(base_pos_of_section, final_move, step_heading)
             on = index_signaled(track, bounds)
-            write_track(model, curve_pos, Heading, on)
+            mainline = int(track) == 0
+            write_track(model, curve_pos, Heading, on, mainline)
 
             if fore_aft > 0:
                 station = updated_position(
@@ -1150,11 +1167,11 @@ def write_track_from_trackhammer_steps(steps):
                     move_in_trackspace(0, Direction, track),
                     step_heading,
                 )
-                create_straight(station, fore_aft, Direction, step_heading, on)
+                create_straight(station, fore_aft, Direction, step_heading, on, mainline)
 
             if rear > 0:
                 curve_end = np.add(curve_pos, tools.rot_orth(piece["Move"], Heading))
-                create_straight(curve_end, rear, far_direction, join_heading, on)
+                create_straight(curve_end, rear, far_direction, join_heading, on, mainline)
 
         prev_node = new_node
         prev_run = step["current_run"]

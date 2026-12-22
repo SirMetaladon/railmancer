@@ -181,6 +181,7 @@ def brush(Brush: list, group_id=None):
 
     VisgroupData = ""
     GroupLine = ""
+    VisgroupShown = "1"
     if group_id:
         GroupLine = f'\n            "groupid" "{group_id}"'
     if len(Brush) > 9:
@@ -188,6 +189,9 @@ def brush(Brush: list, group_id=None):
         VisgroupData = (
             f'\n                    "visgroupid" "{resolve_visgroup(Brush[9])}"'
         )
+        # Trackhammer block solids stay in Blocks and open hidden in Hammer.
+        if str(Brush[9]) == VISGROUP_BLOCKS:
+            VisgroupShown = "0"
     elif Brush[6] in _TERRAIN_BRUSH_KINDS:
         # Floors, ceilings, sky walls, displacements, visclusters.
         VisgroupData = (
@@ -330,8 +334,8 @@ def brush(Brush: list, group_id=None):
         editor
         {{
             "color" "150 150 160"{GroupLine}
-            "visgroupshown" "1"
-            "visgroupautoshown" "1"{VisgroupData}
+            "visgroupshown" "{VisgroupShown}"
+            "visgroupautoshown" "{VisgroupShown}"{VisgroupData}
         }}
     }}"""
 
@@ -356,10 +360,18 @@ def _entity_visgroup_data(ent):
     raw = ent.get("visgroups")
     if raw:
         ids = [str(item) for item in raw]
-    elif ent.get("visgroup"):
-        ids = [resolve_visgroup(ent.get("visgroup"))]
     else:
-        return ""
+        ids = []
+        if ent.get("visgroup"):
+            ids.append(resolve_visgroup(ent.get("visgroup")))
+        # Generated Trackhammer props keep New Track and may also join
+        # named groups such as signaled and milepost path.
+        for item in ent.get("extra_visgroups") or []:
+            vis_id = resolve_visgroup(item)
+            if vis_id not in ids:
+                ids.append(vis_id)
+        if not ids:
+            return ""
     return "".join(f'\n                    "visgroupid" "{vis_id}"' for vis_id in ids)
 
 
@@ -923,6 +935,13 @@ SIGNALS_VISGROUP_NAME = "Signals"
 # without adopting its shed track.
 VISGROUP_SHEDS = "33"
 SHEDS_VISGROUP_NAME = "Sheds"
+# Handmade maps already use these names. Trackhammer joins them, and the
+# writer reuses an input group with the same name instead of making a second.
+VISGROUP_SIGNALED = "34"
+SIGNALED_VISGROUP_NAME = "signaled"
+VISGROUP_MILEPOST_PATH = "35"
+MILEPOST_PATH_VISGROUP_NAME = "milepost path"
+_REUSE_VISGROUP_NAMES = (SIGNALED_VISGROUP_NAME, MILEPOST_PATH_VISGROUP_NAME)
 
 # (logical id, Hammer name, parent name or None). Order is the allocation
 # order and the order they are written under the parent.
@@ -942,6 +961,8 @@ _VISGROUP_SPECS = (
     # The writer nests this under Railmancer because of its parent, not its place in the list.
     (VISGROUP_MARKERS, "Markers", "Railmancer", "255 180 40"),
     (VISGROUP_SIGNALS, "Signals", "Railmancer", "220 60 60"),
+    (VISGROUP_SIGNALED, "signaled", "Railmancer", "80 180 80"),
+    (VISGROUP_MILEPOST_PATH, "milepost path", "Railmancer", "255 180 40"),
 )
 
 # Sector shells and displacements. Pathfinding cubes pass visgroup 24
@@ -957,7 +978,14 @@ class _BaseMap:
     """The input VMF, the track-entity spans to drop, and allocated ids."""
 
     def __init__(
-        self, text, consumed_spans, max_id, max_visgroupid, visible_light, vis_ids
+        self,
+        text,
+        consumed_spans,
+        max_id,
+        max_visgroupid,
+        visible_light,
+        vis_ids,
+        reused_visgroups=None,
     ):
         self.text = text
         self.consumed_spans = consumed_spans
@@ -965,6 +993,7 @@ class _BaseMap:
         self.max_visgroupid = max_visgroupid
         self.visible_light = visible_light
         self.vis_ids = vis_ids
+        self.reused_visgroups = set(reused_visgroups or ())
 
 
 def clear_base_map():
@@ -1037,8 +1066,15 @@ def set_base_map(text, consumed_spans):
     blocks = vmfparse.parse_blocks(text)
     max_visgroupid = _max_quoted_int(text, "visgroupid")
     vis_ids = {}
+    reused_visgroups = set()
     next_vis = max_visgroupid + 1
-    for logical, _name, _parent, _color in _VISGROUP_SPECS:
+    for logical, name, _parent, _color in _VISGROUP_SPECS:
+        if name in _REUSE_VISGROUP_NAMES:
+            existing = vmfparse.visgroup_ids_named(text, name)
+            if existing:
+                vis_ids[logical] = sorted(existing, key=int)[0]
+                reused_visgroups.add(logical)
+                continue
         vis_ids[logical] = str(next_vis)
         next_vis += 1
 
@@ -1049,6 +1085,7 @@ def set_base_map(text, consumed_spans):
         max_visgroupid=max_visgroupid,
         visible_light=_visible_light_environment(text, blocks),
         vis_ids=vis_ids,
+        reused_visgroups=reused_visgroups,
     )
 
 
@@ -1065,14 +1102,17 @@ def _visgroup_block(name, vis_id, children="", indent="        ", color="234 131
     )
 
 
-def _format_visgroup_tree(id_of, include_original):
+def _format_visgroup_tree(id_of, include_original, skip_logical=None):
 
     # Children are nested inside Railmancer so one checkbox hides everything
     # this run added. Original is a sibling: preserved input objects join it
     # by an extra visgroupid line, and Railmancer's own objects do not.
+    skip_logical = skip_logical or set()
     children = ""
     for logical, name, parent, color in _VISGROUP_SPECS:
         if parent != "Railmancer":
+            continue
+        if logical in skip_logical:
             continue
         children += _visgroup_block(
             name, id_of[logical], indent="            ", color=color
@@ -1597,7 +1637,11 @@ def _splice_base(brush_string, group_string, entity_string):
         _visgroup_insert(
             text,
             blocks,
-            _format_visgroup_tree(base_map.vis_ids, include_original=True),
+            _format_visgroup_tree(
+                base_map.vis_ids,
+                include_original=True,
+                skip_logical=base_map.reused_visgroups,
+            ),
         )
     )
 
