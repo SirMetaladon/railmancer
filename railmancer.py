@@ -592,7 +592,7 @@ def main():
     # abs_signalling_enabled is false.
     """with tools.stage("ABS signalling"):
         map_name = output_vmf[:-4]
-        signalling.apply(map_name)"""
+        signalling.apply(map_name)
 
     # Needs staged ground hints. Leaves them on the track sample. Safe to skip.
     # takes staged building foundation points and makes them ignore sector creation while still being a part of sectors
@@ -676,7 +676,7 @@ def main():
     # ones. Their track is visgrouped so the next import does not adopt it.
     if cfg.get("build_sheds_enabled"):
         with tools.stage("Building sheds"):
-            build_sheds.apply()
+            build_sheds.apply()"""
 
     # Needs the brushes and entities left above. Leaves the VMF file.
     # Compile brush, entity, and brushentity data into a VMF text file and save.
