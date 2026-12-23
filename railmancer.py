@@ -400,7 +400,7 @@ def main():
             [0],  # Rollback (why is this zero?)
             [12],  # Candidate Count
         )"""
-
+    """
     # Needs the track library and the block table. Leaves mainline props, curves, and uncollapsed mileposts.
     with tools.stage("Generating the mainline"):
         trackhammer.generate_mainline(
@@ -552,7 +552,7 @@ def main():
                     {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
             ],
-        )
+        )"""
 
     # 2nd number is distance in miles, will keep going until it's over this value
     # 3rd number is minumum radius, 1 = 3072
@@ -590,7 +590,7 @@ def main():
     # Needs the props and the track library. Leaves signal entities and the lua files. Safe to comment out.
     # Blocks, signals, and the three Trakpak3 lua files. Off when
     # abs_signalling_enabled is false.
-    """with tools.stage("ABS signalling"):
+    with tools.stage("ABS signalling"):
         map_name = output_vmf[:-4]
         signalling.apply(map_name)
 
@@ -676,7 +676,7 @@ def main():
     # ones. Their track is visgrouped so the next import does not adopt it.
     if cfg.get("build_sheds_enabled"):
         with tools.stage("Building sheds"):
-            build_sheds.apply()"""
+            build_sheds.apply()
 
     # Needs the brushes and entities left above. Leaves the VMF file.
     # Compile brush, entity, and brushentity data into a VMF text file and save.

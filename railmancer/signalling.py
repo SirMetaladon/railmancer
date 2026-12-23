@@ -109,7 +109,7 @@ ASPECT_YELLOW = "Yellow"
 ASPECT_LUNAR = "Lunar"
 ASPECT_RED = "Red"
 
-SIGNAL_MODEL = "models/trakpak3_us/signals/colorlight/rx.mdl"
+SIGNAL_MODEL = "models/trakpak3_us/signals/searchlight/searchlight.mdl"
 SNAGROAR_DWARF_MODEL = "models/trakpak3_us/signals/colorlight/dwarf_rygl.mdl"
 MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl"
 BRACKET_SINGLE = "models/trakpak3_us/signals/generic/bracket_1_single.mdl"
@@ -378,7 +378,9 @@ def collect_pieces(props, library, signaled_ids, interlocking_ids=None):
         if routes is None and plain is None:
             continue
         manual = _in_visgroups(prop, interlocking_ids or set())
-        piece = _make_piece(prop, routes, plain, _is_signaled(prop, signaled_ids) or manual)
+        piece = _make_piece(
+            prop, routes, plain, _is_signaled(prop, signaled_ids) or manual
+        )
         if piece:
             piece["manual_interlock"] = manual
             pieces.append(piece)
@@ -471,7 +473,9 @@ def _compile_network(pieces, system):
             "Nodes": ids,
             "Skips": skips,
         }
-    switch_names = {piece["lever"] for piece in pieces if piece["switch"] and piece["lever"]}
+    switch_names = {
+        piece["lever"] for piece in pieces if piece["switch"] and piece["lever"]
+    }
     entities, brushes = _entities(blocks, signals, system)
     result = {
         "blocks": blocks,
@@ -532,7 +536,9 @@ def write_files(root, map_name, result):
     """``lua/trakpak3/nodes``, ``pathconfig``, and ``signalsystems/<map>``."""
 
     paths = output_paths(root, map_name, result.get("signal_system"))
-    _dump(paths["nodes"], {"NodeList": result["nodes"], "NodeChainList": result["chains"]})
+    _dump(
+        paths["nodes"], {"NodeList": result["nodes"], "NodeChainList": result["chains"]}
+    )
     _dump(paths["paths"], _path_document(result["paths"]))
     _dump(paths["system"], signal_system(result.get("signal_system")))
     return paths
@@ -651,7 +657,9 @@ def _logic_graph():
         }
 
     def branch(kind, parent, nxt):
-        icon = "icon16/monitor_add.png" if kind == "THEN" else "icon16/monitor_delete.png"
+        icon = (
+            "icon16/monitor_add.png" if kind == "THEN" else "icon16/monitor_delete.png"
+        )
         return {
             "icon": icon,
             "nextnode": float(nxt),
@@ -856,7 +864,12 @@ def _snagroar_system():
         },
         "func_text": _snagroar_func_text(),
         "rules": [
-            {"name": "292 Stop", "speed": "STOP/DANGER", "description": "Stop.", "color": "Red"},
+            {
+                "name": "292 Stop",
+                "speed": "STOP/DANGER",
+                "description": "Stop.",
+                "color": "Red",
+            },
             {
                 "name": "291 Stop And Proceed",
                 "speed": "RESTRICTED",
@@ -941,7 +954,12 @@ def _snagroar_system():
                 "description": "Next signal is Approach. Proceed.",
                 "color": "Green",
             },
-            {"name": "278 Clear", "speed": "FULL", "description": "Proceed.", "color": "Green"},
+            {
+                "name": "278 Clear",
+                "speed": "FULL",
+                "description": "Proceed.",
+                "color": "Green",
+            },
         ],
     }
 
@@ -1162,7 +1180,9 @@ def _chain_ids(node_id, positions, skips):
         if kept and ident == kept[-1]:
             continue
         if kept:
-            kept_flags.append(bool(flags[index - 1]) if index - 1 < len(flags) else False)
+            kept_flags.append(
+                bool(flags[index - 1]) if index - 1 < len(flags) else False
+            )
         kept.append(ident)
     if len(kept) < 2 and kept:
         kept.append(kept[0])
@@ -1555,7 +1575,9 @@ def _branch_switch(
     # that runs back to the main, and taking it folds the feeler onto track
     # the walk already left. Arriving at the tail still opens both legs.
     if arrived_leg in (1, 2):
-        return _through_tail(pieces, switch, arrived_leg, budget, seen, beyond, inset, fresh)
+        return _through_tail(
+            pieces, switch, arrived_leg, budget, seen, beyond, inset, fresh
+        )
     base = _snap_point(switch["positions"][0])
     legs = []
     for leg in (1, 2):
@@ -1570,7 +1592,13 @@ def _branch_switch(
             extra, extra_skips = ([], [])
             if beyond:
                 extra, extra_skips = _walk_dark(
-                    pieces, switch["ends"][leg], None, budget, leg_seen, leg_inset, fresh
+                    pieces,
+                    switch["ends"][leg],
+                    None,
+                    budget,
+                    leg_seen,
+                    leg_inset,
+                    fresh,
                 )
             legs.append((extra, extra_skips))
             continue
@@ -1592,7 +1620,9 @@ def _branch_switch(
     return _toe_skip_tree(base, legs)
 
 
-def _through_tail(pieces, switch, arrived_leg, budget, seen, beyond, inset=0.0, fresh=False):
+def _through_tail(
+    pieces, switch, arrived_leg, budget, seen, beyond, inset=0.0, fresh=False
+):
 
     points = _leg_polyline(switch, arrived_leg)[0]
     points = list(reversed(points))
@@ -1864,7 +1894,9 @@ def _block_from_chain(pieces, chain, switch_at):
     start_key = pieces[first_index]["ends"][first_enter]
     finish_key = pieces[last_index]["ends"][finish_which]
     ends = [
-        _end_record(nodes[0], into_start, start_key, switch_at, (first_index, first_enter)),
+        _end_record(
+            nodes[0], into_start, start_key, switch_at, (first_index, first_enter)
+        ),
         _end_record(
             nodes[-1],
             into_finish,
@@ -2179,7 +2211,14 @@ def _geometry(model, library):
     lowered = model.lower()
     if not any(
         part in lowered
-        for part in ("/arcs/", "/straights/", "/banked/", "/switches/", "/bends/", "/trackends/")
+        for part in (
+            "/arcs/",
+            "/straights/",
+            "/banked/",
+            "/switches/",
+            "/bends/",
+            "/trackends/",
+        )
     ):
         if "/" in model:
             return None
@@ -2192,7 +2231,9 @@ def _geometry(model, library):
 def _routes_of(data):
 
     if isinstance(data, list):
-        if len(data) >= 2 and all(isinstance(item, dict) and "Move" in item for item in data[:2]):
+        if len(data) >= 2 and all(
+            isinstance(item, dict) and "Move" in item for item in data[:2]
+        ):
             return data[:2]
         return None
     if not isinstance(data, dict):
@@ -2422,7 +2463,9 @@ def _build_interlockings(pieces, blocks):
             union(sites[0], other)
         internal.add(bi)
 
-    manual = [index for index, piece in enumerate(pieces) if piece.get("manual_interlock")]
+    manual = [
+        index for index, piece in enumerate(pieces) if piece.get("manual_interlock")
+    ]
     seen = set()
     manual_comps = []
     for start in manual:
@@ -2515,7 +2558,9 @@ def _build_interlockings(pieces, blocks):
         root = find(("jn", bi, ei))
         if root in used:
             continue
-        groups.append({"switches": set(), "pieces": set(), "joints": [(blocks[bi], ei)]})
+        groups.append(
+            {"switches": set(), "pieces": set(), "joints": [(blocks[bi], ei)]}
+        )
         used.add(root)
     return groups, internal
 
@@ -2641,17 +2686,29 @@ def _plant_heads(pieces, blocks, group, feelers):
             cross = travel[0] * delta[1] - travel[1] * delta[0]
             dot = travel[0] * delta[0] + travel[1] * delta[1]
             route = dict(route)
-            route["angle"] = math.degrees(math.atan2(cross, dot)) if _dist((0, 0), delta) > 1 else 0.0
+            route["angle"] = (
+                math.degrees(math.atan2(cross, dot))
+                if _dist((0, 0), delta) > 1
+                else 0.0
+            )
             route["info"] = dest
             usable.append(route)
         if not usable:
             continue
-        ordered = sorted(usable, key=lambda item: (abs(item["angle"]), item["length"], item["dest"]))
+        ordered = sorted(
+            usable, key=lambda item: (abs(item["angle"]), item["length"], item["dest"])
+        )
         has_main = len(usable) == 1 or abs(ordered[0]["angle"]) <= ALIGN_DEG
         main = ordered[0] if has_main else None
         others = [item for item in usable if item is not main]
-        lefts = sorted([item for item in others if item["angle"] >= 0], key=lambda item: item["angle"])
-        rights = sorted([item for item in others if item["angle"] < 0], key=lambda item: -item["angle"])
+        lefts = sorted(
+            [item for item in others if item["angle"] >= 0],
+            key=lambda item: item["angle"],
+        )
+        rights = sorted(
+            [item for item in others if item["angle"] < 0],
+            key=lambda item: -item["angle"],
+        )
         placed = []
         if main is not None:
             placed.append((main, 0))
@@ -2671,7 +2728,10 @@ def _plant_heads(pieces, blocks, group, feelers):
                 offset = (0.0, -float(HEAD_AHEAD))
             dest = item["info"]
             dark = dest["feeler"] is not None or (
-                dest["block"] is None and _dark_beyond(pieces, pieces[dest["port"][0]]["ends"][dest["port"][1]])
+                dest["block"] is None
+                and _dark_beyond(
+                    pieces, pieces[dest["port"][0]]["ends"][dest["port"][1]]
+                )
             )
             # An empty path switchlist keeps every head on the mast lit
             # for its own block or feeler.
@@ -2709,9 +2769,17 @@ def _plant_heads(pieces, blocks, group, feelers):
                     "exit_pos": entrance["pos"],
                     "rail_z": rail_z,
                     "mast_key": (700000 + esw, eleg, 0),
-                    "mast": (entrance["pos"][0], entrance["pos"][1], rail_z - MAST_DROP),
+                    "mast": (
+                        entrance["pos"][0],
+                        entrance["pos"][1],
+                        rail_z - MAST_DROP,
+                    ),
                     "pos": (entrance["pos"][0], entrance["pos"][1], rail_z + rung),
-                    "bracket": (entrance["pos"][0], entrance["pos"][1], rail_z + rung - 8),
+                    "bracket": (
+                        entrance["pos"][0],
+                        entrance["pos"][1],
+                        rail_z + rung - 8,
+                    ),
                     "bracket_yaw": yaw,
                     "yaw": yaw,
                     "cs_pos": _rail_cs(entrance["pos"]),
@@ -2721,7 +2789,9 @@ def _plant_heads(pieces, blocks, group, feelers):
                     "approach_block": entrance["block"],
                     "approach_end": entrance["end_index"],
                     "approach_feeler": entrance["feeler"],
-                    "enter_end": dest["end_index"] if dest["block"] is not None else None,
+                    "enter_end": (
+                        dest["end_index"] if dest["block"] is not None else None
+                    ),
                     "diverging": slot != 0,
                     "name": "sig_%s_%s_%s_%s" % (esw, eleg, dsw, dleg),
                 }
@@ -2754,7 +2824,11 @@ def _portal_guide(pieces, key, origin, face, reach=None):
             if which == 1:
                 chunk = list(reversed(chunk))
             nxt = piece["ends"][1 - which]
-        elif switches and not switches[0][0]["signaled"] and id(switches[0][0]) not in seen:
+        elif (
+            switches
+            and not switches[0][0]["signaled"]
+            and id(switches[0][0]) not in seen
+        ):
             switch, arrived = switches[0]
             seen.add(id(switch))
             if arrived in (1, 2):
@@ -2815,7 +2889,9 @@ def _retreat_exits(pieces, heads, feelers):
         head.pop("approach_end", None)
         head.pop("approach_feeler", None)
         head.pop("mast_dist", None)
-    for need, block, end_index in sorted(block_cuts.values(), key=lambda item: -item[0]):
+    for need, block, end_index in sorted(
+        block_cuts.values(), key=lambda item: -item[0]
+    ):
         _retreat_block_end(block, end_index, need)
     filled = set()
     for need, feeler in feeler_cuts.values():
@@ -2833,7 +2909,9 @@ def _retreat_block_end(block, end_index, distance):
     # span back to the joint has none. A block shorter than the span keeps
     # a 16-unit stub and still has two nodes.
     segments = list(block.get("segments") or [])
-    poly = _segments_polyline(segments) if segments else list(block.get("polyline") or [])
+    poly = (
+        _segments_polyline(segments) if segments else list(block.get("polyline") or [])
+    )
     end = block["ends"][end_index]
     if len(poly) < 2:
         end["portal"] = tuple(poly[0]) if poly else tuple(end["pos"])
@@ -2915,7 +2993,11 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
                 "interlocking": True,
                 "ordinal": 2 if leaving else 1,
                 "entrance": ("jn", block["id"], end_index, 1 if leaving else 0),
-                "dest": ("dark", block["id"], end_index) if leaving else ("block", block["id"]),
+                "dest": (
+                    ("dark", block["id"], end_index)
+                    if leaving
+                    else ("block", block["id"])
+                ),
                 "slot": 0,
                 "head_offset": (float(HEAD_AHEAD), 0.0),
                 "rung": HEAD_TOP_Z,
@@ -3086,7 +3168,8 @@ def _is_own_rail(segment, guide):
 def _line_lateral(point, station, normal):
 
     return (float(point[0]) - float(station[0])) * normal[0] + (
-        float(point[1]) - float(station[1])) * normal[1]
+        float(point[1]) - float(station[1])
+    ) * normal[1]
 
 
 def _nearest_other(point, segments, guide, owners=None, limit=None):
@@ -3353,7 +3436,13 @@ def _place_interlocking_group(group, segments, owners=None, warnings=None):
         mast_xy, aim, dist = spot
         mx, my = _apply_mast(group, mast_xy, aim, dist, rail_z, guide)
         ok, clearance = _clearance_of(
-            (mx, my), segments, guide, placed["station"], placed["normal"], MAST_CLEAR, owners
+            (mx, my),
+            segments,
+            guide,
+            placed["station"],
+            placed["normal"],
+            MAST_CLEAR,
+            owners,
         )
         if not ok:
             warnings.append(
@@ -3385,11 +3474,19 @@ def _place_interlocking_group(group, segments, owners=None, warnings=None):
     for head in group:
         head["mast_dist"] = dist
         ok, clearance = _clearance_of(
-            head["pos"], segments, guide, placed["station"], placed["normal"], DWARF_CLEAR, owners
+            head["pos"],
+            segments,
+            guide,
+            placed["station"],
+            placed["normal"],
+            DWARF_CLEAR,
+            owners,
         )
         if not ok:
             warnings.append(
-                _fail_clearance(entrance, head["pos"], clearance, len(group), placed=True)
+                _fail_clearance(
+                    entrance, head["pos"], clearance, len(group), placed=True
+                )
             )
             return
 
