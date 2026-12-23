@@ -59,7 +59,7 @@ def main():
 
     Vancouver_Start = [(7568, 3552, -14040), "0fw", -90, False]
     Squamish_Start = [(-15448, 2760, -7044), "0fw", -90, False]
-    Pemberton_Start = [(-10216, 992, -1784 + 500), "0fw", -90, False]
+    Pemberton_Start = [(-5384, 7824, -1780), "0fw", 0, False]
     Lillooet_SB_Start = [(-9760, 14560, 12780), "0fw", 180, False]
     # Each run is (tracks left, tracks right), miles, parameters.
     # "signaling": (left, right) is how many tracks out from the core get
@@ -399,7 +399,7 @@ def main():
             [0],  # Rollback (why is this zero?)
             [12],  # Candidate Count
         )"""
-    """
+
     # Needs the track library and the block table. Leaves mainline props, curves, and uncollapsed mileposts.
     with tools.stage("Generating the mainline"):
         trackhammer.generate_mainline(
@@ -547,11 +547,11 @@ def main():
                 ],
                 [  # MP149.9 to MP160.0: Retakit to Lillooet
                     (0, 0),
-                    0.556154,
+                    1.556154,  # extra mile to make the join to lillooet easier
                     {"min_radius": 2, "min_grade": 1, "max_grade": 2},
                 ],
             ],
-        )"""
+        )
 
     # 2nd number is distance in miles, will keep going until it's over this value
     # 3rd number is minumum radius, 1 = 3072
