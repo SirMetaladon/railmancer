@@ -34,7 +34,9 @@ def main(argv):
     parser.import_track(argv[1])
     lines.encode_lines()
     sectors.build_fit()
+    sectors.fill_scenery()
     sectors.link()
+    sectors.drop_unlinked_scenery()
     sectors.report_wall_clearance()
     return 0
 

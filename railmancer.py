@@ -596,9 +596,14 @@ def main():
     # Build a sector-map from the blocklist. Dict instead of a list; tells you where the walls are. Also contains a map for "what block is next to this one"
     with tools.stage("Fitting sectors"):
         sectors.build_fit()
+    # Needs the fitted sectors. Leaves trackless scenery sectors in some
+    # empty columns near the track. Off when both scenery knobs are 0.
+    with tools.stage("Filling scenery sectors"):
+        sectors.fill_scenery()
     # Needs the fitted sectors. Leaves a neighbor on each side. Safe to skip; walls stay solid and edges are not merged.
     with tools.stage("Linking sectors"):
         sectors.link()
+        sectors.drop_unlinked_scenery()
 
     # Needs the sectors and the track sample. Leaves a printed report only. Safe to skip.
     # Centerline distance to the nearest unlinked sector side. Handmade
