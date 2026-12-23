@@ -67,6 +67,9 @@ def initialize(path: str):
         ["sector_corkscrew_prefer_height", 0, 0, 1],
         # Real-unit floor gap past which two sectors do not share a wall.
         ["sector_connection_maximum_cliff", 1000, 0, CFG["max_mapsize"]],
+        # Empty columns near fitted sectors. 0 turns that knob off.
+        ["sector_scenery_manhattan", 1, 0, 32],
+        ["sector_scenery_neighbors", 3, 0, 4],
         ["noise_floor_ceiling_spillover_slope", 2, 0, 100],
         [
             "trackhammer_minimum_allowed_distance_from_edge_of_map",

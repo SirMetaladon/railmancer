@@ -46,7 +46,7 @@ Run the tests for the modules you touched, then this full suite once. Pipe a lon
 - `lines.py` — samples curves into the point set later stages use.
 - `markers.py` — mileposts, markers, and warps.
 - `milepost_path.py` — mileposts on an imported mainline in the `milepost path` visgroup.
-- `sectors.py` — fits, links, and groups sectors around the track.
+- `sectors.py` — fits, links, fills nearby scenery columns, and groups sectors around the track.
 - `heightmap.py` — floor/ceiling envelope, then the height surface from cut-and-fill.
 - `basin.py` — river-basin virgin terrain. `ramp` keeps the older surface.
 - `terrain.py`, `noisefield.py`, `perlin.py` — biome settings and noise.
