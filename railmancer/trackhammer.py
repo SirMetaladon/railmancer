@@ -34,6 +34,11 @@ def _fresh_stats():
         "backtracks": 0,
         "root_returns": 0,
         "root_refills": 0,
+        "backstop_refills": 0,
+        "backstop_resets": 0,
+        "backstop_checkpoint": 0,
+        "backstop_hits": 0,
+        "backstop_exhausted": 0,
         "deepest_rewind": 0.0,
         "deepest_steps": 0,
         "farthest": 0.0,
@@ -52,12 +57,15 @@ _initialized = False
 _search_ran = False
 
 # The root draw is the whole legal pool. A dead start is shuffled again
-# this many times, then the search stops.
+# this many times, then the search stops. The rollback backstop uses the
+# same default. config.json can change both through
+# trackhammer_root_and_backstop_redraw_limit.
 ROOT_REFILL_LIMIT = 3
 
 # One more block of rewind costs this many rejections against the same
-# wall. No hard cap: a long trap can walk back as far as it needs, and a
-# short streak still drops only the failed step.
+# wall. Once the farthest point is past the backstop distance, rewind
+# stops at the step on that limit instead of walking back to the start.
+# A short streak still drops only the failed step.
 REJECTIONS_PER_REWIND_BLOCK = 1000
 
 # Trouble spots group by a quarter mile along the route.
@@ -181,6 +189,12 @@ def announce_incomplete():
                 "Halted while still searching. "
                 "The file is only the longest stub, not a finished mainline."
             )
+        elif search_stats.get("backstop_exhausted"):
+            refills = int(search_stats.get("backstop_refills", 0))
+            reason = (
+                f"Backstop redraws ran out after {refills} refills. "
+                "The file is only the longest stub, not a finished mainline."
+            )
         else:
             reason = (
                 "Hit the attempt limit while still searching. "
@@ -276,6 +290,11 @@ def print_travel_summary():
     print(
         f"  root returns {search_stats.get('root_returns', 0)}"
         f"  root refills {search_stats.get('root_refills', 0)}"
+    )
+    print(
+        f"  backstop hits {search_stats.get('backstop_hits', 0)}"
+        f"  backstop refills {search_stats.get('backstop_refills', 0)}"
+        f"  backstop resets {search_stats.get('backstop_resets', 0)}"
     )
     print(f"  farthest {farthest} mi  final {final} mi")
     spots = [
@@ -967,6 +986,7 @@ def generation_process(
         longest_fail = steps[:]
         if new_length > search_stats["farthest"]:
             search_stats["farthest"] = float(new_length)
+            _note_farthest_checkpoint()
 
     def determine_current_run_id(length):
 
@@ -1002,6 +1022,80 @@ def generation_process(
             search_stats["resets"] += 1
         elif wall_length is None and length > anchor + progress_margin:
             anchor = float(length)
+
+    def _cfg_float(key, default):
+
+        try:
+            return float(TEST.CFG.get(key, default))
+        except (TypeError, ValueError):
+            return float(default)
+
+    def _redraw_limit():
+
+        try:
+            return int(
+                TEST.CFG.get(
+                    "trackhammer_root_and_backstop_redraw_limit",
+                    ROOT_REFILL_LIMIT,
+                )
+            )
+        except (TypeError, ValueError):
+            return ROOT_REFILL_LIMIT
+
+    def _backstop_inches():
+
+        return tools.inches(
+            _cfg_float(
+                "trackhammer_rollback_backstop_distance_behind_farthest_miles",
+                2.0,
+            )
+        )
+
+    def _reset_inches():
+
+        return tools.inches(
+            _cfg_float(
+                "trackhammer_backstop_redraw_reset_every_miles_of_new_farthest_progress",
+                1.0,
+            )
+        )
+
+    def _backstop_floor():
+
+        # Inactive while the farthest point is still within the backstop
+        # distance of the start. The start can still be reached without
+        # rewinding more than that distance, so root behavior stays.
+        farthest = float(search_stats["farthest"])
+        distance = _backstop_inches()
+        if farthest <= distance:
+            return None
+        return farthest - distance
+
+    def _on_backstop(steps):
+
+        # The backstop is the earliest step whose route length is at least
+        # the floor. If the floor falls between two joints, that later
+        # joint is kept, so rewind never exceeds the backstop distance.
+        floor = _backstop_floor()
+        if floor is None or len(steps) <= 1:
+            return False
+        return float(steps[-2]["length"]) < floor
+
+    def _note_farthest_checkpoint():
+
+        # Checkpoints sit at fixed multiples of the reset distance. Each
+        # one can fire once. Farthest only moves forward, so rewinding and
+        # passing the same mile again does nothing. A reset clears the
+        # backstop redraw count the way a field goal clears a down.
+        reset = _reset_inches()
+        if reset <= 0:
+            return
+        reached = int(float(search_stats["farthest"]) // reset)
+        if reached <= int(search_stats["backstop_checkpoint"]):
+            return
+        search_stats["backstop_checkpoint"] = reached
+        search_stats["backstop_refills"] = 0
+        search_stats["backstop_resets"] += 1
 
     def _without_tried(node, models):
 
@@ -1044,7 +1138,8 @@ def generation_process(
 
         # Rejections since the wall opened buy blocks of rewind. The first
         # backtrack of a wall has none yet, so the distance is 0 and the
-        # loop still drops the failed step. There is no rewind cap.
+        # loop still drops the failed step. Once the backstop is active,
+        # that slow rewind still stops at the backstop step.
         nonlocal stuck, wall_length, wall_rej
 
         current_step = steps[-1]
@@ -1065,9 +1160,15 @@ def generation_process(
         _note_trouble_backtrack(current_step)
 
         popped = 0
+        floor = _backstop_floor()
         while len(steps) > 1 and (
             float(steps[-1]["length"]) > target_length or popped == 0
         ):
+            if floor is not None and float(steps[-2]["length"]) < floor:
+                # Popping would leave a joint more than the backstop
+                # distance behind the farthest point. Stay on this step.
+                search_stats["backstop_hits"] += 1
+                break
             blocks_remove(steps[-1]["blocks_added"])
             steps.pop()
             popped += 1
@@ -1087,11 +1188,20 @@ def generation_process(
             # A fresh departure from the root is not still stuck at the wall.
             stuck = 0
             wall_length = None
+        elif _on_backstop(steps):
+            # The backstop acts like the root. A landing here is a fresh
+            # departure, so the wall streak does not keep growing.
+            stuck = 0
+            wall_length = None
         # An empty landing would die on the next pass. Draw the whole pool
         # again and drop pieces already popped at this point, unless this
-        # is the root. An empty root is refilled a few times, then the
-        # search stops. That refill does not consult pos_tried.
-        if len(steps) > 1 and not landed["candidate_tracks"]:
+        # is the root or the backstop. Those two refill with the root
+        # mechanism, which does not consult pos_tried.
+        if (
+            len(steps) > 1
+            and not landed["candidate_tracks"]
+            and not _on_backstop(steps)
+        ):
             landed["candidate_tracks"] = _full_untried(landed)
             search_stats["fresh_draws"] += 1
 
@@ -1349,16 +1459,18 @@ def generation_process(
             return _try_within_tolerance(current_step, steps, mode)
         return _try_unfitted(current_step, steps, mode)
 
-    def _refill_root(step):
+    def _refill_root(step, counter="root_refills"):
 
-        if search_stats["root_refills"] >= ROOT_REFILL_LIMIT:
+        # The start pool and the backstop share this draw. Each has its
+        # own counter, and both stop at the same redraw limit.
+        if search_stats[counter] >= _redraw_limit():
             return False
         drawn = generate_selection_of_possible_tracks(
             step["node"],
             99999,
             step["current_run"],
         )
-        search_stats["root_refills"] += 1
+        search_stats[counter] += 1
         step["candidate_tracks"] = drawn
         return bool(drawn)
 
@@ -1371,7 +1483,7 @@ def generation_process(
         seal_written_blocks(steps, longest_fail)
         return longest_fail
 
-    def _keep_partial(halted=False):
+    def _keep_partial(halted=False, backstop=False):
 
         # Same stub the attempt cap keeps: longest route so far, then the
         # later stages write that partial mainline into the VMF.
@@ -1384,6 +1496,8 @@ def generation_process(
         search_stats["stuck"] = 1
         if halted:
             search_stats["halted"] = 1
+        if backstop:
+            search_stats["backstop_exhausted"] = 1
         _remember(report)
         announce_incomplete()
         print_travel_summary()
@@ -1413,6 +1527,20 @@ def generation_process(
             note_progress(float(steps[-1]["length"]))
             continue
 
+        # The backstop holds the rewind. When its pieces run out, redraw
+        # it with the same root refill. Exhausting those redraws keeps the
+        # longest route, the same way the attempt limit does.
+        if _on_backstop(steps) and not steps[-1]["candidate_tracks"]:
+
+            if _refill_root(steps[-1], "backstop_refills"):
+                # The start can ignore tried pieces only at the root joint.
+                # A mid-route redraw has to let the stretch ahead be tried
+                # again, or the same joints stay exhausted and the refill
+                # cannot reach the wall that stopped the search.
+                pos_tried.clear()
+                continue
+            return _keep_partial(backstop=True)
+
         # The root holds one full draw. When it is empty, shuffle that pool
         # again a few times. Dying means those redraws were used up, which
         # is not the same as every departure having been rewound.
@@ -1432,6 +1560,13 @@ def generation_process(
             if _refill_root(steps[-1]):
                 continue
             return _die()
+
+        if _on_backstop(steps) and not steps[-1]["candidate_tracks"]:
+
+            if _refill_root(steps[-1], "backstop_refills"):
+                pos_tried.clear()
+                continue
+            return _keep_partial(backstop=True)
 
     # if the process has concluded:
     finished = len(steps) > 0 and _route_finished(steps[-1])
