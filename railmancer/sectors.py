@@ -7,6 +7,8 @@ import numpy as np
 
 Sectors = {}
 sector_lookup_grid = {}
+# Ids created by fill_scenery. drop_unlinked_scenery only removes these.
+scenery_sector_ids = set()
 
 # Filled by link(). The wall-clearance report prints these beside the distances.
 corkscrew_breaks = 0
@@ -755,15 +757,92 @@ def sort_points_to_sector_grid_buckets(points, sectors_per_map):
     return sector_height_buckets
 
 
-def build_fit():
+def _column_bounds_from_point(point):
 
-    # Takes all points, makes buckets representing new possible sectors, expands and creates sectors as needed.
+    # Floor sits sector_minimum_track_depth below the opening height, then
+    # the ceiling starts one sector_minimum_height above that floor. Both
+    # snap down onto sector_snap_grid.
+    sector_minimum_height = cfg.get("sector_minimum_height")
+    sector_minimum_track_depth = cfg.get("sector_minimum_track_depth")
+    sector_snap_grid = cfg.get("sector_snap_grid")
+    floor = tools.downtomult(
+        point - sector_minimum_track_depth,
+        sector_snap_grid,
+    )
+    ceiling = tools.downtomult(floor + sector_minimum_height, sector_snap_grid)
+    return floor, ceiling
 
+
+def stack_column_from_heights(sector_x, sector_y, point_heights):
+
+    # One column, bottom to top. point_heights are the opening heights
+    # (track samples for a fitted column, neighbor floors plus track depth
+    # for a scenery column). A later height starts a new sector only when
+    # it clears the current ceiling by the track depth and the gap from the
+    # previous sample is past sector_minimum_height. The lower sector's
+    # ceiling is then capped about two snap steps below the next floor, and
+    # never taller than sector_maximum_height above its own minimum ceiling.
+    # The top sector extends by sector_maximum_height as usual.
+    if not point_heights:
+        return
+
+    heights = sorted(point_heights)
     sector_minimum_height = cfg.get("sector_minimum_height")
     sector_maximum_height = cfg.get("sector_maximum_height")
     sector_minimum_track_depth = cfg.get("sector_minimum_track_depth")
     sector_snap_grid = cfg.get("sector_snap_grid")
-    sector_real_size = cfg.get("sector_real_size")
+
+    current_floor_height, current_ceiling_height = _column_bounds_from_point(heights[0])
+
+    for index in range(1, len(heights)):
+        next_point_height = heights[index]
+
+        if next_point_height <= (current_ceiling_height + sector_minimum_track_depth):
+            continue
+        prev_height = heights[index - 1]
+
+        gap = next_point_height - prev_height
+
+        if gap > sector_minimum_height:
+
+            under_next_sector_floor = math.floor(
+                ((next_point_height - sector_minimum_track_depth))
+                - sector_snap_grid * 2
+            )
+            maximum_height_from_current_floor = (
+                current_ceiling_height + sector_maximum_height
+            )
+
+            cap_height = tools.downtomult(
+                min(under_next_sector_floor, maximum_height_from_current_floor),
+                sector_snap_grid,
+            )
+
+            new_sector(
+                sector_x,
+                sector_y,
+                current_floor_height,
+                cap_height,
+            )
+
+            current_floor_height, current_ceiling_height = _column_bounds_from_point(
+                next_point_height
+            )
+
+    new_sector(
+        sector_x,
+        sector_y,
+        current_floor_height,
+        tools.downtomult(
+            current_ceiling_height + sector_maximum_height, sector_snap_grid
+        ),
+    )
+
+
+def build_fit():
+
+    # Takes all points, makes buckets representing new possible sectors, expands and creates sectors as needed.
+
     sectors_per_map = cfg.get("sectors_per_map")
     sector_minimum_track_to_edge_distance = cfg.get(
         "sector_minimum_track_to_edge_distance"
@@ -773,16 +852,6 @@ def build_fit():
         lines.get_all_track_points(), sector_minimum_track_to_edge_distance
     )
 
-    def set_current_bounds(point):
-        floor = tools.downtomult(
-            point - sector_minimum_track_depth,
-            sector_snap_grid,
-        )
-
-        ceiling = tools.downtomult(floor + sector_minimum_height, sector_snap_grid)
-
-        return floor, ceiling
-
     sector_height_buckets = sort_points_to_sector_grid_buckets(points, sectors_per_map)
     fitted = list(sector_height_buckets.values())
     fitting = tools.progress("Fitting", len(fitted))
@@ -791,64 +860,270 @@ def build_fit():
 
         sector_x = this_sector_heights_sorted[0][0][0]
         sector_y = this_sector_heights_sorted[0][0][1]
-        current_floor_height, current_ceiling_height = set_current_bounds(
-            -this_sector_heights_sorted[0][1]
-        )
-
-        for id in range(1, len(this_sector_heights_sorted)):
-            next_point_height = -this_sector_heights_sorted[id][1]
-
-            if next_point_height <= (
-                current_ceiling_height + sector_minimum_track_depth
-            ):
-                continue
-            else:
-                prev_height = -this_sector_heights_sorted[id - 1][1]
-
-            gap = next_point_height - prev_height
-
-            if (
-                gap > sector_minimum_height
-            ):  # err on the side of subdividing more, but this might not work out
-
-                under_next_sector_floor = math.floor(
-                    ((next_point_height - sector_minimum_track_depth))
-                    - sector_snap_grid * 2
-                )
-                maximum_height_from_current_floor = (
-                    current_ceiling_height + sector_maximum_height
-                )
-
-                cap_height = tools.downtomult(
-                    min(under_next_sector_floor, maximum_height_from_current_floor),
-                    sector_snap_grid,
-                )
-
-                new_sector(
-                    sector_x,
-                    sector_y,
-                    current_floor_height,
-                    cap_height,
-                )
-
-                current_floor_height, current_ceiling_height = set_current_bounds(
-                    next_point_height
-                )
-
-        # when there's no points left, make a topmost sector that encapsulates the remainder
-        new_sector(
+        stack_column_from_heights(
             sector_x,
             sector_y,
-            current_floor_height,
-            tools.downtomult(
-                current_ceiling_height + sector_maximum_height, sector_snap_grid
-            ),
+            [-item[1] for item in this_sector_heights_sorted],
         )
         fitting(fit_index)
 
     fitting.finish()
 
     tools.stopwatch_click("submodule", "Sectors Built & Fit")
+
+
+def _grid_column_indexes():
+
+    # Same window as sort_points_to_sector_grid_buckets.
+    sectors_per_map = cfg.get("sectors_per_map")
+    limit = int(sectors_per_map)
+    half = sectors_per_map / 2
+    return [
+        index
+        for index in range(-limit - 1, limit + 2)
+        if abs(index + 0.5) <= half
+    ]
+
+
+def _occupied_columns():
+
+    occupied = set()
+    for key, sector_ids in sector_lookup_grid.items():
+        if not sector_ids:
+            continue
+        x_text, y_text = key.split("x")
+        occupied.add((int(x_text), int(y_text)))
+    return occupied
+
+
+def _column_sectors(x, y):
+
+    found = []
+    for sector_id in sector_lookup_grid.get(f"{x}x{y}", ()):
+        sector = Sectors.get(sector_id)
+        if sector:
+            found.append(sector)
+    return found
+
+
+def _manhattan_to_occupied(x, y, occupied):
+
+    best = None
+    for ox, oy in occupied:
+        dist = abs(x - ox) + abs(y - oy)
+        if best is None or dist < best:
+            best = dist
+    return best
+
+
+def _orthogonal_occupied_count(x, y, occupied):
+
+    count = 0
+    for dx, dy in _SLOT_NUDGE:
+        if (x + dx, y + dy) in occupied:
+            count += 1
+    return count
+
+
+def _height_source_columns(x, y, occupied):
+
+    # Prefer the originally fitted orthogonal neighbors. A Manhattan fill
+    # past 1 can land on a column whose four sides are still empty; those
+    # take heights from the nearest fitted columns instead.
+    neighbors = [
+        (x + dx, y + dy)
+        for dx, dy in _SLOT_NUDGE
+        if (x + dx, y + dy) in occupied
+    ]
+    if neighbors:
+        return neighbors
+
+    best = _manhattan_to_occupied(x, y, occupied)
+    if best is None:
+        return []
+    return [
+        (ox, oy)
+        for ox, oy in occupied
+        if abs(x - ox) + abs(y - oy) == best
+    ]
+
+
+def _elevation_bands(source_sectors):
+
+    # Group by floor, not by whether two sectors can share a wall. A tall
+    # neighbor can overlap both layers of a stack; those layers are still
+    # two elevation bands, and the filled column gets one sector for each.
+    ordered = sorted(source_sectors, key=lambda sector: (sector["floor"], sector["ceiling"]))
+    limit = cfg.get("sector_minimum_height")
+    bands = []
+    for sector in ordered:
+        placed = False
+        for band in bands:
+            if any(
+                abs(sector["floor"] - other["floor"]) * 16 <= limit for other in band
+            ):
+                band.append(sector)
+                placed = True
+                break
+        if not placed:
+            bands.append([sector])
+    return bands
+
+
+def _opening_heights_for_column(x, y, occupied):
+
+    source = []
+    for sx, sy in _height_source_columns(x, y, occupied):
+        source.extend(_column_sectors(sx, sy))
+    if not source:
+        return []
+
+    track_depth = cfg.get("sector_minimum_track_depth")
+    heights = []
+    for band in _elevation_bands(source):
+        floor_real = min(sector["floor"] for sector in band) * 16
+        heights.append(floor_real + track_depth)
+    return heights
+
+
+def _spawn_box_for_fill(spawn_box):
+
+    if spawn_box is not None:
+        return spawn_box
+    from railmancer import build_sheds, vmfpy
+
+    text = ""
+    if vmfpy.base_map is not None and vmfpy.base_map.text:
+        text = vmfpy.base_map.text
+    if not text:
+        return None
+    return build_sheds.spawn_box_from_text(text, cfg.get("sector_real_size"))
+
+
+def _column_hits_spawn(x, y, spawn_box):
+
+    if spawn_box is None:
+        return False
+    size = cfg.get("sector_real_size")
+    x0 = x * size
+    y0 = y * size
+    return (
+        x0 < spawn_box[1]
+        and spawn_box[0] < x0 + size
+        and y0 < spawn_box[3]
+        and spawn_box[2] < y0 + size
+    )
+
+
+def _sector_hits_spawn_height(sector, spawn_box):
+
+    floor = sector["floor"] * 16
+    ceiling = sector["ceiling"] * 16
+    if ceiling < floor:
+        floor, ceiling = ceiling, floor
+    return floor < spawn_box[5] and spawn_box[4] < ceiling
+
+
+def _remove_sector(sector_id):
+
+    sector = Sectors.pop(sector_id, None)
+    scenery_sector_ids.discard(sector_id)
+    if not sector:
+        return
+    key = f"{sector['x']}x{sector['y']}"
+    remaining = [item for item in sector_lookup_grid.get(key, ()) if item != sector_id]
+    if remaining:
+        sector_lookup_grid[key] = remaining
+    elif key in sector_lookup_grid:
+        del sector_lookup_grid[key]
+
+
+def fill_scenery(spawn_box=None):
+
+    # After fit, before link. Empty in-window columns fill when either knob
+    # qualifies them. Occupancy is the originally fitted columns only, in
+    # one pass. Both knobs at 0 leave the sector map unchanged.
+    manhattan = int(cfg.get("sector_scenery_manhattan"))
+    neighbors_needed = int(cfg.get("sector_scenery_neighbors"))
+    if manhattan <= 0 and neighbors_needed <= 0:
+        tools.stopwatch_click("submodule", "Scenery sectors skipped")
+        return 0
+
+    occupied = _occupied_columns()
+    if not occupied:
+        tools.stopwatch_click("submodule", "Scenery sectors skipped")
+        return 0
+
+    spawn_box = _spawn_box_for_fill(spawn_box)
+    columns = _grid_column_indexes()
+    to_fill = []
+    for x in columns:
+        for y in columns:
+            if (x, y) in occupied:
+                continue
+            dist = _manhattan_to_occupied(x, y, occupied)
+            near = manhattan > 0 and dist is not None and dist <= manhattan
+            ringed = (
+                neighbors_needed > 0
+                and _orthogonal_occupied_count(x, y, occupied) >= neighbors_needed
+            )
+            if near or ringed:
+                to_fill.append((x, y))
+
+    added = 0
+    for x, y in to_fill:
+        if sector_lookup_grid.get(f"{x}x{y}"):
+            continue
+        heights = _opening_heights_for_column(x, y, occupied)
+        if not heights:
+            continue
+        before = set(Sectors)
+        stack_column_from_heights(x, y, heights)
+        created = set(Sectors) - before
+        hits_spawn = _column_hits_spawn(x, y, spawn_box)
+        for sector_id in created:
+            sector = Sectors[sector_id]
+            if hits_spawn and _sector_hits_spawn_height(sector, spawn_box):
+                _remove_sector(sector_id)
+                continue
+            sector["scenery"] = True
+            scenery_sector_ids.add(sector_id)
+            added += 1
+
+    tools.stopwatch_click("submodule", f"Scenery sectors filled ({added})")
+    return added
+
+
+def drop_unlinked_scenery():
+
+    # A scenery sector with no linked neighbor has no track heights and
+    # becomes a flat plateau. Drop those after link(), then link again so
+    # remaining neighbor lists stay consistent.
+    if not scenery_sector_ids:
+        return 0
+
+    dropped = 0
+    changed = True
+    while changed:
+        changed = False
+        for sector_id in list(scenery_sector_ids):
+            sector = Sectors.get(sector_id)
+            if not sector:
+                scenery_sector_ids.discard(sector_id)
+                continue
+            if any(neighbor_id(sector, slot) for slot in range(4)):
+                continue
+            _remove_sector(sector_id)
+            dropped += 1
+            changed = True
+        if changed:
+            for sector in Sectors.values():
+                sector["neighbors"] = []
+            link()
+
+    if dropped:
+        tools.stopwatch_click("submodule", f"Unlinked scenery sectors dropped ({dropped})")
+    return dropped
 
 
 def get_all():

@@ -67,6 +67,9 @@ def initialize(path: str):
         ["sector_corkscrew_prefer_height", 0, 0, 1],
         # Real-unit floor gap past which two sectors do not share a wall.
         ["sector_connection_maximum_cliff", 1000, 0, CFG["max_mapsize"]],
+        # Empty columns near fitted sectors. 0 turns that knob off.
+        ["sector_scenery_manhattan", 1, 0, 32],
+        ["sector_scenery_neighbors", 3, 0, 4],
         ["noise_floor_ceiling_spillover_slope", 2, 0, 100],
         [
             "trackhammer_minimum_allowed_distance_from_edge_of_map",
@@ -147,6 +150,9 @@ def initialize(path: str):
     take_float("marker_interval_miles", 0.2, 0.01, 100)
     take_float("milepost_interval_miles", 1.0, 0.01, 100)
     take_float("start_milepost", 0, -1000, 10000)
+    # Dead-end stubs shorter than this are dropped from an imported
+    # milepost path. 0.2 mile sits in the approved 0.1 to 0.25 band.
+    take_float("milepost_path_stub_miles", 0.2, 0.0, 100)
 
     # Milepost prop. The track manifest does not list it.
     model = CFG.get("milepost_model", "")

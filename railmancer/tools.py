@@ -422,6 +422,7 @@ def reset_shared_state():
     lines.reset_track_index()
     sectors.Sectors.clear()
     sectors.sector_lookup_grid.clear()
+    sectors.scenery_sector_ids.clear()
     sectors.corkscrew_breaks = 0
     sectors.corkscrew_errors = 0
     vmfpy.Brushes.clear()

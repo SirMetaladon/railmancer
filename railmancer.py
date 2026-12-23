@@ -17,6 +17,7 @@ from railmancer import (
     settings,
     build_sheds,
     signalling,
+    milepost_path,
 )
 
 # This is where it all comes together. Each step of the process accomplishes a major part of the overall product. Mostly for clarity of flow.
@@ -571,6 +572,12 @@ def main():
         lines.encode_lines()
     # these values are stored as global variables in the lines module.
 
+    # Needs imported props in the "milepost path" visgroup, and the track
+    # sample so the stand pass can pick a side. Leaves uncollapsed mileposts.
+    # A generated mainline already placed its own. Safe to skip.
+    with tools.stage("Placing imported mileposts"):
+        milepost_path.place()
+
     # Needs the track sample. Leaves one stand, milepost, or warp where a pair was. Skipping drops those pairs at write.
     # Scan all entities for switch stands, determine which side of them is less blocked, place accordingly.
     # Before staged ground hints are inserted: the stand pass measures track only.
@@ -596,9 +603,14 @@ def main():
     # Build a sector-map from the blocklist. Dict instead of a list; tells you where the walls are. Also contains a map for "what block is next to this one"
     with tools.stage("Fitting sectors"):
         sectors.build_fit()
+    # Needs the fitted sectors. Leaves trackless scenery sectors in some
+    # empty columns near the track. Off when both scenery knobs are 0.
+    with tools.stage("Filling scenery sectors"):
+        sectors.fill_scenery()
     # Needs the fitted sectors. Leaves a neighbor on each side. Safe to skip; walls stay solid and edges are not merged.
     with tools.stage("Linking sectors"):
         sectors.link()
+        sectors.drop_unlinked_scenery()
 
     # Needs the sectors and the track sample. Leaves a printed report only. Safe to skip.
     # Centerline distance to the nearest unlinked sector side. Handmade

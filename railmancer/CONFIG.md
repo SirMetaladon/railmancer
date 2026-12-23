@@ -79,7 +79,7 @@ Up: fewer, larger brushes, until the count hits 1. Down: more, smaller brushes, 
 
 16 Hammer units.
 
-Sector floors and ceilings are snapped down to a multiple of this before the sector is stored (`sectors.py:777`, `sectors.py:814`). Stored floor and ceiling are those units divided by 16 (`sectors.py:151`).
+Sector floors and ceilings are snapped down to a multiple of this before the sector is stored (`sectors.py:768`, `sectors.py:816`). Stored floor and ceiling are those units divided by 16 (`sectors.py:151`).
 
 `cfg.py:62` clamps it to an integer from 1 to 128. Default if missing: 16.
 
@@ -89,7 +89,7 @@ Up: floors and ceilings land on a coarser grid, so a rail's clearance jumps in b
 
 1200 Hammer units.
 
-The shortest sector box. The fitter starts each sector at this height (`sectors.py:782`). Two sectors share a wall only when their vertical overlap is at least this (`sectors.py:56`). A new sector shorter than this is dropped (`sectors.py:160`). The hammer's old block thickness is this times 1.05 (`trackhammer.py:800`). That thickness is the debug brush, not the gap the search enforces. The search gap is `trackhammer_height_clearance`.
+The shortest sector box. The fitter starts each sector at this height (`sectors.py:772`). Two sectors share a wall only when their vertical overlap is at least this (`sectors.py:58`). A new sector shorter than this is dropped (`sectors.py:160`). The hammer's old block thickness is this times 1.05 (`trackhammer.py:800`). That thickness is the debug brush, not the gap the search enforces. The search gap is `trackhammer_height_clearance`.
 
 `cfg.py:63` clamps it to an integer from 0 to 32768. Default if missing: 1824, not 1200.
 
@@ -99,7 +99,7 @@ Up: taller minimum rooms, fewer stacked sectors, and neighbors that need more sh
 
 4000 Hammer units.
 
-When a column needs another sector, the lower sector's ceiling is capped at its floor plus this (`sectors.py:818`). The top sector in a column is also this tall above its own minimum (`sectors.py:843`).
+When a column needs another sector, the lower sector's ceiling is capped at its floor plus this (`sectors.py:813`). The top sector in a column is also this tall above its own minimum (`sectors.py:837`).
 
 `cfg.py:64` clamps it to an integer from 0 to 32768. Default if missing: 4000.
 
@@ -109,7 +109,7 @@ Up: taller sectors and fewer stacks, until the map ceiling. Down: sectors split 
 
 300 Hammer units.
 
-The fitter places a sector floor this far below the rail point that opened it (`sectors.py:778`). The next rail has to clear the current ceiling by this much before a new sector starts (`sectors.py:801`), and the gap between two rails is measured against this (`sectors.py:815`).
+The fitter places a sector floor this far below the rail point that opened it (`sectors.py:769`). The next rail has to clear the current ceiling by this much before a new sector starts (`sectors.py:800`), and the gap between two rails is measured against this (`sectors.py:809`).
 
 `cfg.py:65` clamps it to an integer from 0 to 32768. Default if missing: 128, not 300.
 
@@ -149,19 +149,39 @@ Up: steeper floor steps still link, so the ground can slope across what would ha
 
 700 Hammer units.
 
-Before sectors are fit, every track point is copied four times, each copy shifted by this distance in both X and Y (`sectors.py:718`, `sectors.py:772`). A copy that lands in the next column makes that column grow a sector at the rail's height. That is how a rail near a sector edge keeps a neighboring column instead of ending on a wall. Copies that fall outside the map grid are skipped. The original point is not removed.
+Before sectors are fit, every track point is copied four times, each copy shifted by this distance in both X and Y (`sectors.py:720`, `sectors.py:852`). A copy that lands in the next column makes that column grow a sector at the rail's height. That is how a rail near a sector edge keeps a neighboring column instead of ending on a wall. Copies that fall outside the map grid are skipped. The original point is not removed.
 
 No clamp in `cfg.py`. A missing key is an error on the fitter, not a default.
 
 Up: a rail further from the boundary still pulls in the next column, so more empty columns appear beside the track. Down: only a rail very close to the boundary pulls the next column, and the rail can sit closer to an outer wall. This does not move the rail. The wall-clearance report is separate.
 
+### `sector_scenery_manhattan`
+
+1. A count of orthogonal grid steps, not Hammer units.
+
+After sectors are fitted and before they are linked, an empty column inside the sector grid is filled with trackless scenery sectors when its Manhattan distance to the nearest already fitted column is at most this value (`sectors.py` `fill_scenery`). Distance 1 is the four orthogonal neighbors. Diagonals count as 2. Occupancy is the originally fitted columns only, in one pass, so a newly filled column does not pull in the next ring. A filled column copies elevation bands from its occupied neighbors and stacks them with the same split and cap as `build_fit`. The spawn room blocks only its own height range. After linking, a scenery sector that linked to nothing is dropped.
+
+`cfg.py` clamps it to an integer from 0 to 32. Default if missing: 1. 0 turns this knob off. The other knob can still fill a column.
+
+Up: scenery reaches further from the track, and the sealed scene walls sit further out. Down toward 1: only columns that touch a fitted column. 0 leaves this test off.
+
+### `sector_scenery_neighbors`
+
+3. A count of the four orthogonal neighbors.
+
+The same fill also takes an empty in-window column when at least this many of its four orthogonal neighbors already have a fitted sector. A hole such as a column surrounded by track qualifies here even if the Manhattan knob is off. Either knob is enough. Occupancy is still the originally fitted columns, counted once.
+
+`cfg.py` clamps it to an integer from 0 to 4. Default if missing: 3. 0 turns this knob off. With both scenery knobs at 0 the sector map matches a run with no fill.
+
+Up toward 4: only columns boxed in on every side. Down toward 1: any empty column that touches a fitted sector, which is the same set Manhattan 1 already fills. 0 leaves this test off.
+
 ### `noise_floor_ceiling_spillover_slope`
 
 2. Rise over run, not degrees.
 
-After the floor and ceiling grids are filled, each node may rise or drop by this times the node spacing, which is 2 times 136 = 272 units per step (`sectors.py:1312`). The spread runs until that slope has settled, so a tall neighbor raises the floor, or lowers the ceiling, across the border instead of leaving a cliff. Diagonal steps use the same rise/run.
+After the floor and ceiling grids are filled, each node may rise or drop by this times the node spacing, which is 2 times 136 = 272 units per step (`sectors.py:1576`). The spread runs until that slope has settled, so a tall neighbor raises the floor, or lowers the ceiling, across the border instead of leaving a cliff. Diagonal steps use the same rise/run.
 
-`cfg.py:70` clamps it to an integer from 0 to 100. Default if missing: 2. The carve uses this only when a biome has no `ramp_near_slope` (`heightmap.py:494`). Every biome in this file has `ramp_near_slope`, so the carve does not read this number.
+`cfg.py:73` clamps it to an integer from 0 to 100. Default if missing: 2. The carve uses this only when a biome has no `ramp_near_slope` (`heightmap.py:494`). Every biome in this file has `ramp_near_slope`, so the carve does not read this number.
 
 Up: floor and ceiling limits climb faster away from a step, so the displacement has more vertical room beside a tall neighbor. Down: the limit stays closer to a cliff. 0 freezes each sector's own floor and ceiling. The ground inside the limits is still the basin plus the carve.
 
@@ -264,6 +284,16 @@ The prop used for every milepost (`markers.py:213`). The track manifest does not
 `cfg.py:152` replaces a missing, blank, or non-text value with this same path. There is no numeric range.
 
 A different path swaps the prop on every post. An empty string comes back as this default. A path Hammer cannot find shows up as an error prop. There is no up or down.
+
+### `milepost_path_stub_miles`
+
+0.2 miles. 12672 Hammer units along an imported milepost path.
+
+Imported track in the Hammer visgroup `milepost path` is joined into a graph. A dead-end branch shorter than this is a switch stub and is dropped before mileposts are placed (`milepost_path.py`). The prune repeats, so a stub of a stub goes too. A siding that rejoins the line is a loop, not a dead end, and stays. The open ends of the mainline itself are not stubs.
+
+`cfg.py` keeps it as a float from 0 to 100. Default if missing: 0.2.
+
+Up: longer spurs are treated as stubs and get no mileposts. Down: shorter stubs survive and can pick up mileposts. 0 keeps every dead end.
 
 ### `trackhammer_block_size_horizontal`
 
