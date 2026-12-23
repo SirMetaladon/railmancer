@@ -20,6 +20,7 @@
   "marker_z_offset": 64,
   "milepost_interval_miles": 1.0,
   "start_milepost": 0,
+  "milepost_path_stub_miles": 0.2,
   "side_offset": 100,
   "milepost_model": "models/trakpak3_us/signage/milepost/milestone1.mdl",
   "trackhammer_block_size_horizontal": 2500,

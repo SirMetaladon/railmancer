@@ -51,6 +51,7 @@ Starts, the run list, and `Warps` are plain Python next to `generate_mainline`. 
 Each stage is one call inside `main`. Comment the call to skip it. The line above the call says what it needs and what it leaves. These are safe to leave off:
 
 - consolidating straights
+- placing imported mileposts (needs a `milepost path` visgroup on the input)
 - switch stands (uncollapsed mileposts and stands are dropped when the VMF is written)
 - ABS signalling
 - staged ground hints
@@ -80,6 +81,7 @@ Skipping the track library, the hammer prepare step, encoding lines, or fitting 
 - `consolidate_straights.py` — merges collinear straight props. The map run calls it before anything samples the rail.
 - `lines.py` — samples curves into the point set later stages use.
 - `markers.py` — mileposts, markers, and warps.
+- `milepost_path.py` — mileposts on imported track in the `milepost path` visgroup. Comment the generate-mainline call and leave this stage on when the input already has that path.
 - `sectors.py` — fits, links, and groups sectors, and picks a side for switch stands.
 - `heightmap.py` — floor and ceiling, then the height surface.
 - `basin.py` — the river-basin virgin terrain. The older ramp is still selected with `virgin_terrain` set to `ramp`.

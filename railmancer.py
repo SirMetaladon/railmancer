@@ -17,6 +17,7 @@ from railmancer import (
     settings,
     build_sheds,
     signalling,
+    milepost_path,
 )
 
 # This is where it all comes together. Each step of the process accomplishes a major part of the overall product. Mostly for clarity of flow.
@@ -570,6 +571,12 @@ def main():
     with tools.stage("Encoding lines"):
         lines.encode_lines()
     # these values are stored as global variables in the lines module.
+
+    # Needs imported props in the "milepost path" visgroup, and the track
+    # sample so the stand pass can pick a side. Leaves uncollapsed mileposts.
+    # A generated mainline already placed its own. Safe to skip.
+    with tools.stage("Placing imported mileposts"):
+        milepost_path.place()
 
     # Needs the track sample. Leaves one stand, milepost, or warp where a pair was. Skipping drops those pairs at write.
     # Scan all entities for switch stands, determine which side of them is less blocked, place accordingly.

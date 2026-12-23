@@ -229,7 +229,19 @@ def _add_wayside(piece, offset, classname, targetname, toward_track, mile=None):
     )
 
 
-def _place_markers(pieces, interval):
+def _distance_on_path(distance, skip_before):
+
+    if skip_before is None:
+        return True
+    start_at = float(skip_before)
+    if distance + 1e-4 < start_at:
+        return False
+    if start_at > 1e-4 and abs(distance - start_at) <= 1e-4:
+        return False
+    return True
+
+
+def _place_markers(pieces, interval, skip_before=None):
 
     if not pieces:
         return
@@ -239,6 +251,8 @@ def _place_markers(pieces, interval):
     start = cfg.get("start_milepost")
     total = plain_length(pieces)
     for distance in interval_distances(interval, total):
+        if not _distance_on_path(distance, skip_before):
+            continue
         piece = nearest_piece(pieces, distance)
         mile = start + tools.miles(distance)
         vmfpy.add_entity(
@@ -251,7 +265,7 @@ def _place_markers(pieces, interval):
         )
 
 
-def _place_mileposts(pieces, interval):
+def _place_mileposts(pieces, interval, skip_before=None):
 
     if not pieces:
         return
@@ -261,6 +275,8 @@ def _place_mileposts(pieces, interval):
     start = cfg.get("start_milepost")
     total = plain_length(pieces)
     for distance in interval_distances(interval, total):
+        if not _distance_on_path(distance, skip_before):
+            continue
         piece = nearest_piece(pieces, distance)
         mile = start + tools.miles(distance)
         _add_wayside(
@@ -293,6 +309,27 @@ def _place_warps(pieces, warps):
 def place(steps, warps=None, marker_interval=None, milepost_interval=None):
 
     pieces = plain_pieces(steps)
-    _place_markers(pieces, marker_interval)
-    _place_mileposts(pieces, milepost_interval)
+    place_pieces(
+        pieces,
+        warps=warps,
+        marker_interval=marker_interval,
+        milepost_interval=milepost_interval,
+    )
+
+
+def place_pieces(
+    pieces,
+    warps=None,
+    marker_interval=None,
+    milepost_interval=None,
+    skip_before=None,
+):
+
+    # Generated mainlines start at station 0, so skip_before stays unset and
+    # the cadence is the same as before. An imported branch can start at the
+    # mileage already reached on the through path; miles behind that station
+    # stay on the through path, and a mile that lands on the switch itself
+    # is already posted there.
+    _place_markers(pieces, marker_interval, skip_before)
+    _place_mileposts(pieces, milepost_interval, skip_before)
     _place_warps(pieces, warps)

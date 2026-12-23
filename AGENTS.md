@@ -45,6 +45,7 @@ Run the tests for the modules you touched, then this full suite once. Pipe a lon
 - `consolidate_straights.py` — merges collinear straight props.
 - `lines.py` — samples curves into the point set later stages use.
 - `markers.py` — mileposts, markers, and warps.
+- `milepost_path.py` — mileposts on an imported mainline in the `milepost path` visgroup.
 - `sectors.py` — fits, links, and groups sectors around the track.
 - `heightmap.py` — floor/ceiling envelope, then the height surface from cut-and-fill.
 - `basin.py` — river-basin virgin terrain. `ramp` keeps the older surface.
