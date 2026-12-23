@@ -285,6 +285,16 @@ The prop used for every milepost (`markers.py:213`). The track manifest does not
 
 A different path swaps the prop on every post. An empty string comes back as this default. A path Hammer cannot find shows up as an error prop. There is no up or down.
 
+### `milepost_path_stub_miles`
+
+0.2 miles. 12672 Hammer units along an imported milepost path.
+
+Imported track in the Hammer visgroup `milepost path` is joined into a graph. A dead-end branch shorter than this is a switch stub and is dropped before mileposts are placed (`milepost_path.py`). The prune repeats, so a stub of a stub goes too. A siding that rejoins the line is a loop, not a dead end, and stays. The open ends of the mainline itself are not stubs.
+
+`cfg.py` keeps it as a float from 0 to 100. Default if missing: 0.2.
+
+Up: longer spurs are treated as stubs and get no mileposts. Down: shorter stubs survive and can pick up mileposts. 0 keeps every dead end.
+
 ### `trackhammer_block_size_horizontal`
 
 2500 Hammer units.

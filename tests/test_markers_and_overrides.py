@@ -91,6 +91,7 @@ class MarkerTests(unittest.TestCase):
         self.assertEqual(cfg.get("marker_z_offset"), 64)
         self.assertEqual(cfg.get("side_offset"), 100)
         self.assertEqual(cfg.get("start_milepost"), 0)
+        self.assertEqual(cfg.get("milepost_path_stub_miles"), 0.2)
         self.assertEqual(
             cfg.get("milepost_model"),
             "models/trakpak3_us/signage/milepost/milestone1.mdl",

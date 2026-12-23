@@ -150,6 +150,9 @@ def initialize(path: str):
     take_float("marker_interval_miles", 0.2, 0.01, 100)
     take_float("milepost_interval_miles", 1.0, 0.01, 100)
     take_float("start_milepost", 0, -1000, 10000)
+    # Dead-end stubs shorter than this are dropped from an imported
+    # milepost path. 0.2 mile sits in the approved 0.1 to 0.25 band.
+    take_float("milepost_path_stub_miles", 0.2, 0.0, 100)
 
     # Milepost prop. The track manifest does not list it.
     model = CFG.get("milepost_model", "")
