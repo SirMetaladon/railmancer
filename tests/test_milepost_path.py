@@ -23,6 +23,10 @@ SWITCH = (
     "models/trakpak3_rsg/switches/sidings/"
     "p0fw_left_minr2048_+0768x00000_+1536x-0192_dv.mdl"
 )
+TURNOUT = (
+    "models/trakpak3_rsg/switches/turnouts/r2048/"
+    "t0fw_1lt_left_+0768x00000_+0704x-0096_dv.mdl"
+)
 PATH_ID = "244"
 STEP = 8192.0
 MILE = 63360.0
@@ -86,6 +90,25 @@ def _rising_start(count):
 
 def _collapse_pairs():
     return [ent for ent in vmfpy.Entities if isinstance(ent, list)]
+
+
+def _zero_pairs():
+    return [
+        pair
+        for pair in _collapse_pairs()
+        if pair[1][0].get("targetname") == "post_0_0"
+    ]
+
+
+def _pair_near(pair, x=None, y=None):
+    pos = pair[1][0]["pos"]
+    if x is not None and abs(float(pos[0]) - float(x)) > 150:
+        return False
+    if y is not None and abs(abs(float(pos[1]) - float(y)) - 100.0) > 2:
+        # Side options sit 100 units off the rail. Accept either side.
+        if abs(float(pos[1]) - float(y)) > 150:
+            return False
+    return True
 
 
 def _posts():
@@ -301,6 +324,113 @@ class MilepostPathTests(unittest.TestCase):
             if isinstance(ent, list)
         }
         self.assertEqual(names, {"post_0_0"})
+
+    def test_diverging_turnout_keeps_continuous_mileposts(self):
+        props, end = _rising_start(16)
+        props.append(_prop(TURNOUT, end))
+        routes = track.process_file(TURNOUT, announce=False)
+        div_move = tools.rot_orth(routes[1]["Move"], 0.0)
+        div_end = (
+            end[0] + float(div_move[0]),
+            end[1] + float(div_move[1]),
+            end[2] + float(div_move[2]),
+        )
+        branch, far = _chain(16, origin=div_end)
+        props.extend(branch)
+        self._load(props)
+        result = _quiet(milepost_path.place)
+        self.assertEqual(result["paths"], 1)
+        self.assertEqual(result["pruned"], 1)
+        zeros = _zero_pairs()
+        self.assertEqual(len(zeros), 1)
+        self.assertTrue(_pair_near(zeros[0], x=0.0, y=0.0))
+        far_zeros = [
+            pair for pair in zeros if abs(pair[1][0]["pos"][0] - far[0]) < 200
+        ]
+        self.assertEqual(far_zeros, [])
+        later = [
+            pair
+            for pair in _collapse_pairs()
+            if pair[1][0].get("targetname") in {"post_3_0", "post_4_0"}
+            and abs(float(pair[1][0]["pos"][1]) - div_end[1]) < 150
+        ]
+        self.assertTrue(later)
+
+    def test_lowest_z_tie_picks_lowest_x_then_lowest_y(self):
+        props, far = _chain(16)
+        self._load(props)
+        _quiet(milepost_path.place)
+        zeros = _zero_pairs()
+        self.assertEqual(len(zeros), 1)
+        # Both open ends sit at Z 0. Lowest X is the far end, not the origin.
+        self.assertLess(far[0], 0.0)
+        self.assertTrue(_pair_near(zeros[0], x=far[0], y=far[1]))
+        origin_zeros = [
+            pair for pair in zeros if abs(pair[1][0]["pos"][0]) < 50
+        ]
+        self.assertEqual(origin_zeros, [])
+
+        vmfpy.Entities = []
+        along_y, y_far = _chain(16, yaw=90.0)
+        self._load(along_y)
+        _quiet(milepost_path.place)
+        zeros = _zero_pairs()
+        self.assertEqual(len(zeros), 1)
+        self.assertEqual(round(y_far[0]), 0)
+        self.assertLess(y_far[1], 0.0)
+        kept_x = {round(zeros[0][1][0]["pos"][0]), round(zeros[0][2][0]["pos"][0])}
+        kept_y = sorted(
+            {round(zeros[0][1][0]["pos"][1]), round(zeros[0][2][0]["pos"][1])}
+        )
+        self.assertEqual(kept_x, {-100, 100})
+        self.assertTrue(all(abs(y - y_far[1]) < 150 for y in kept_y))
+
+    def test_disconnected_components_each_get_milepost_zero(self):
+        first, _ = _rising_start(16)
+        second, _ = _chain(16, origin=(0.0, 40000.0, 0.0))
+        self._load(first + second)
+        result = _quiet(milepost_path.place)
+        self.assertEqual(result["paths"], 2)
+        zeros = _zero_pairs()
+        self.assertEqual(len(zeros), 2)
+        near_first = [
+            pair
+            for pair in zeros
+            if abs(float(pair[1][0]["pos"][1])) < 200
+        ]
+        near_second = [
+            pair
+            for pair in zeros
+            if abs(float(pair[1][0]["pos"][1]) - 40000.0) < 200
+        ]
+        self.assertEqual(len(near_first), 1)
+        self.assertEqual(len(near_second), 1)
+
+    def test_log_reports_connected_path_count(self):
+        props, _ = _rising_start(16)
+        self._load(props)
+        buf = StringIO()
+        with redirect_stdout(buf):
+            result = milepost_path.place()
+        text = buf.getvalue()
+        self.assertEqual(result["paths"], 1)
+        self.assertIn("Imported mileposts: 1 connected path", text)
+        self.assertIn("path 1:", text)
+        self.assertIn("pieces", text)
+        self.assertIn("milepost 0 at", text)
+
+        vmfpy.Entities = []
+        first, _ = _rising_start(16)
+        second, _ = _chain(16, origin=(0.0, 40000.0, 0.0))
+        self._load(first + second)
+        buf = StringIO()
+        with redirect_stdout(buf):
+            result = milepost_path.place()
+        text = buf.getvalue()
+        self.assertEqual(result["paths"], 2)
+        self.assertIn("Imported mileposts: 2 connected paths", text)
+        self.assertIn("path 1:", text)
+        self.assertIn("path 2:", text)
 
 
 if __name__ == "__main__":
