@@ -81,6 +81,8 @@ def initialize(path: str):
         ["trackhammer_block_size_horizontal", 2000, 100, 6000],
         ["trackhammer_attempt_limit", 250000, 1, 10000000000000000],
         ["trackhammer_fit_run_length", 1, 0, 1],
+        # Same redraw budget the start pool and the rollback backstop share.
+        ["trackhammer_root_and_backstop_redraw_limit", 3, 0, 1000000],
         # Plain track between ladders may finish this far short or long.
         ["run_length_tolerance", 1000, 0, CFG["max_mapsize"]],
         # info_null markers sit this far above the track-piece origin.
@@ -153,6 +155,19 @@ def initialize(path: str):
     # Dead-end stubs shorter than this are dropped from an imported
     # milepost path. 0.2 mile sits in the approved 0.1 to 0.25 band.
     take_float("milepost_path_stub_miles", 0.2, 0.0, 100)
+    # Miles stay floats so a 2-mile backstop is not truncated to 2 units.
+    take_float(
+        "trackhammer_rollback_backstop_distance_behind_farthest_miles",
+        2.0,
+        0.01,
+        1000,
+    )
+    take_float(
+        "trackhammer_backstop_redraw_reset_every_miles_of_new_farthest_progress",
+        1.0,
+        0.01,
+        1000,
+    )
 
     # Milepost prop. The track manifest does not list it.
     model = CFG.get("milepost_model", "")
