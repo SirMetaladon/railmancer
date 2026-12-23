@@ -335,6 +335,36 @@ Track within this distance behind the moving end of the search is not reserved y
 
 Up: a longer tail stays unreserved, so the mainline can loop closer to track it just laid. Down: cells lock in sooner, and the line is pushed away from itself earlier. The cell size is `trackhammer_block_size_horizontal`. The gap is `trackhammer_height_clearance`.
 
+### `trackhammer_rollback_backstop_distance_behind_farthest_miles`
+
+2 miles. Route length along the track, not straight-line distance.
+
+Once the farthest point reached is past this distance from the start, rollback may not rewind more than this far behind that farthest point (`trackhammer.py` `backtrack`). The earliest step whose length is at least `farthest - this` becomes the backstop. If that distance falls between two joints, the later joint is kept, so the rewind stays inside the limit. When the backstop's pieces run out, it is redrawn with the same root refill the start uses, and the search does not walk back past it. While the farthest point is still within this distance of the start, the backstop is inactive and the start behaves as it did before.
+
+`cfg.py` keeps it as a float from 0.01 to 1000. Default if missing: 2.
+
+Up: a stuck search may rewind further behind its best progress before the backstop stops it. Down: the search stays closer to the farthest point, and a trap just behind that point is retried sooner. The redraw budget is `trackhammer_root_and_backstop_redraw_limit`. Fresh redraws come from `trackhammer_backstop_redraw_reset_every_miles_of_new_farthest_progress`.
+
+### `trackhammer_backstop_redraw_reset_every_miles_of_new_farthest_progress`
+
+1 mile. Route length along the track.
+
+Checkpoints sit at fixed multiples of this distance from the start. Each time the farthest point passes a new checkpoint, the backstop redraw count goes back to 0 (`trackhammer.py` `_note_farthest_checkpoint`). Each checkpoint can fire only once. Farthest only moves forward, so rewinding and passing the same mile again does nothing. If the search stays inside the backstop window it eventually uses up its redraws. If it pushes the farthest point past new checkpoints it earns fresh redraws.
+
+`cfg.py` keeps it as a float from 0.01 to 1000. Default if missing: 1, half the default backstop distance.
+
+Up: new progress has to cover more ground before the backstop gets its redraws back. Down: smaller gains refill the backstop sooner. It does not change how far rollback may rewind. That is `trackhammer_rollback_backstop_distance_behind_farthest_miles`.
+
+### `trackhammer_root_and_backstop_redraw_limit`
+
+3. A count of redraws.
+
+The start pool may be shuffled again this many times after it runs out, then the search dies (`trackhammer.py` `_refill_root`). The backstop uses the same number. If the backstop uses up that many redraws without passing a new checkpoint, the run stops and keeps the longest route found, the same way the attempt limit keeps the longest partial route.
+
+`cfg.py` clamps it to an integer from 0 to 1000000. Default if missing: 3, the old `ROOT_REFILL_LIMIT`.
+
+Up: a dead start or a stuck backstop is redrawn more times before the search gives up. Down: it gives up sooner. 0 means the first empty start or empty backstop stops immediately. The start still dies. The backstop still keeps the longest stub.
+
 ### `prop_group_subdivisions`
 
 2. A count.
