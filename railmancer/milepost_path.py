@@ -1,8 +1,10 @@
-# Mileposts for an imported mainline marked with the Hammer visgroup
-# "milepost path". The props are joined end to end, short dead-end stubs
-# are pruned, milepost 0 is the lowest-Z open end, and each surviving
-# branch inherits the mileage already reached at its switch. Placement
-# itself is markers.place_pieces, the same pass generate_mainline uses.
+# Mileposts for imported track marked with the Hammer visgroup
+# "milepost path". The props are joined end to end, both legs of every
+# switch stay in the tree, short dead-end stubs are pruned, milepost 0
+# is the lowest-Z open end, and the walk follows the tree without
+# preferring a straight leg over a diverging one. Each surviving branch
+# inherits the mileage already reached at its switch. Placement itself
+# is markers.place_pieces, the same pass generate_mainline uses.
 
 import math
 
@@ -51,11 +53,14 @@ def place():
             skip_before=skip,
         )
         placed += 1
-    print(
-        f"Imported mileposts: {len(props)} path props, "
-        f"{pruned} stub pieces pruned, {placed} walks."
-    )
-    return {"props": len(props), "pruned": pruned, "walks": placed}
+    paths = _path_summaries(graph)
+    _print_paths(len(props), pruned, paths)
+    return {
+        "props": len(props),
+        "pruned": pruned,
+        "walks": placed,
+        "paths": len(paths),
+    }
 
 
 def _input_already_marked(text):
@@ -122,15 +127,40 @@ def _shift(origin, move, yaw):
     )
 
 
+def _parsed_routes(model):
+
+    try:
+        parsed = track.process_file(model, announce=False)
+    except (IndexError, ValueError, ZeroDivisionError):
+        parsed = []
+    return parsed or []
+
+
+def _both_legs_known(data):
+
+    if isinstance(data, list) and len(data) >= 2:
+        return True
+    if isinstance(data, dict) and (
+        data.get("kind") == "switch"
+        or ("MainMove" in data and "DivMove" in data)
+        or data.get("routes")
+    ):
+        return True
+    return False
+
+
 def _routes_of(model, library):
 
     data = library.get(model)
-    if data is None:
-        try:
-            parsed = track.process_file(model, announce=False)
-        except (IndexError, ValueError, ZeroDivisionError):
-            parsed = []
-        data = parsed
+    # joincheck.library_from_prop_names stores only the first route of a
+    # turnout, and setdefault will not replace that with a two-leg list.
+    # Ask the model parser whenever the stored record is a single leg.
+    if not _both_legs_known(data):
+        parsed = _parsed_routes(model)
+        if len(parsed) >= 2:
+            return list(parsed[:2])
+        if data is None:
+            data = parsed
     if not data:
         return []
     if isinstance(data, dict) and data.get("kind") == "switch":
@@ -207,7 +237,7 @@ def _build_graph(props, library):
         yaw = _yaw(prop)
         switch = len(routes) >= 2
         point = node_at(origin)
-        for index, route in enumerate(routes[:2] if switch else routes[:1]):
+        for route in routes[:2] if switch else routes[:1]:
             far_pos = _shift(origin, route.get("Move") or (0, 0, 0), yaw)
             far = node_at(far_pos)
             start_dir = route.get("StartDirection") or "0fw"
@@ -217,7 +247,6 @@ def _build_graph(props, library):
                 "a": point,
                 "b": far,
                 "length": _leg_length(route),
-                "through": (not switch) or index == 0,
                 "switch": switch,
                 "origin": (
                     float(origin[0]),
@@ -260,7 +289,7 @@ def _prune_stubs(graph, cutoff):
 
     # A dead-end shorter than the cutoff is a switch stub. A siding that
     # rejoins is a loop, so its ends are not leaves and it stays. A plain
-    # path with two open ends is the mainline, even when it is short.
+    # path with two open ends is the imported line, even when it is short.
     pruned = 0
     changed = True
     while changed:
@@ -361,7 +390,7 @@ def _piece_from_edge(edge, enter, station):
     }
 
 
-def _choose_exit(graph, live, node, came_edge, used):
+def _choose_exit(live, node, came_edge, used):
 
     unused = [
         edge_id
@@ -370,11 +399,11 @@ def _choose_exit(graph, live, node, came_edge, used):
     ]
     if not unused:
         return None, []
-    through = [
-        edge_id for edge_id in unused if graph["edges"][edge_id]["through"]
-    ]
-    chosen = through[0] if through else unused[0]
-    branches = [edge_id for edge_id in unused if edge_id != chosen]
+    # Straight and diverging legs are the same kind of exit. Keep a
+    # stable order so a rebuild walks the same tree.
+    unused.sort()
+    chosen = unused[0]
+    branches = unused[1:]
     return chosen, branches
 
 
@@ -395,7 +424,7 @@ def _walk_from(graph, live, start, first_edge, station0, used):
         station += float(edge["length"])
         came = edge_id
         node = _other(edge, node)
-        nxt, extra = _choose_exit(graph, live, node, came, used)
+        nxt, extra = _choose_exit(live, node, came, used)
         for branch_id in extra:
             branches.append((node, branch_id, station))
         edge_id = nxt
@@ -415,8 +444,7 @@ def _walk_components(graph):
         if not start_edges:
             continue
         used = set()
-        # Prefer a through leg if the lowest end sits on a switch.
-        start_edges.sort(key=lambda edge_id: (not graph["edges"][edge_id]["through"], edge_id))
+        start_edges.sort()
         first = start_edges[0]
         pieces, queued, _end = _walk_from(graph, live, start, first, 0.0, used)
         walks.append({"pieces": pieces, "skip_before": None})
@@ -439,3 +467,53 @@ def _walk_components(graph):
                 )
             pending.extend(extra)
     return walks
+
+
+def _fmt_point(point):
+
+    return (
+        f"({int(round(point[0]))} {int(round(point[1]))} "
+        f"{int(round(point[2]))})"
+    )
+
+
+def _path_summaries(graph):
+
+    live = _live_adjacency(graph)
+    summaries = []
+    for component in _components(graph, live):
+        nodes = set(component)
+        pieces = 0
+        for edge in graph["edges"]:
+            if edge.get("pruned"):
+                continue
+            if edge["a"] in nodes or edge["b"] in nodes:
+                pieces += 1
+        ends = [
+            key for key in component if len(live.get(key, [])) == 1
+        ]
+        start = _open_end(graph, live, component)
+        summaries.append(
+            {
+                "pieces": pieces,
+                "ends": [graph["nodes"][key] for key in ends],
+                "start": graph["nodes"][start],
+            }
+        )
+    return summaries
+
+
+def _print_paths(prop_count, pruned, paths):
+
+    print(
+        f"Imported mileposts: {len(paths)} connected path"
+        f"{'' if len(paths) == 1 else 's'}, "
+        f"{prop_count} props, {pruned} stubs pruned."
+    )
+    for index, path in enumerate(paths, 1):
+        ends = path["ends"] or [path["start"]]
+        end_text = ", ".join(_fmt_point(point) for point in ends)
+        print(
+            f"Imported mileposts: path {index}: {path['pieces']} pieces, "
+            f"milepost 0 at {_fmt_point(path['start'])}, ends {end_text}."
+        )
