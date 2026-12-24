@@ -67,9 +67,8 @@ def _emit(text, end="\n"):
 
 
 class _StageStdout:
-    # The stage label stays on the current line until something else prints.
-    # That first print ends the label line, so a progress rewrite cannot
-    # erase it.
+    # The stage label is already on its own line. Later prints are the
+    # stage body, and a progress rewrite cannot erase the label.
 
     def __init__(self, underlying, frame):
         self._underlying = underlying
@@ -79,10 +78,7 @@ class _StageStdout:
         if not text:
             return 0
         with _print_lock:
-            if not self._frame["body"]:
-                self._underlying.write("\n")
-                self._frame["body"] = True
-                self._underlying.flush()
+            self._frame["printed"] = True
             written = self._underlying.write(text)
             return len(text) if written is None else written
 
@@ -103,25 +99,35 @@ def _add_stage_note(frame, blurb, sec):
     frame["notes"].append({"blurbs": [blurb], "sec": sec})
 
 
-def _stage_closing(label, notes, elapsed, on_own_line):
-    # The time the owner reads is the stage's own clock. A stopwatch that
-    # started before this stage is not printed as if it were this stage.
+def _stage_closing(notes, elapsed, had_body):
+    # One closing style for every stage: a result line, then the stage time.
+    # The stage name is already on the start line, so the close does not
+    # repeat it. A bare duration is never left without that result word.
     stamp = display_time(elapsed)
     blurbs = []
     for entry in notes:
         blurbs.extend(entry["blurbs"])
     blurb = " and ".join(blurbs)
-    if on_own_line:
-        if elapsed < 0.5 and not blurb:
-            return ""
-        if blurb:
-            return f"{label}: {blurb} ({stamp})"
-        return f"{label} ({stamp})"
     if blurb:
         return f"{blurb} ({stamp})"
-    if elapsed >= 0.5:
-        return stamp
+    if had_body or elapsed >= 0.5:
+        return f"Done ({stamp})"
     return ""
+
+
+def _progress_label(label):
+
+    # A sub-step inside a stage reads as part of that stage, so a basin
+    # merge does not look like the run went back to Merging edges.
+    if not _stages:
+        return label
+    stage = _stages[-1]["label"]
+    if label.casefold() == stage.casefold():
+        return label
+    if label.casefold().startswith(stage.casefold() + ":"):
+        return label
+    detail = label[:1].lower() + label[1:] if label else label
+    return f"{stage}: {detail}"
 
 
 def _heartbeat_tick(frame):
@@ -156,9 +162,9 @@ def _heartbeat_loop(frame, stop):
 def stage(label):
 
     # The label is up immediately so a long step is visible while it runs.
-    # Duration and stopwatch blurbs are one closing clause, on this same
-    # line when the step itself printed nothing. Under half a second with
-    # nothing else to say, the label line is the whole record.
+    # The close is always its own line: the stopwatch blurb and the stage
+    # time, or Done and the time. Under half a second with nothing else to
+    # say, the label line is the whole record.
     # A stage with no countable total still prints a heartbeat after the
     # configured wait, so a long silent step does not look hung.
     started = time.perf_counter()
@@ -169,6 +175,7 @@ def stage(label):
         "started": started,
         "progress_live": False,
         "heartbeat_at": 0.0,
+        "printed": False,
     }
     _stages.append(frame)
     stop = threading.Event()
@@ -177,7 +184,7 @@ def stage(label):
     )
     previous = sys.stdout
     try:
-        _emit(f"{label}...", end="")
+        _emit(f"{label}...")
         sys.stdout = _StageStdout(previous, frame)
         beat.start()
         yield
@@ -188,16 +195,12 @@ def stage(label):
         if _stages and _stages[-1] is frame:
             _stages.pop()
         closing = _stage_closing(
-            label,
             frame["notes"],
             time.perf_counter() - started,
-            frame["body"],
+            frame["printed"],
         )
-        if frame["body"]:
-            if closing:
-                _emit(closing)
-        else:
-            _emit(f" {closing}" if closing else "")
+        if closing:
+            _emit(closing)
 
 
 class _Progress:
@@ -206,31 +209,45 @@ class _Progress:
     # than the work, so the line moves at most a few times a second.
     def __init__(self, label, total):
 
-        self.label = label
+        self.label = _progress_label(label)
         self.total = total
         self._stamp = 0.0
         self._shown = False
         self._started = time.perf_counter()
         self._finished = False
+        self._armed = False
+        # Armed at birth so a long countable step does not also heartbeat
+        # while the bar is still waiting out the first few seconds.
+        self._arm()
+
+    def _arm(self):
+
+        if self._armed or self.total <= 0:
+            return
+        global _progress_live
+        self._armed = True
+        _progress_live += 1
+        if _stages:
+            _stages[-1]["progress_live"] = True
 
     def __call__(self, done):
 
         if self.total <= 0:
             return
         now = time.perf_counter()
+        elapsed = now - self._started
+        after, _interval = _heartbeat_settings()
+        # Quick steps add no progress lines. The bar appears only after
+        # the same wait the heartbeat uses, then keeps the owner's format.
+        if not self._shown and elapsed < after:
+            return
         # A file gets a line about once a second, plus the final count.
         # A terminal still rewrites one line a few times a second.
         interval = 0.2 if _console_is_tty() else 1.0
         if self._shown and done < self.total and (now - self._stamp) < interval:
             return
-        if not self._shown:
-            global _progress_live
-            _progress_live += 1
-            if _stages:
-                _stages[-1]["progress_live"] = True
         self._shown = True
         self._stamp = now
-        elapsed = now - self._started
         line = (
             f"Doing {self.label} [{done}/{self.total}], "
             f"{elapsed:.2f} seconds so far"
@@ -246,12 +263,12 @@ class _Progress:
         if self._finished:
             return
         self._finished = True
-        if self._shown:
+        if self._armed:
             _progress_live = max(_progress_live - 1, 0)
             if _stages and _progress_live == 0:
                 _stages[-1]["progress_live"] = False
-            if _console_is_tty():
-                _emit("")
+        if self._shown and _console_is_tty():
+            _emit("")
 
 
 def _console_is_tty():

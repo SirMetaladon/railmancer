@@ -64,9 +64,10 @@ class LogOutputTests(unittest.TestCase):
             tools.stopwatch_click("submodule", "Sectors fitted")
         self.assertEqual(
             self.buf.getvalue(),
-            "Fitting sectors... Sectors fitted (00:00:01.25)\n",
+            "Fitting sectors...\nSectors fitted (00:00:01.25)\n",
         )
         self.assertNotIn("...done", self.buf.getvalue())
+        self.assertNotIn("Fitting sectors:", self.buf.getvalue())
 
     def test_body_text_keeps_the_blurb_and_drops_the_done_line(self):
 
@@ -79,7 +80,7 @@ class LogOutputTests(unittest.TestCase):
             self.buf.getvalue(),
             "Importing the VMF...\n"
             "Imported map.vmf, 3 entities.\n"
-            "Importing the VMF: Import complete (00:00:00.50)\n",
+            "Import complete (00:00:00.50)\n",
         )
 
     def test_matching_timestamps_print_once(self):
@@ -94,7 +95,7 @@ class LogOutputTests(unittest.TestCase):
             tools.stopwatch_click("submodule", "Pathfinder data written")
         self.assertEqual(
             self.buf.getvalue(),
-            "Generating the mainline... "
+            "Generating the mainline...\n"
             "12, 3.2 and Track path complete and Pathfinder data written "
             "(00:00:46.00)\n",
         )
@@ -110,7 +111,7 @@ class LogOutputTests(unittest.TestCase):
             tools.stopwatch_click("submodule", "Track path complete")
         self.assertEqual(
             self.buf.getvalue(),
-            "Generating the mainline... "
+            "Generating the mainline...\n"
             "Track path complete (00:00:01.00)\n",
         )
 
@@ -119,6 +120,15 @@ class LogOutputTests(unittest.TestCase):
         with tools.stage("Placing switch stands"):
             self.clock.advance(0.25)
         self.assertEqual(self.buf.getvalue(), "Placing switch stands...\n")
+
+    def test_slow_silent_stage_closes_with_done(self):
+
+        with tools.stage("Placing switch stands"):
+            self.clock.advance(0.95)
+        self.assertEqual(
+            self.buf.getvalue(),
+            "Placing switch stands...\nDone (00:00:00.95)\n",
+        )
 
     def test_stopwatch_outside_a_stage_still_prints(self):
 
@@ -140,7 +150,7 @@ class LogOutputTests(unittest.TestCase):
             self.buf.getvalue(),
             "Writing the VMF...\n"
             "Allocating ids...\n"
-            "Writing the VMF (00:00:00.60)\n",
+            "Done (00:00:00.60)\n",
         )
 
     def test_progress_count_stays_and_the_time_is_not_repeated(self):
@@ -148,6 +158,7 @@ class LogOutputTests(unittest.TestCase):
         tools.stopwatch_click("submodule")
         with tools.stage("Compiling sectors"):
             bar = tools.progress("Compile", 2)
+            self.clock.advance(5)
             bar(1)
             bar(2)
             bar.finish()
@@ -155,25 +166,43 @@ class LogOutputTests(unittest.TestCase):
             tools.stopwatch_click("submodule", "Brushes ready, no heightmap")
         text = self.buf.getvalue()
         self.assertIn("Compiling sectors...", text)
-        self.assertIn("Doing Compile [2/2]", text)
+        self.assertIn("Doing Compiling sectors: compile [2/2]", text)
         self.assertIn("seconds so far", text)
-        self.assertIn(
-            "Compiling sectors: Brushes ready, no heightmap (00:00:02.00)",
-            text,
-        )
+        self.assertIn("Brushes ready, no heightmap (00:00:07.00)", text)
         self.assertNotIn("...done", text)
-        self.assertEqual(text.count("00:00:02.00"), 1)
+        self.assertEqual(text.count("00:00:07.00"), 1)
 
-    def test_progress_is_a_full_line_when_output_is_not_a_terminal(self):
+    def test_quick_progress_adds_no_lines(self):
 
         bar = tools.progress("Compile", 2)
         bar(1)
         bar(2)
         bar.finish()
+        self.assertEqual(self.buf.getvalue(), "")
+
+    def test_progress_is_a_full_line_when_output_is_not_a_terminal(self):
+
+        bar = tools.progress("Compile", 2)
+        self.clock.advance(5)
+        bar(1)
+        bar(2)
+        bar.finish()
         text = self.buf.getvalue()
-        self.assertIn("Doing Compile [1/2], 0.00 seconds so far\n", text)
-        self.assertIn("Doing Compile [2/2], 0.00 seconds so far\n", text)
+        self.assertIn("Doing Compile [1/2], 5.00 seconds so far\n", text)
+        self.assertIn("Doing Compile [2/2], 5.00 seconds so far\n", text)
         self.assertNotIn("\r", text)
+
+    def test_a_substep_progress_label_names_the_stage(self):
+
+        with tools.stage("Virgin terrain"):
+            bar = tools.progress("Merging edges", 2)
+            self.clock.advance(5)
+            bar(2)
+            bar.finish()
+        self.assertIn(
+            "Doing Virgin terrain: merging edges [2/2], 5.00 seconds so far",
+            self.buf.getvalue(),
+        )
 
     def test_a_failed_stage_ends_the_line_and_restores_stdout(self):
 

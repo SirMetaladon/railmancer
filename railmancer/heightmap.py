@@ -811,7 +811,7 @@ def generate_virgin_terrain():
 
     basin.apply(terrain.get())
     _virgin_written = True
-    tools.stopwatch_click("submodule", "Virgin terrain done")
+    tools.stopwatch_click("submodule", "Surface ready")
 
 
 def _height_border_owners():
@@ -944,7 +944,7 @@ def _ramp_and_carve(terrain_block):
 
     contours.finish()
     _surface_ready = True
-    tools.stopwatch_click("submodule", "Contours complete")
+    tools.stopwatch_click("submodule", "Carve complete")
 
 
 def _carve_existing_surface(terrain_block):
@@ -985,7 +985,7 @@ def _carve_existing_surface(terrain_block):
 
     contours.finish()
     _surface_ready = True
-    tools.stopwatch_click("submodule", "Contours complete")
+    tools.stopwatch_click("submodule", "Carve complete")
 
 
 def cut_and_fill_sector_heightmaps():

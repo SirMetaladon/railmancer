@@ -793,7 +793,7 @@ def synthesize_brush_entities():
             )
 
     print(
-        f"Synthesized {len(Brush_Entites)} brush-entities into {len(BrushEntityString)} chars."
+        f"Formatted {len(Brush_Entites)} brush-entities into {len(BrushEntityString)} characters."
     )
 
     return BrushEntityString
