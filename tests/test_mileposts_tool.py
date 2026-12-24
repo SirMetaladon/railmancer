@@ -109,8 +109,15 @@ def _input_vmf(hidden=False, shown=True, markers_id=None, marked=False, path=Tru
             '\t"id" "90"\n'
             '\t"classname" "prop_static"\n'
             '\t"model" "models/trakpak3_us/signage/milepost/milestone1.mdl"\n'
-            '\t"origin" "0 -100 36"\n'
+            '\t"targetname" "post_99_0"\n'
+            '\t"origin" "99999 99999 36"\n'
             '\t"angles" "0 0 0"\n'
+            "}\n"
+            "entity\n{\n"
+            '\t"id" "91"\n'
+            '\t"classname" "info_null"\n'
+            '\t"targetname" "mp_99_0"\n'
+            '\t"origin" "99999 99999 64"\n'
             "}\n"
         )
     return (
@@ -269,13 +276,18 @@ class MilepostsToolTests(unittest.TestCase):
         self.assertEqual(_visgroup_id(result["output"], "Markers"), MARKERS_ID)
         self.assertIn(f'"visgroupid" "{MARKERS_ID}"', result["output"])
 
-    def test_already_marked_input_writes_nothing(self):
+    def test_already_marked_input_still_writes_blank_mileposts(self):
         result = self._run(_input_vmf(marked=True))
-        self.assertEqual(result["code"], 1, result["log"])
+        self.assertEqual(result["code"], 0, result["log"])
         self.assertEqual(result["before"], result["after"])
-        self.assertFalse(os.path.isfile(result["output_path"]))
-        self.assertIn("already has mileposts or mile markers", result["log"])
-        self.assertIn("No blank mileposts VMF was written", result["log"])
+        self.assertTrue(result["output"], result["log"])
+        self.assertIn('"targetname" "post_0_0"', result["output"])
+        self.assertIn("milestone1.mdl", result["output"])
+        self.assertNotIn("post_99_0", result["output"])
+        self.assertNotIn("mp_99_0", result["output"])
+        self.assertNotIn("99999 99999", result["output"])
+        self.assertNotIn("trakpak3_rsg", result["output"])
+        self.assertNotIn("already has mileposts or mile markers", result["log"])
 
     def test_quoted_windows_path_is_accepted(self):
         work = tempfile.mkdtemp()

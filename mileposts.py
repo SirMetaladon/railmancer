@@ -134,10 +134,12 @@ def main(argv=None):
     # props that were read.
     rebuild_track_lines()
     lines.encode_lines()
-    placed = milepost_path.place()
+    # The input may already have mileposts from an earlier paste. This
+    # tool writes a separate blank file, so those posts stay in the input
+    # and a new set is placed for the blank VMF.
+    placed = milepost_path.place(skip_if_already_marked=False)
     if placed is None:
-        # place() already said so when the input is marked. Other skips
-        # (no path props, no joined pieces) are silent in the map run.
+        # No path props or no joined pieces. The map run is silent here.
         print("No blank mileposts VMF was written. The input VMF was not modified.")
         return 1
 

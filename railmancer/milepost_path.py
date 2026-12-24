@@ -15,14 +15,16 @@ from railmancer import cfg, joincheck, markers, tools, track, vmfparse, vmfpy
 _MILEPOST_MODEL_MARKERS = ("/milepost/", "milestone")
 
 
-def place():
+def place(skip_if_already_marked=True):
 
     # No import means there is no handmade milepost path. A generated
     # mainline already placed its own mileposts inside generate_mainline.
     if vmfpy.base_map is None or not vmfpy.base_map.text:
         return None
     text = vmfpy.base_map.text
-    if _input_already_marked(text):
+    # The map run splices into the input, so a second set would stack.
+    # The standalone tool writes a separate blank file and passes False.
+    if skip_if_already_marked and _input_already_marked(text):
         print(
             "Imported mileposts: the input VMF already has mileposts or "
             "mile markers; leaving those and not placing another set."
