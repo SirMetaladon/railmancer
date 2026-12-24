@@ -80,7 +80,7 @@ From Metaladon's VMF, with Z 0 as the ground. The mast origin sits at Z 16; `cro
 | 1 head | `mast_type2_24ft` Z 16, `bracket_1_single` Z 320, master Z 328 |
 | Dwarf | `searchlight/dwarf_searchlight_2x` Z 8, a `tp3_signal_master` |
 
-All models are under `models/trakpak3_us/signals/`. Heads sit 16 forward of the mast. Heads are 56 apart. Searchlights carry no bodygroups.
+All models are under `models/trakpak3_us/signals/`. Heads sit 16 forward of the mast. Heads are 56 apart. Searchlight bodygroup 1 is the lamp, and the two-lamp dwarf uses bodygroups 1 and 2. Mast heads and slaves are written with bodygroups `"0"`, and `dwarf_searchlight_2x` with `"0 0"`. Those are the dark defaults. An empty bodygroups string makes the installed TrakPak call `SetBodygroup` with nil. The old colorlight `"0 1"` value also set a Vader-guard bodygroup that the searchlight does not have.
 
 ## Cab-signal positions
 
