@@ -148,7 +148,7 @@ def _horizontal_extent(model, terrain_block):
     # No foliage model in this repo carries a real hull. If one is added as
     # bounds/hull/bbox = (minx, miny, maxx, maxy) around the origin, that
     # half-extent is the clearance. Otherwise the per-prop wall_clearance,
-    # otherwise base_radius (the stump already stored on the prop), otherwise
+    # otherwise exclusion_radius (spacing and rail already use this), otherwise
     # the terrain-level wall_clearance.
     for key in ("bounds", "hull", "bbox"):
         box = model.get(key)
@@ -158,8 +158,8 @@ def _horizontal_extent(model, terrain_block):
             return reach
     if model.get("wall_clearance") is not None:
         return float(model["wall_clearance"])
-    if model.get("base_radius") is not None:
-        return float(model["base_radius"])
+    if model.get("exclusion_radius") is not None:
+        return float(model["exclusion_radius"])
     return float(terrain_block.get("wall_clearance", 64))
 
 

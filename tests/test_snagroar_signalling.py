@@ -14,7 +14,7 @@ if ROOT not in sys.path:
 
 import numpy as np
 
-from railmancer import cfg, lines, track
+from railmancer import cfg, lines, track, vmfpy
 from railmancer.signalling import (
     BRACKET_TRIPLE,
     HEAD_AHEAD,
@@ -26,6 +26,7 @@ from railmancer.signalling import (
     SPEED_RESTRICTED,
     _append_interlocking_entities,
     _group_heads,
+    _head_entity,
     _rotate_xy,
     plan as _plan,
     signal_system,
@@ -321,7 +322,7 @@ class HeadGroupingTests(unittest.TestCase):
         slaves = _slaves(result)
         self.assertEqual(len(slaves), 2 * len(result["signals"]))
         self.assertTrue(all(slave["mdl"] == SIGNAL_MODEL for slave in slaves))
-        self.assertTrue(all(slave.get("bodygroups") == "" for slave in slaves))
+        self.assertTrue(all(slave.get("bodygroups") == "0" for slave in slaves))
 
     def test_three_head_mast_links_two_slaves(self):
 
@@ -407,7 +408,9 @@ class HeadGroupingTests(unittest.TestCase):
         self.assertEqual(emitted["ref"]["pos"], (0.0, -16.0, 328.0))
         self.assertEqual(emitted["ref_s1"]["pos"], (0.0, -16.0, 272.0))
         self.assertEqual(emitted["ref_s2"]["pos"], (0.0, -16.0, 216.0))
-        self.assertEqual(emitted["ref"].get("bodygroups"), "")
+        self.assertEqual(emitted["ref"].get("bodygroups"), "0")
+        self.assertEqual(emitted["ref_s1"].get("bodygroups"), "0")
+        self.assertEqual(emitted["ref_s2"].get("bodygroups"), "0")
 
     def test_rotated_yaw_offsets_heads_along_facing(self):
 
@@ -619,6 +622,7 @@ class TagAndDwarfTests(unittest.TestCase):
         self.assertEqual(len(entities), 1)
         self.assertEqual(entities[0]["mdl"], SNAGROAR_DWARF_MODEL)
         self.assertEqual(entities[0]["sigtype"], SNAGROAR_DWARF_TYPE)
+        self.assertEqual(entities[0].get("bodygroups"), "0 0")
         self.assertNotIn("tags", entities[0])
         self.assertFalse(
             any(
@@ -634,3 +638,105 @@ class TagAndDwarfTests(unittest.TestCase):
                 for item in result["entities"]
             )
         )
+
+
+def _long_split_layout():
+    props = [_switch((0, 0, 0), "switch_a")]
+    x = 1024
+    for _index in range(6):
+        props.append(_straight((x, 0, 0), model="long.mdl"))
+        x += 8192
+    props.append(_switch((x, 0, 0), "switch_b"))
+    props.append(_straight((x + 1024, 0, 0)))
+    props.append(_straight((x + 1024, -192, 0)))
+    props.append(_straight((-2048, 0, 0)))
+    props.append(_straight((-2048, -192, 0)))
+    return props
+
+
+class BodygroupAndHeadCountTests(unittest.TestCase):
+
+    def setUp(self):
+        self._cfg = dict(cfg.CFG) if isinstance(cfg.CFG, dict) else {}
+        cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
+
+    def tearDown(self):
+        cfg.CFG = self._cfg
+
+    def test_searchlight_bodygroups_are_numeric_lamp_defaults(self):
+
+        result = plan(_layout(), LIBRARY)
+        signals = [
+            entity
+            for entity in result["entities"]
+            if entity.get("classname") in ("tp3_signal_master", "tp3_signal_slave")
+        ]
+        self.assertTrue(signals)
+        for entity in signals:
+            value = entity.get("bodygroups")
+            self.assertTrue(value)
+            self.assertNotEqual(value, "")
+            self.assertNotEqual(value, "0 1")
+            self.assertNotEqual(value, "1")
+            for part in str(value).split():
+                self.assertTrue(part.isdigit())
+            if "dwarf_searchlight_2x" in str(entity.get("mdl") or ""):
+                self.assertEqual(value, "0 0")
+            else:
+                self.assertIn("searchlight", str(entity.get("mdl") or ""))
+                self.assertEqual(value, "0")
+        vmfpy.Entities = list(result["entities"])
+        vmfpy.ID = 1000
+        text = vmfpy.synthesize_entities(vmfpy.Entities)
+        self.assertNotIn('"bodygroups" ""', text)
+        self.assertIn('"bodygroups" "0"', text)
+
+        colorlight = {
+            "name": "rx",
+            "yaw": 0.0,
+            "pos": (0.0, 0.0, 0.0),
+            "cs_pos": (0.0, 0.0, 0.0),
+            "path": {},
+            "mdl": "models/trakpak3_us/signals/colorlight/rx.mdl",
+        }
+        self.assertEqual(_head_entity(colorlight)["bodygroups"], "0 1")
+
+    def test_approach_head_counts_are_three_two_then_one(self):
+
+        cfg.CFG["cror_longest_single_block_before_splitting_miles"] = 0.15
+        result = plan(_long_split_layout(), LIBRARY)
+        self.assertEqual(validate(result), [])
+        homes = [
+            head
+            for head in result["signals"].values()
+            if not head.get("intermediate")
+        ]
+        self.assertTrue(homes)
+        self.assertTrue(all(head.get("head_count") == 3 for head in homes))
+
+        def approach(face_x, reverse):
+            heads = [
+                head
+                for head in result["signals"].values()
+                if head.get("intermediate")
+                and abs(float((head.get("face") or (0.0, 0.0))[0]) - face_x) < 0.1
+            ]
+            heads.sort(
+                key=lambda head: float((head.get("mast") or head["pos"])[0]),
+                reverse=reverse,
+            )
+            return [int(head.get("head_count") or 0) for head in heads]
+
+        # Face +X is read by a westbound train approaching switch A.
+        # Sorted by increasing X, the first mast is the one next to A.
+        westbound = approach(1.0, reverse=False)
+        self.assertGreaterEqual(len(westbound), 3)
+        self.assertEqual(westbound[0], 2)
+        self.assertTrue(all(count == 1 for count in westbound[1:]))
+
+        # Face -X is read by an eastbound train approaching switch B.
+        # Sorted by decreasing X, the first mast is the one next to B.
+        eastbound = approach(-1.0, reverse=True)
+        self.assertGreaterEqual(len(eastbound), 3)
+        self.assertEqual(eastbound[0], 2)
+        self.assertTrue(all(count == 1 for count in eastbound[1:]))
