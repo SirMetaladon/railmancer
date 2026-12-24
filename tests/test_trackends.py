@@ -20,7 +20,10 @@ STRAIGHT_0FW = "models/trakpak3_rsg/straights/s0384_0fw_0pg_+0384x00000x0000.mdl
 STRAIGHT_1LT = "models/trakpak3_rsg/straights/s0256_1lt_0pg_+0256x-0064x0000.mdl"
 STRAIGHT_4LT = "models/trakpak3_rsg/straights/s0256_4lt_0pg_+0256x-0256x0000.mdl"
 STRAIGHT_4RT = "models/trakpak3_rsg/straights/s0256_4rt_0pg_+0256x+0256x0000.mdl"
+CURVE_8LT = "models/trakpak3_rsg/arcs/r6144/a0fw_8lt_left_0pg_+6144x-6144x0000.mdl"
+CURVE_8RT = "models/trakpak3_rsg/arcs/r6144/a0fw_8rt_right_0pg_+6144x+6144x0000.mdl"
 END_0FW = "models/trakpak3_rsg/spl/trackends/end_ang0fw.mdl"
+END_4LT = "models/trakpak3_rsg/spl/trackends/end_ang4lt.mdl"
 CARSTOP_0FW = "models/trakpak3_rsg/spl/bumpers/carstop_ang0fw.mdl"
 CARSTOP_ONLY = "models/trakpak3_rsg/spl/bumpers/carstop_ang0fw.mdl"
 
@@ -110,20 +113,67 @@ class TrackEndCapTests(unittest.TestCase):
 
     def test_4lt_and_4rt_bumper_offsets(self):
         self.assertEqual(trackends.bumper_offset("4lt"), (-48, -48))
-        self.assertEqual(trackends.bumper_offset("4rt"), (-48, 48))
+        self.assertEqual(trackends.end_piece_for("4rt", 0), ("4lt", 270.0))
         vmfpy.add_entity(_prop(STRAIGHT_4LT, (0, 0, 0)))
         placed, _log = _quiet(trackends.cap_open_ends)
-        far = next(item for item in placed if item["yaw"] == 0)
+        far = next(item for item in placed if item["end_pos"] == [-256, -256, 0])
         self.assertEqual(far["direction"], "4lt")
+        self.assertEqual(far["model_direction"], "4lt")
+        self.assertEqual(far["yaw"], 0)
         self.assertEqual(far["bumper_pos"], [-304, -304, 0])
 
         vmfpy.Entities.clear()
         lines.Beziers.clear()
         vmfpy.add_entity(_prop(STRAIGHT_4RT, (0, 0, 0)))
         placed, _log = _quiet(trackends.cap_open_ends)
-        far = next(item for item in placed if item["yaw"] == 0)
+        far = next(item for item in placed if item["end_pos"] == [-256, 256, 0])
         self.assertEqual(far["direction"], "4rt")
+        self.assertEqual(far["model_direction"], "4lt")
+        self.assertEqual(far["yaw"], 270)
+        self.assertEqual(far["end_model"], "end_ang4lt.mdl")
+        self.assertEqual(far["bumper_model"], "carstop_ang4lt.mdl")
+        # 4lt offset (-48, -48) at yaw 270 lands on the old 4rt offset.
         self.assertEqual(far["bumper_pos"], [-304, 304, 0])
+        self.assertTrue(
+            all(ent["mdl"] == END_4LT for ent in _models(vmfpy.Entities, "/trackends/"))
+        )
+
+    def test_8lt_and_8rt_open_ends_use_rotated_0fw(self):
+        self.assertEqual(trackends.end_piece_for("8lt", 0), ("0fw", 90.0))
+        self.assertEqual(trackends.end_piece_for("8rt", 0), ("0fw", 270.0))
+
+        vmfpy.add_entity(_prop(CURVE_8LT, (0, 0, 0)))
+        placed, log = _quiet(trackends.cap_open_ends)
+        self.assertEqual(len(placed), 2)
+        far = next(item for item in placed if item["direction"] == "8lt")
+        self.assertEqual(far["end_pos"], [-6144, -6144, 0])
+        self.assertEqual(far["model_direction"], "0fw")
+        self.assertEqual(far["yaw"], 90)
+        self.assertEqual(far["end_model"], "end_ang0fw.mdl")
+        self.assertEqual(far["bumper_model"], "carstop_ang0fw.mdl")
+        self.assertEqual(far["bumper_pos"], [-6144, -6208, 0])
+        self.assertIn("track end: end_ang0fw.mdl at (-6144, -6144, 0) yaw 90", log)
+        self.assertNotIn("has no matching end_ang piece", log)
+        ends = _models(vmfpy.Entities, "/trackends/")
+        self.assertTrue(all(ent["mdl"] == END_0FW for ent in ends))
+
+        vmfpy.Entities.clear()
+        lines.Beziers.clear()
+        vmfpy.add_entity(_prop(CURVE_8RT, (0, 0, 16)))
+        placed, log = _quiet(trackends.cap_open_ends)
+        far = next(item for item in placed if item["direction"] == "8rt")
+        self.assertEqual(far["end_pos"], [-6144, 6144, 16])
+        self.assertEqual(far["model_direction"], "0fw")
+        self.assertEqual(far["yaw"], 270)
+        self.assertEqual(far["bumper_pos"], [-6144, 6208, 16])
+        self.assertIn("yaw 270", log)
+        self.assertNotIn("has no matching end_ang piece", log)
+
+    def test_6_and_7_are_rotated_2lt_and_1lt(self):
+        self.assertEqual(trackends.end_piece_for("6lt", 0), ("2lt", 90.0))
+        self.assertEqual(trackends.end_piece_for("6rt", 0), ("2lt", 270.0))
+        self.assertEqual(trackends.end_piece_for("7lt", 0), ("1lt", 90.0))
+        self.assertEqual(trackends.end_piece_for("7rt", 0), ("1lt", 270.0))
 
     def test_joined_straights_cap_only_the_outer_ends(self):
         vmfpy.add_entity(_prop(STRAIGHT_0FW, (0, 0, 0)))

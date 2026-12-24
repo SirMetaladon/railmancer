@@ -403,7 +403,7 @@ When this is true the run places a matching `end_ang*` track end and its `carsto
 
 Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
 
-On: each uncapped open end gets the angled end piece for the last rail direction, plus the matching car stop, and the compile log names each placement. Off: no track ends or bumpers are added. Joints that already meet stay unchanged either way.
+On: each uncapped open end gets the angled end piece for the last rail direction, plus the matching car stop, and the compile log names each placement. An 8lt or 8rt end uses `end_ang0fw` turned 90 degrees. A 4rt end uses `end_ang4lt` turned 90 degrees. Off: no track ends or bumpers are added. Joints that already meet stay unchanged either way.
 
 ### `signal_system`
 

@@ -5,19 +5,25 @@ The joint keys are the same position-and-heading keys ``joincheck`` uses.
 A track end piece already on that stub is left alone. A bumper with no
 track end does not count as capped.
 
-The end piece angle matches the last piece's direction at that open end.
+The end piece matches the last piece's direction at that open end.
 The origin sits on the open end, at the last piece's Z. Yaw continues the
 rail: the same yaw when the open end is the piece's far end, and that yaw
 plus 180 when the open end is the piece origin. The car stop uses the same
 yaw and Z. Its offset is in the track end's own yaw frame.
+
+Some direction labels are an existing piece turned in place. 8lt and 8rt
+are 0fw turned 90 degrees, and 4rt is 4lt turned 90 degrees, the same
+rule ``convert_length_to_mdl`` and ``straight_prop_yaw`` already use.
+6 and 7 are the 2lt and 1lt pieces turned 90 degrees. Those ends get the
+real model, with the extra yaw that puts its heading on the rail.
 """
 
 from railmancer import cfg, joincheck, lines, tools, track, vmfpy
 from railmancer.switches import geometry_from_model
 
 # Bumper origin minus track-end origin, in the track end's yaw frame
-# (along, side). 4rt is 4lt rotated -90 degrees, which is the turn that
-# takes the 4lt heading onto the 4rt heading.
+# (along, side). Only the models that actually exist are listed. A rotated
+# label uses the real model's offset after the extra yaw is applied.
 _BUMPER_OFFSET = {
     "0fw": (-64, 0),
     "1lt": (-64, -16),
@@ -26,10 +32,21 @@ _BUMPER_OFFSET = {
     "2rt": (-64, 32),
     "4lt": (-48, -48),
 }
-_four_rt = tools.rot_orth(
-    (_BUMPER_OFFSET["4lt"][0], _BUMPER_OFFSET["4lt"][1], 0), -90
-)
-_BUMPER_OFFSET["4rt"] = (int(_four_rt[0]), int(_four_rt[1]))
+
+# Direction label -> (model token, extra yaw). Extra yaw is the turn that
+# takes the model's heading onto that label's heading.
+# 8rt: 0fw (-4, 0) turned -90 is (0, 4). 8lt turned +90 is (0, -4).
+# 4rt: 4lt turned -90, same as straight_prop_yaw.
+# 6lt/6rt: 2lt turned +90 / -90. 7lt/7rt: 1lt turned +90 / -90.
+_ROTATED_END = {
+    "8lt": ("0fw", 90),
+    "8rt": ("0fw", -90),
+    "4rt": ("4lt", -90),
+    "6lt": ("2lt", 90),
+    "6rt": ("2lt", -90),
+    "7lt": ("1lt", 90),
+    "7rt": ("1lt", -90),
+}
 
 _TRACK_END_SKIN = 0
 _BUMPER_SKIN = 3
@@ -105,9 +122,22 @@ def cap_open_ends(entities=None):
 
 
 def bumper_offset(direction):
-    """Along/side bumper offset for one end_ang token, or None."""
+    """Along/side bumper offset for one real end_ang token, or None."""
 
     return _BUMPER_OFFSET.get(direction)
+
+
+def end_piece_for(direction, place_yaw):
+    """Model token and yaw for an open end, or None if no piece fits.
+
+    ``place_yaw`` is the yaw that continues the rail for ``direction``.
+    A rotated label keeps that heading by turning the real model.
+    """
+
+    model_dir, extra = _ROTATED_END.get(direction, (direction, 0))
+    if model_dir not in _BUMPER_OFFSET:
+        return None
+    return model_dir, _norm_yaw(float(place_yaw) + extra)
 
 
 def _norm_yaw(yaw):
@@ -322,15 +352,16 @@ def _pack_root(model):
 def _place_cap(end):
 
     direction = end["direction"]
-    offset = bumper_offset(direction)
-    if offset is None:
+    chosen = end_piece_for(direction, end["place_yaw"])
+    if chosen is None:
         return None
+    model_dir, yaw = chosen
+    offset = bumper_offset(model_dir)
 
     last = end["prop"]
     root = _pack_root(last.get("mdl") or "")
-    end_model = f"{root}/spl/trackends/end_ang{direction}.mdl"
-    bumper_model = f"{root}/spl/bumpers/carstop_ang{direction}.mdl"
-    yaw = end["place_yaw"]
+    end_model = f"{root}/spl/trackends/end_ang{model_dir}.mdl"
+    bumper_model = f"{root}/spl/bumpers/carstop_ang{model_dir}.mdl"
     origin = [
         int(round(end["pos"][0])),
         int(round(end["pos"][1])),
@@ -379,6 +410,7 @@ def _place_cap(end):
         "bumper_pos": bumper_pos,
         "yaw": yaw,
         "direction": direction,
+        "model_direction": model_dir,
     }
 
 
