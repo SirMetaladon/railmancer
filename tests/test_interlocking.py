@@ -241,7 +241,18 @@ class PlantTests(unittest.TestCase):
 
 def _rail(y0, y1=None, x1=800.0):
     y1 = y0 if y1 is None else y1
-    return [(0.0, y0, 0.0), (x1, y1, 0.0)]
+    points = []
+    steps = max(int(math.ceil(float(x1) / 64.0)), 1)
+    for index in range(steps + 1):
+        frac = index / float(steps)
+        points.append((float(x1) * frac, y0 + (y1 - y0) * frac, 0.0))
+    return points
+
+
+def _reset_track_index():
+    lines.reset_track_index()
+    lines.Beziers = []
+    lines.sampled_points = []
 
 
 def _head(guide, slot=0, entrance=("plant", 1), ordinal=0):
@@ -273,8 +284,11 @@ def _nearest(point, segments):
 
 class DwarfClearanceTests(unittest.TestCase):
 
+    def setUp(self):
+        _reset_track_index()
+
     def test_a_fouled_mast_search_puts_the_dwarf_off_the_rails(self):
-        guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)]
+        guide = _rail(0.0)
         # 170 either side fouls every 128 mast and leaves the tie edge clear.
         segments = [guide, _rail(-220.0), _rail(220.0)]
         self.assertIsNone(_choose_mast_spot(guide, (1.0, 0.0), segments))
@@ -288,7 +302,8 @@ class DwarfClearanceTests(unittest.TestCase):
 class SearchOrderTests(unittest.TestCase):
 
     def setUp(self):
-        self.guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)]
+        _reset_track_index()
+        self.guide = _rail(0.0)
         self.face = (1.0, 0.0)
 
     def test_right_mast_before_a_nearer_left(self):
@@ -325,7 +340,7 @@ class SearchOrderTests(unittest.TestCase):
         self.assertGreaterEqual(_nearest(point, segments), DWARF_CLEAR)
 
     def test_a_fouled_near_spot_walks_further_along_the_rail(self):
-        segments = [self.guide, [(0.0, 80.0, 0.0), (120.0, 80.0, 0.0)]]
+        segments = [self.guide, _rail(80.0, x1=120.0)]
         spot = _choose_mast_spot(self.guide, self.face, segments)
         self.assertIsNotNone(spot)
         mast, _aim, dist = spot
@@ -335,8 +350,11 @@ class SearchOrderTests(unittest.TestCase):
 
 class DwarfHeadClearanceTests(unittest.TestCase):
 
+    def setUp(self):
+        _reset_track_index()
+
     def test_an_outer_head_inside_64_rejects_the_spot(self):
-        guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)]
+        guide = _rail(0.0)
         # Center at 96 clears the rail at 170 (74). The outer head, 16
         # closer, is at 112 and must reject that spot.
         segments = [guide, _rail(-220.0), _rail(220.0)]
@@ -347,8 +365,11 @@ class DwarfHeadClearanceTests(unittest.TestCase):
 
 class ClearanceErrorTests(unittest.TestCase):
 
+    def setUp(self):
+        _reset_track_index()
+
     def test_no_legal_spot_warns_and_keeps_the_head(self):
-        guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)]
+        guide = _rail(0.0)
         segments = [guide, _rail(-50.0), _rail(50.0)]
         group = [
             _head(guide, slot=slot, entrance=("plant", 7), ordinal=index)
@@ -370,7 +391,7 @@ class ClearanceErrorTests(unittest.TestCase):
         # Rails at ±100 foul every mast (128 off) and every dwarf. The dwarf
         # at the tie edge still clears more than the mast, so that dwarf is
         # planted and the entrance keeps its head.
-        guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)]
+        guide = _rail(0.0)
         segments = [guide, _rail(-100.0), _rail(100.0)]
         group = [_head(guide, entrance=("tight", 2))]
         warnings = []
@@ -553,13 +574,16 @@ class DwarfPlinthTests(unittest.TestCase):
 
 class MastSearchTests(unittest.TestCase):
 
+    def setUp(self):
+        _reset_track_index()
+
     def test_a_pushed_back_right_spot_beats_the_left(self):
         # The near right is fouled. The left is clear at 64. The search still
         # walks the right side out along the rail before it considers the left.
-        guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)]
+        guide = _rail(0.0)
         segments = [
-            [(0.0, 0.0, 0.0), (800.0, 0.0, 0.0)],
-            [(0.0, 40.0, 0.0), (100.0, 40.0, 0.0)],
+            guide,
+            _rail(40.0, x1=100.0),
         ]
         spot = _choose_mast_spot(guide, (1.0, 0.0), segments)
         self.assertIsNotNone(spot)

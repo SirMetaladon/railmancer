@@ -226,6 +226,10 @@ def initialize(path: str):
         ("cror_dwarf_lateral_distance_from_track_centerline", 96),
         ("cror_dwarf_vertical_offset_from_track_centerline", 12),
         ("cror_signal_clearance_margin_of_error", 15),
+        (
+            "cror_signal_clearance_maximum_height_difference_from_the_station_track",
+            256,
+        ),
         ("cror_signal_search_step_along_track", 64),
         ("cror_signal_search_distance_forward_along_track_before_giving_up", 1536),
         ("cror_cab_signal_distance_along_approach", 1024),
