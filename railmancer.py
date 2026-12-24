@@ -18,6 +18,7 @@ from railmancer import (
     build_sheds,
     signalling,
     milepost_path,
+    trackends,
 )
 
 # This is where it all comes together. Each step of the process accomplishes a major part of the overall product. Mostly for clarity of flow.
@@ -565,6 +566,13 @@ def main():
     # so switch stands, heightmaps, and sectors see the regraded profile.
     with tools.stage("Consolidating straights"):
         consolidate_straights.consolidate_inplace(smooth_grade=True)
+
+    # Needs the laid or imported props, after straights are merged. Leaves a
+    # matching track end and car stop on each open end that has no track end
+    # piece. The 128-unit ends are sampled with the rest of the rail. Off
+    # when cap_open_track_ends_enabled is false. Safe to skip.
+    with tools.stage("Capping open track ends"):
+        trackends.cap_open_ends()
 
     # Needs the curves. Leaves sampled_points. Sectors, stands, and the height field read it.
     # Generate KDTree for distance to this line; speeds up later processes compared to doing it manually

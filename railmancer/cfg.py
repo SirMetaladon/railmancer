@@ -182,6 +182,10 @@ def initialize(path: str):
     CFG["build_sheds_enabled"] = _flag(CFG.get("build_sheds_enabled", True), True)
     # ABS files and signal entities. False leaves the map as it was.
     CFG["abs_signalling_enabled"] = _flag(CFG.get("abs_signalling_enabled", True), True)
+    # Track ends and car stops on open rail. False leaves those ends open.
+    CFG["cap_open_track_ends_enabled"] = _flag(
+        CFG.get("cap_open_track_ends_enabled", True), True
+    )
     # "boss" is the homebrew Block Occupancy Signaling System. "abs" is
     # accepted as an alias for "boss". "snagroar" is TrakPak3 CROR speed
     # signalling. "cror" is accepted as an alias for "snagroar".

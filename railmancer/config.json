@@ -35,6 +35,7 @@
   "prop_group_subdivisions": 2,
   "build_sheds_enabled": true,
   "abs_signalling_enabled": true,
+  "cap_open_track_ends_enabled": true,
   "signal_system": "cror",
   "feeler_length": 2000,
   "block_backoff": 256,

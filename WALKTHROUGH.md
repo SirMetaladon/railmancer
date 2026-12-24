@@ -51,6 +51,7 @@ Starts, the run list, and `Warps` are plain Python next to `generate_mainline`. 
 Each stage is one call inside `main`. Comment the call to skip it. The line above the call says what it needs and what it leaves. These are safe to leave off:
 
 - consolidating straights
+- capping open track ends
 - placing imported mileposts (needs a `milepost path` visgroup on the input)
 - switch stands (uncollapsed mileposts and stands are dropped when the VMF is written)
 - ABS signalling
@@ -94,6 +95,7 @@ Skipping the track library, the hammer prepare step, encoding lines, or fitting 
 - `tools.py` — stage lines, the stopwatch, and progress counts.
 - `profile.py` — optional `cProfile` around a stage. The calls in `railmancer.py` are commented out.
 - `joincheck.py` — checks that track ends meet. Used by `check_track_vmf.py` and the geometry tests.
+- `trackends.py` — places a matching track end and car stop on each open rail end. Off when `cap_open_track_ends_enabled` is false.
 - `straight_catalog.py` — stock straight lengths for the consolidator.
 
 ### Standalone tools

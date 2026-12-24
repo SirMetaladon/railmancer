@@ -56,6 +56,7 @@ Run the tests for the modules you touched, then this full suite once. Pipe a lon
 - `vmfpy.py` — assembles brushes and entities and writes the VMF.
 - `tools.py` — stage, stopwatch, progress, and `reset_shared_state()`.
 - `joincheck.py` — track-end census behind `check_track_vmf.py`.
+- `trackends.py` — caps open track ends with a matching end piece and bumper.
 - `profile.py` — optional profiler. Leave the calls in `railmancer.py` commented out.
 
 Standalone: `switchstands.py`, `check_track_vmf.py`, `check_wall_clearance.py`, `tools/render_terrain.py`, `tools/scan_trakpak3.py`, `tools/consolidate_vmf_straights.py`.
