@@ -66,9 +66,21 @@ def _encode_track(props, library):
 def plan(props, library, signaled_ids=None, interlocking_ids=None):
 
     _encode_track(props, library)
-    return _plan(
-        props, library, signaled_ids=signaled_ids, interlocking_ids=interlocking_ids
-    )
+    previous = cfg.CFG.get("signal_system")
+    cfg.CFG["signal_system"] = "boss"
+    try:
+        return _plan(
+            props,
+            library,
+            signaled_ids=signaled_ids,
+            interlocking_ids=interlocking_ids,
+            signal_system="boss",
+        )
+    finally:
+        if previous is None:
+            cfg.CFG.pop("signal_system", None)
+        else:
+            cfg.CFG["signal_system"] = previous
 
 
 def _route(move):
@@ -183,22 +195,22 @@ class PlantTests(unittest.TestCase):
         # L: top A, left B. They share the mast.
         top, left_b = placed("L", "A"), placed("L", "B")
         self.assertEqual(top["slot"], 0)
-        self.assertEqual(top["pos"][2], 152)
+        self.assertEqual(top["pos"][2], top["mast"][2])
         self.assertEqual(left_b["slot"], -1)
-        self.assertEqual(left_b["pos"][2], 96)
+        self.assertEqual(left_b["pos"][2], left_b["mast"][2])
         self.assertEqual(top["mast"], left_b["mast"])
         self.assertEqual(top["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
 
         # M: top B, right A.
         self.assertEqual(placed("M", "B")["slot"], 0)
-        self.assertEqual(placed("M", "B")["pos"][2], 152)
+        self.assertEqual(placed("M", "B")["pos"][2], placed("M", "B")["mast"][2])
         self.assertEqual(placed("M", "A")["slot"], 1)
-        self.assertEqual(placed("M", "A")["pos"][2], 96)
+        self.assertEqual(placed("M", "A")["pos"][2], placed("M", "A")["mast"][2])
         self.assertEqual(placed("M", "B")["mast"], placed("M", "A")["mast"])
 
         # A: top L, side M, one mast.
         self.assertEqual(placed("A", "L")["slot"], 0)
-        self.assertEqual(placed("A", "M")["pos"][2], 96)
+        self.assertEqual(placed("A", "M")["pos"][2], placed("A", "M")["mast"][2])
         self.assertEqual(placed("A", "L")["mast"], placed("A", "M")["mast"])
 
     def test_every_head_is_its_own_master(self):

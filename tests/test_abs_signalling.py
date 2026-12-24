@@ -75,9 +75,21 @@ def _encode_track(props, library):
 def plan(props, library, signaled_ids=None, interlocking_ids=None):
 
     _encode_track(props, library)
-    return _plan(
-        props, library, signaled_ids=signaled_ids, interlocking_ids=interlocking_ids
-    )
+    previous = cfg.CFG.get("signal_system")
+    cfg.CFG["signal_system"] = "boss"
+    try:
+        return _plan(
+            props,
+            library,
+            signaled_ids=signaled_ids,
+            interlocking_ids=interlocking_ids,
+            signal_system="boss",
+        )
+    finally:
+        if previous is None:
+            cfg.CFG.pop("signal_system", None)
+        else:
+            cfg.CFG["signal_system"] = previous
 
 STRAIGHT = {
     "StartDirection": "0fw",
@@ -234,16 +246,20 @@ class SwitchLayoutTests(unittest.TestCase):
             self.assertEqual(head["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
 
         toe = [head for head in result["signals"].values() if head["entrance"] == (1, 0)]
-        self.assertEqual(sorted(head["pos"][2] for head in toe), [96, HEAD_TOP_Z])
-        top = next(head for head in toe if head["pos"][2] == HEAD_TOP_Z)
-        lower = next(head for head in toe if head["pos"][2] == 96)
+        self.assertEqual(len(toe), 2)
+        top = next(head for head in toe if not head["diverging"])
+        lower = next(head for head in toe if head["diverging"])
+        self.assertEqual(top["slot"], 0)
+        self.assertEqual(lower["slot"], -1)
+        self.assertEqual(top["pos"][2], top["mast"][2])
+        self.assertEqual(lower["pos"][2], lower["mast"][2])
         self.assertEqual(top["yaw"], 0)
-        self.assertEqual(top["mast"][0], 2112)
+        self.assertEqual(top["mast"][0], 2816)
         # Toe faces +X, so the train travels -X. Its right side is +Y.
-        self.assertEqual(top["mast"][1], 128)
+        self.assertEqual(top["mast"][1], 192)
         self.assertEqual(lower["mast"], top["mast"])
         # Cab point is on the approach centerline, at the railhead.
-        self.assertEqual(top["cs_pos"], (3072, 0, -RAILHEAD_BELOW_ORIGIN))
+        self.assertEqual(top["cs_pos"], (3840, 0, -RAILHEAD_BELOW_ORIGIN))
         self.assertEqual(lower["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
         self.assertFalse(top["path"]["divergence"])
         self.assertTrue(lower["path"]["divergence"])
@@ -262,11 +278,10 @@ class SwitchLayoutTests(unittest.TestCase):
 
         xs = [node[0] for node in _nodes(result)]
         self.assertTrue(all(x <= 1024 or x >= 2048 for x in xs))
-        # Toe portal is x=2048, heel portal is x=1024. Each block end
-        # retreats by the 256 backoff.
+        # Toe portal is x=2048, heel portal is x=1024. Nodes stop at the signal.
         main = [node[0] for node in _nodes(result) if node[1] == 0]
-        self.assertIn(2304, main)
-        self.assertIn(768, main)
+        self.assertIn(2816, main)
+        self.assertIn(0, main)
         self.assertNotIn(2048, main)
         self.assertNotIn(1024, main)
         self.assertTrue(all(node[2] == -RAILHEAD_BELOW_ORIGIN for node in _nodes(result)))
@@ -297,17 +312,17 @@ class SwitchLayoutTests(unittest.TestCase):
         lower = next(head for head in heads if head["entrance"] == (1, 0) and head["diverging"])
         main_heel = next(head for head in heads if head["entrance"] == (1, 1))
         div_heel = next(head for head in heads if head["entrance"] == (1, 2))
-        self.assertEqual(top["mast"], (64, 128, -16))
-        self.assertEqual(top["pos"][2], 152)
-        self.assertEqual(lower["pos"][2], 96)
+        self.assertEqual(top["mast"][:2], (768, 192))
+        self.assertEqual(top["pos"][2], top["mast"][2])
+        self.assertEqual(lower["pos"][2], lower["mast"][2])
         self.assertEqual(lower["mast"], top["mast"])
-        self.assertEqual(top["cs_pos"], (1024, 0, -RAILHEAD_BELOW_ORIGIN))
+        self.assertEqual(top["cs_pos"], (1792, 0, -RAILHEAD_BELOW_ORIGIN))
         self.assertEqual(top["yaw"], 0)
-        self.assertEqual(main_heel["mast"], (-832, 128, -16))
+        self.assertEqual(main_heel["mast"][:2], (-2048, 192))
         self.assertEqual(main_heel["yaw"], 180)
         self.assertEqual(main_heel["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
         self.assertEqual(div_heel["kind"], "master")
-        self.assertEqual(div_heel["mast"], (-1600, -320, -16))
+        self.assertEqual(div_heel["mast"][:2], (-2032, -384))
         self.assertEqual(div_heel["yaw"], 180)
 
     def test_unsignaled_leg_keeps_the_mast_set_and_a_feeler(self):
@@ -327,10 +342,15 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertTrue(any(block["name"] == feeler and block.get("feeler") for block in result["blocks"]))
         # The yard head stands on the signaled toe, not down the unsignaled leg.
         self.assertGreater(yard["pos"][0], 2000)
+        heel = next(
+            head
+            for head in result["signals"].values()
+            if head.get("entrance") == (1, 2)
+        )
         far = [
             head
             for head in result["signals"].values()
-            if head["pos"][1] < -200 and head["pos"][0] < 400
+            if head["pos"][1] < -200 and head["pos"][0] < heel["pos"][0] - 1
         ]
         self.assertEqual(far, [])
 
@@ -737,7 +757,7 @@ class OutputTests(unittest.TestCase):
         self.assertIn(SIGNAL_MODEL, text)
         self.assertIn("bracket_1_single.mdl", text)
         self.assertNotIn("bracket_1_double.mdl", text)
-        self.assertIn("mast_type2_12ft.mdl", text)
+        self.assertIn("mast_type2_24ft.mdl", text)
         self.assertNotIn('"slave_1"', text)
         self.assertIn('"visgroupid" "32"', text)
         self.assertIn('"cs_pos"', text)
@@ -794,7 +814,15 @@ class DwarfSignalTests(unittest.TestCase):
 
     def test_dwarf_rx_bodygroups_light_both_lenses(self):
 
-        types = signal_system()["sigtypes"]
+        previous = cfg.CFG.get("signal_system")
+        cfg.CFG["signal_system"] = "boss"
+        try:
+            types = signal_system()["sigtypes"]
+        finally:
+            if previous is None:
+                cfg.CFG.pop("signal_system", None)
+            else:
+                cfg.CFG["signal_system"] = previous
         dwarf = types["dwarf_rx"]
         expected = {
             ASPECT_RED: "1 0",

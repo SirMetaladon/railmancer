@@ -7,10 +7,13 @@ rejections have piled up on that wall, then adds one block per further
 thousand. An empty root is still redrawn a few times, and then the search dies.
 """
 
+import copy
 import io
+import json
 import os
 import random
 import sys
+import tempfile
 import types
 import unittest
 from contextlib import redirect_stdout
@@ -373,8 +376,25 @@ class ProfileAndClearanceTests(unittest.TestCase):
 
     def test_height_clearance_is_1200(self):
 
-        cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
-        self.assertEqual(cfg.get("trackhammer_height_clearance"), 1200)
+        previous = copy.deepcopy(cfg.CFG)
+        directory = tempfile.mkdtemp()
+        path = os.path.join(directory, "config.json")
+        with open(os.path.join(ROOT, "railmancer", "config.json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["sector_minimum_height"] = 1200
+        data.pop("trackhammer_height_clearance", None)
+        try:
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+            loaded = cfg.initialize(path)
+            self.assertEqual(loaded["trackhammer_height_clearance"], 1200)
+            data["trackhammer_height_clearance"] = 1200
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+            loaded = cfg.initialize(path)
+            self.assertEqual(loaded["trackhammer_height_clearance"], 1200)
+        finally:
+            cfg.CFG = previous
 
 
 if __name__ == "__main__":

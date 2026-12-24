@@ -182,6 +182,10 @@ def initialize(path: str):
     CFG["build_sheds_enabled"] = _flag(CFG.get("build_sheds_enabled", True), True)
     # ABS files and signal entities. False leaves the map as it was.
     CFG["abs_signalling_enabled"] = _flag(CFG.get("abs_signalling_enabled", True), True)
+    # Frogs at every signal-placement candidate. False leaves the map without them.
+    CFG["place_frog_markers_at_every_signal_placement_attempt"] = _flag(
+        CFG.get("place_frog_markers_at_every_signal_placement_attempt", True), True
+    )
     # Track ends and car stops on open rail. False leaves those ends open.
     CFG["cap_open_track_ends_enabled"] = _flag(
         CFG.get("cap_open_track_ends_enabled", True), True
