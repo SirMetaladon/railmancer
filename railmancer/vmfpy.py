@@ -388,7 +388,9 @@ def synthesize_entities(Entities):
     EntityString = ""
     global ID
 
-    for Ent in Entities:
+    writing = tools.progress("Formatting entities", len(Entities))
+    for index, Ent in enumerate(Entities, 1):
+        writing(index)
 
         if isinstance(Ent, list):
             # throw out uncollapsed entities (from switch stands, in case of lack of compiling them)
@@ -688,7 +690,8 @@ def synthesize_entities(Entities):
                 }}
             }}"""
 
-    print(f"Synthesized {len(Entities)} entities into {len(EntityString)} chars.")
+    writing.finish()
+    print(f"Formatted {len(Entities)} entities into {len(EntityString)} characters.")
 
     return EntityString
 
@@ -697,12 +700,15 @@ def synthesize_entities(Entities):
 def synthesize_brushes():
 
     BrushString = ""
+    writing = tools.progress("Formatting brushes", len(Brushes))
     for index, Brush in enumerate(Brushes):
         key = Brush_Group_Keys[index] if index < len(Brush_Group_Keys) else None
         group_id = Sector_Group_IDs.get(key) if key is not None else None
         BrushString += brush(Brush, group_id)
+        writing(index + 1)
+    writing.finish()
 
-    print(f"Synthesized {len(Brushes)} brushes into {len(BrushString)} chars.")
+    print(f"Formatted {len(Brushes)} brushes into {len(BrushString)} characters.")
 
     return BrushString
 
@@ -787,7 +793,7 @@ def synthesize_brush_entities():
             )
 
     print(
-        f"Synthesized {len(Brush_Entites)} brush-entities into {len(BrushEntityString)} chars."
+        f"Formatted {len(Brush_Entites)} brush-entities into {len(BrushEntityString)} characters."
     )
 
     return BrushEntityString

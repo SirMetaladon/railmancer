@@ -622,7 +622,7 @@ def build_track_library(directory, extension):
 
     if track_model_library:
         library_source = f"scanned {directory} ({len(track_model_library)} pieces)"
-        tools.stopwatch_click("submodule", "Track Library init complete")
+        tools.stopwatch_click("submodule", "Track library ready")
         return
 
     line = "!" * 72
@@ -641,7 +641,7 @@ def build_track_library(directory, extension):
 
     installed = install_manifest_library()
     library_source = f"built-in manifest ({installed} pieces)"
-    tools.stopwatch_click("submodule", "Track Library init complete")
+    tools.stopwatch_click("submodule", "Track library ready")
 
 
 def _as_routes(track_objects):

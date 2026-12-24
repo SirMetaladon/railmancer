@@ -168,6 +168,10 @@ def initialize(path: str):
         0.01,
         1000,
     )
+    # A silent stage prints a heartbeat after this many seconds, then again
+    # every interval. 5 and 5 keep a long wait visible without flooding.
+    take_float("console_log_progress_heartbeat_after_seconds", 5.0, 0.0, 3600)
+    take_float("console_log_progress_heartbeat_interval_seconds", 5.0, 0.1, 3600)
 
     # Milepost prop. The track manifest does not list it.
     model = CFG.get("milepost_model", "")
@@ -283,7 +287,7 @@ def initialize(path: str):
         CFG["noise_floor_ceiling_spillover_slope"] * CFG["noise_grid_node_spacing"]
     )
 
-    tools.stopwatch_click("submodule", "CFG initialized")
+    tools.stopwatch_click("submodule", "Config ready")
 
     return CFG
 

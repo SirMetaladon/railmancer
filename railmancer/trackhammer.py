@@ -464,7 +464,7 @@ def exclude_existing():
 
     current_points = lines.get_all_track_points()
     new_blocks = blocks_new(current_points)
-    print(f"Imported {len(current_points)} points, created {len(new_blocks)} Blocks.")
+    print(f"Imported {len(current_points)} points, created {len(new_blocks)} blocks.")
 
 
 # For this specific point, does the 2x2 of closest blocks contain any reserved blocks? If so, this space is not legal.

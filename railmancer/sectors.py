@@ -192,7 +192,8 @@ def link():
     corkscrew_errors = 0
 
     # initially add neighbors
-    for Sector_Data in Sectors.values():
+    linking = tools.progress("Linking", len(Sectors))
+    for link_index, Sector_Data in enumerate(Sectors.values(), 1):
 
         Sector_Data["neighbors"] += [
             get_sector_relative_to_this_sector(Sector_Data, [0, 1]),  # north
@@ -200,6 +201,8 @@ def link():
             get_sector_relative_to_this_sector(Sector_Data, [0, -1]),  # south
             get_sector_relative_to_this_sector(Sector_Data, [-1, 0]),  # west
         ]
+        linking(link_index)
+    linking.finish()
 
     # checks for consistiency
 
@@ -220,7 +223,7 @@ def link():
     # a 4-step loop onto a stacked sector pinches the shared corner
     break_corkscrews()
 
-    tools.stopwatch_click("submodule", "Sectors Linked")
+    tools.stopwatch_click("submodule", "Sectors linked")
 
 
 def corkscrew_link_clearance(left, right, slot, buckets):
@@ -269,6 +272,7 @@ def break_corkscrews():
     prefer_height = cfg.get("sector_corkscrew_prefer_height")
     size = cfg.get("sector_real_size")
     slot_names = ("north", "east", "south", "west")
+    breaks = []
 
     for start in Sectors.values():
 
@@ -349,7 +353,8 @@ def break_corkscrews():
                     "!!! CORKSCREW ERROR !!! build continues, this corner stays pinched."
                 )
                 print(
-                    f"corner x={corner_x} y={corner_y} (map units). "
+                    f"  corner {tools.format_vector((corner_x, corner_y))} "
+                    f"(map units). "
                     f"stacked {start['id']} floor {start['floor'] * 16} ceiling {start['ceiling'] * 16}; "
                     f"{current['id']} floor {current['floor'] * 16} ceiling {current['ceiling'] * 16}."
                 )
@@ -359,9 +364,19 @@ def break_corkscrews():
             left["neighbors"][slot] = False
             right["neighbors"][(slot + 2) % 4] = False
             corkscrew_breaks += 1
-            print(
-                f"Broke corkscrew {left['id']} {slot_names[slot]} to {right['id']}, clearance {round(clearance,0)}."
+            if math.isinf(clearance):
+                clearance_text = "inf"
+            else:
+                clearance_text = str(int(round(clearance)))
+            breaks.append(
+                f"{left['id']} {slot_names[slot]} to {right['id']}, "
+                f"clearance {clearance_text}"
             )
+
+    if breaks:
+        print(f"Corkscrew breaks ({len(breaks)}):")
+        for line in breaks:
+            print(f"  {line}")
 
 
 def sectors_share_a_wall(first, second):
@@ -506,6 +521,10 @@ def measure_wall_clearance(curves=None, sources=None):
     excluded = 0
     crossings = 0
     pairs = set()
+    measured = 0
+    measuring = tools.progress(
+        "Measuring walls", sum(len(curve) for curve in curves)
+    )
 
     for curve, source in zip(curves, sources):
 
@@ -514,6 +533,8 @@ def measure_wall_clearance(curves=None, sources=None):
             source = lines.SOURCE_HANDMADE
 
         for point in curve:
+            measured += 1
+            measuring(measured)
 
             sector_id = get_sector_id_at_position(point)
             if not sector_id:
@@ -586,6 +607,7 @@ def measure_wall_clearance(curves=None, sources=None):
 
             previous_id = sector_id
 
+    measuring.finish()
     labels = _wall_bin_labels()
     if distances:
         values = np.array(distances, dtype=float)
@@ -661,7 +683,7 @@ def _print_clearance_omissions(stats):
     )
     print(f"  outside every sector: {len(stats['missed'])}")
     for point in stats["missed"][:WALL_WORST]:
-        print(f"    ({point[0]:.1f} {point[1]:.1f} {point[2]:.1f})")
+        print(f"    {tools.format_vector(point)}")
     if len(stats["missed"]) > WALL_WORST:
         print(f"    ... {len(stats['missed']) - WALL_WORST} more")
 
@@ -711,8 +733,8 @@ def report_wall_clearance(curves=None):
     for item in stats["worst"]:
         print(
             f"    {item['distance']:.1f}  {item['sector']}  "
-            f"{item['source']}  {_format_worst_wall(item)}"
-            f"({item['x']:.1f} {item['y']:.1f} {item['z']:.1f})"
+            f"{item['source']}  {_format_worst_wall(item)} "
+            f"{tools.format_vector((item['x'], item['y'], item['z']))}"
         )
     return stats
 
@@ -869,7 +891,7 @@ def build_fit():
 
     fitting.finish()
 
-    tools.stopwatch_click("submodule", "Sectors Built & Fit")
+    tools.stopwatch_click("submodule", "Sectors fitted")
 
 
 def _grid_column_indexes():
@@ -1071,7 +1093,9 @@ def fill_scenery(spawn_box=None):
                 to_fill.append((x, y))
 
     added = 0
-    for x, y in to_fill:
+    filling = tools.progress("Filling scenery", len(to_fill))
+    for fill_index, (x, y) in enumerate(to_fill, 1):
+        filling(fill_index)
         if sector_lookup_grid.get(f"{x}x{y}"):
             continue
         heights = _opening_heights_for_column(x, y, occupied)
@@ -1089,6 +1113,7 @@ def fill_scenery(spawn_box=None):
             sector["scenery"] = True
             scenery_sector_ids.add(sector_id)
             added += 1
+    filling.finish()
 
     tools.stopwatch_click("submodule", f"Scenery sectors filled ({added})")
     return added
@@ -1316,7 +1341,9 @@ def merge_grids(specs):
     # both sectors hold the same one-element list, and overwrite_grid writes
     # the value in place so the alias keeps holding.
 
-    for sector_data in Sectors.values():
+    merging = tools.progress("Merging edges", len(Sectors))
+    for merge_index, sector_data in enumerate(Sectors.values(), 1):
+        merging(merge_index)
 
         for grid_name, mode in specs:
             grid = sector_data["grid"].get(grid_name)
@@ -1375,6 +1402,7 @@ def merge_grids(specs):
                     grid[hook[2][0]][hook[3][0]][0] = C
                     neighbor_grid[hook[0][0]][hook[1][0]] = grid[hook[2][0]][hook[3][0]]
 
+    merging.finish()
     share_diagonal_corners(specs)
 
 
@@ -1382,7 +1410,7 @@ def merge_edges():
 
     # Alias floor, ceiling, and height across linked walls.
     merge_grids(_HEIGHT_GRIDS)
-    tools.stopwatch_click("submodule", "Merge edges complete")
+    tools.stopwatch_click("submodule", "Edges merged")
 
 
 def apply_algorithm_to_grid(oldgrid, algorithm, adjust):
@@ -1601,10 +1629,12 @@ def blur_min_max_grids(iterations=None):
 
     passes = 0
     settled = False
+    spreading = tools.progress("Spreading floor and ceiling", limit)
 
     for _ in range(limit):
 
         passes += 1
+        spreading(passes)
         before = _envelope_snapshot()
 
         for sector_data in Sectors.values():
@@ -1623,13 +1653,14 @@ def blur_min_max_grids(iterations=None):
         if _envelope_snapshot() == before:
             settled = True
             break
+    spreading.finish()
 
     if not settled and limit:
         print(
             f"Floor/ceiling spread hit the {limit}-pass cap before the slope settled."
         )
 
-    tools.stopwatch_click("submodule", f"Blur min-max done ({passes} passes)")
+    tools.stopwatch_click("submodule", f"Floor and ceiling spread ({passes} passes)")
 
 
 def blur_heightmap_grid(announce=True):

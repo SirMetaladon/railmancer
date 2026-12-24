@@ -196,7 +196,9 @@ def generate_sector_heightmaps():
     terrain_block = terrain.get()
     span = cfg.get("noise_grid_per_sector")
 
-    for sector_data in sectors.get_all().values():
+    ordered = list(sectors.get_all().values())
+    building = tools.progress("Generating heightmaps", len(ordered))
+    for index, sector_data in enumerate(ordered, 1):
 
         sector_data["grid"]["minmap"] = tools.blank_list_grid(2, span, 0)
         sector_data["grid"]["maxmap"] = tools.blank_list_grid(2, span, 0)
@@ -208,8 +210,10 @@ def generate_sector_heightmaps():
             for noise_y in range(span):
                 sector_data["grid"]["minmap"][noise_x][noise_y][0] = lo
                 sector_data["grid"]["maxmap"][noise_x][noise_y][0] = hi
+        building(index)
+    building.finish()
 
-    tools.stopwatch_click("submodule", "Sector Generation done")
+    tools.stopwatch_click("submodule", "Heightmaps ready")
 
 
 def _track_samples(sector_data, x, y, radius, scan_cap):
@@ -807,7 +811,7 @@ def generate_virgin_terrain():
 
     basin.apply(terrain.get())
     _virgin_written = True
-    tools.stopwatch_click("submodule", "Virgin terrain done")
+    tools.stopwatch_click("submodule", "Surface ready")
 
 
 def _height_border_owners():
@@ -940,7 +944,7 @@ def _ramp_and_carve(terrain_block):
 
     contours.finish()
     _surface_ready = True
-    tools.stopwatch_click("submodule", "Contours Pass completed")
+    tools.stopwatch_click("submodule", "Carve complete")
 
 
 def _carve_existing_surface(terrain_block):
@@ -981,7 +985,7 @@ def _carve_existing_surface(terrain_block):
 
     contours.finish()
     _surface_ready = True
-    tools.stopwatch_click("submodule", "Contours Pass completed")
+    tools.stopwatch_click("submodule", "Carve complete")
 
 
 def cut_and_fill_sector_heightmaps():

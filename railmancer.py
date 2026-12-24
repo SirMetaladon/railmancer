@@ -1,5 +1,6 @@
 import os
 import random
+import time
 from railmancer import (
     profile,
     heightmap,
@@ -34,8 +35,8 @@ def main():
     trackpack_directory = settings.get("track_library")
     vmf_input_path = settings.get("vmf_input")
     output_dir = settings.get("vmf_output_dir")
-    print(f"input: {vmf_input_path}")
-    print(f"output dir: {output_dir}")
+    print(f"input: {vmf_input_path} ({tools.display_time(0)})")
+    print(f"output dir: {output_dir} ({tools.display_time(0)})")
 
     # Starts a few stopwatches for showing time progression.
     tools.stopwatch_click("total", "Start!")
@@ -48,7 +49,7 @@ def main():
     # Needs the .mdl folder or the built-in manifest. Leaves the track library.
     with tools.stage("Building the track library"):
         track.build_track_library(trackpack_directory, ".mdl")
-    print(f"track library: {track.library_source}")
+    print(f"Track library: {track.library_source}")
 
     # Needs the input VMF. Leaves imported props and the base map. Empty path starts bare.
     with tools.stage("Importing the VMF"):
@@ -692,13 +693,16 @@ def main():
     with tools.stage("Writing the VMF"):
         wrote = vmfpy.write_to_vmf(output_vmf)
 
+    started = tools.last_click.get("total")
     tools.stopwatch_click("total", "Railmancer Finished")
+    finished = 0.0 if started is None else time.time() - started
     print(
         f"summary: {'wrote' if wrote else 'did not write'} {output_path}; "
-        f"{track.library_source or 'no track library'}"
+        f"{track.library_source or 'no track library'} "
+        f"({tools.display_time(finished)})"
     )
 
 
 if __name__ == "__main__":
-    print("RAILMANCER ACTIVATED")
+    print(f"RAILMANCER ACTIVATED ({tools.display_time(0)})")
     main()

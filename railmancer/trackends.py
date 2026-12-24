@@ -92,12 +92,13 @@ def cap_open_ends(entities=None):
 
     placements = []
     skipped = 0
-    for key, count in counts.items():
-        if count != 1:
-            continue
+    open_keys = [key for key, count in counts.items() if count == 1]
+    capping = tools.progress("Capping", len(open_keys))
+    for cap_index, key in enumerate(open_keys, 1):
         end = owners[key][0]
         if end["track_end"] or _already_capped(end["pos"], capped_origins):
             skipped += 1
+            capping(cap_index)
             continue
         placed = _place_cap(end)
         if placed is None:
@@ -106,19 +107,44 @@ def cap_open_ends(entities=None):
                 f"{_fmt_pos(end['pos'])} heading {end['direction']} "
                 "has no matching end_ang piece"
             )
+            capping(cap_index)
             continue
         placements.append(placed)
-        print(
-            f"track end: {placed['end_model']} at {_fmt_pos(placed['end_pos'])} "
-            f"yaw {_fmt_yaw(placed['yaw'])}, bumper {placed['bumper_model']} "
-            f"at {_fmt_pos(placed['bumper_pos'])}"
-        )
+        capping(cap_index)
+    capping.finish()
 
     print(
-        f"capped {len(placements)} open track ends"
+        f"Capped {len(placements)} open track ends"
         + (f"; {skipped} already had a track end piece" if skipped else "")
+        + "."
     )
+    _print_placements(placements)
     return placements
+
+
+def _print_placements(placements):
+
+    # One heading per model and yaw. Each end still names its origin,
+    # bumper model, and bumper origin, so the grouped list loses nothing.
+    groups = []
+    index = {}
+    for placed in placements:
+        key = (
+            placed["end_model"],
+            placed["bumper_model"],
+            _fmt_yaw(placed["yaw"]),
+        )
+        if key not in index:
+            index[key] = len(groups)
+            groups.append((key, []))
+        groups[index[key]][1].append(placed)
+    for (end_model, bumper_model, yaw), items in groups:
+        print(f"  {end_model} / {bumper_model}, yaw {yaw} ({len(items)}):")
+        for placed in items:
+            print(
+                f"    {_fmt_pos(placed['end_pos'])} "
+                f"bumper {_fmt_pos(placed['bumper_pos'])}"
+            )
 
 
 def bumper_offset(direction):
@@ -429,7 +455,7 @@ def _copy_visgroups(source, dest):
 
 def _fmt_pos(pos):
 
-    return "(" + ", ".join(str(int(round(float(v)))) for v in list(pos)[:3]) + ")"
+    return tools.format_vector(list(pos)[:3])
 
 
 def _fmt_yaw(yaw):

@@ -812,6 +812,7 @@ def _automaton_rounds(settings):
 
     history = []
     rounds = int(settings["rounds"])
+    walking = tools.progress("Basin rounds", rounds)
     for index in range(rounds):
         proposals = []
         totals = {"round": index + 1, "births": 0, "deaths": 0, "cap": 0}
@@ -840,6 +841,12 @@ def _automaton_rounds(settings):
         _commit_wet(proposals)
         totals["wet"] = _count_cells(_WET, lambda value: value >= 0.5)
         history.append(totals)
+        print(
+            f"Basin round {totals['round']}: wet {totals['wet']} "
+            f"births {totals['births']} deaths {totals['deaths']} cap {totals['cap']}"
+        )
+        walking(index + 1)
+    walking.finish()
     return history
 
 
@@ -963,6 +970,8 @@ def apply(terrain_block=None):
     _zero_seed_distances()
     _spread(_SEED_DIST, _RAIL)
     _write_source(settings)
+    seed_count = _count_cells(_SEED_DIST, lambda value: value <= 1.0e-6)
+    print(f"Basin seeds: {seed_count} wet cells, cell {spacing:.0f}.")
     history = _automaton_rounds(settings)
     _init_shore()
     _spread(_SHORE, None)
@@ -972,14 +981,6 @@ def apply(terrain_block=None):
     _blur(_WETNESS, settings["mask_blur"])
     _clamp_grid(_WETNESS, 0.0, 1.0)
     _write_heights(terrain_block, settings)
-
-    seed_count = _count_cells(_SEED_DIST, lambda value: value <= 1.0e-6)
-    print(f"Basin seeds: {seed_count} wet cells, cell {spacing:.0f}.")
-    for stats in history:
-        print(
-            f"Basin round {stats['round']}: wet {stats['wet']} "
-            f"births {stats['births']} deaths {stats['deaths']} cap {stats['cap']}"
-        )
 
     last_debug = {
         "cell": spacing,

@@ -405,6 +405,26 @@ Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
 
 On: each uncapped open end gets the angled end piece for the last rail direction, plus the matching car stop, and the compile log names each placement. An 8lt or 8rt end uses `end_ang0fw` turned 90 degrees. A 4rt end uses `end_ang4lt` turned 90 degrees. Off: no track ends or bumpers are added. Joints that already meet stay unchanged either way.
 
+### `console_log_progress_heartbeat_after_seconds`
+
+5 seconds.
+
+On a terminal, a stage updates its own timed line in place once it has been running this long, and a countable step shows `[done/total]` on that same line. A redirected log prints only the final timed line. 0 starts the live update immediately.
+
+`cfg.py` clamps it to a float from 0 to 3600. Default if missing: 5.
+
+Up: a long silent stage stays quiet longer. Down: the log says sooner that the stage is still running. It does not change what the stage builds.
+
+### `console_log_progress_heartbeat_interval_seconds`
+
+5 seconds.
+
+How often a terminal rewrites the live operation line after the first update. A redirected log does not print those intermediate updates.
+
+`cfg.py` clamps it to a float from 0.1 to 3600. Default if missing: 5.
+
+Up: fewer heartbeat lines. Down: more frequent proof that a long stage is still running. It does not change what the stage builds.
+
 ### `signal_system`
 
 `boss`

@@ -253,7 +253,7 @@ def scatter_placables():
         distribute(sector_data)
         placing(index)
     placing.finish()
-    tools.stopwatch_click("submodule", "Scattering complete")
+    tools.stopwatch_click("submodule", "Props scattered")
 
 
 def distribute(sector_data):
@@ -533,9 +533,9 @@ def compile_sectors_to_brushes():
 
     compiling.finish()
     done = (
-        "Brushes and Displacements done"
+        "Brushes and displacements ready"
         if emit_displacements
-        else "Brushes done, no heightmap"
+        else "Brushes ready, no heightmap"
     )
     tools.stopwatch_click("submodule", done)
 

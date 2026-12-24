@@ -94,9 +94,9 @@ class TrackEndCapTests(unittest.TestCase):
         for ent in ends + stops:
             for component in ent["pos"]:
                 self.assertEqual(int(component) % 16, 0)
-        self.assertIn("track end: end_ang0fw.mdl at (-384, 0, 16) yaw 0", log)
-        self.assertIn("bumper carstop_ang0fw.mdl at (-448, 0, 16)", log)
-        self.assertIn("capped 2 open track ends", log)
+        self.assertIn("end_ang0fw.mdl / carstop_ang0fw.mdl, yaw 0", log)
+        self.assertIn("(-384 0 16) bumper (-448 0 16)", log)
+        self.assertIn("Capped 2 open track ends", log)
 
     def test_angle_matches_the_last_piece(self):
         vmfpy.add_entity(_prop(STRAIGHT_1LT, (0, 0, 32)))
@@ -152,7 +152,8 @@ class TrackEndCapTests(unittest.TestCase):
         self.assertEqual(far["end_model"], "end_ang0fw.mdl")
         self.assertEqual(far["bumper_model"], "carstop_ang0fw.mdl")
         self.assertEqual(far["bumper_pos"], [-6144, -6208, 0])
-        self.assertIn("track end: end_ang0fw.mdl at (-6144, -6144, 0) yaw 90", log)
+        self.assertIn("end_ang0fw.mdl / carstop_ang0fw.mdl, yaw 90", log)
+        self.assertIn("(-6144 -6144 0)", log)
         self.assertNotIn("has no matching end_ang piece", log)
         ends = _models(vmfpy.Entities, "/trackends/")
         self.assertTrue(all(ent["mdl"] == END_0FW for ent in ends))
@@ -257,7 +258,7 @@ class TrackEndCapTests(unittest.TestCase):
         _quiet(parser.import_track, path)
         placed, log = _quiet(trackends.cap_open_ends)
         self.assertEqual(len(placed), 2)
-        self.assertIn("capped 2 open track ends", log)
+        self.assertIn("Capped 2 open track ends", log)
         # The imported bumper stayed in the base map; new caps were added.
         self.assertEqual(len(_models(vmfpy.Entities, "/trackends/")), 2)
 

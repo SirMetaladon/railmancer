@@ -1,4 +1,4 @@
-import sys, time, math
+import sys, time, math, threading
 from contextlib import contextmanager
 import numpy as np
 from typing import Dict
@@ -8,44 +8,87 @@ last_click: Dict[str, float] = {}
 # Open stages, innermost last. A stopwatch click inside one is held for
 # that stage's closing line so the same interval is not printed twice.
 _stages = []
+# Heartbeat threads print from the side while a long stage runs. One lock
+# keeps those lines from landing in the middle of a progress rewrite.
+_print_lock = threading.RLock()
+_progress_live = 0
+
+# Used before config.json is loaded, and when a key is missing.
+_DEFAULT_HEARTBEAT_AFTER = 5.0
+_DEFAULT_HEARTBEAT_INTERVAL = 5.0
+
+
+def format_vector(pos):
+    """Console position: spaces, whole Hammer units. 2D stays 2D."""
+
+    values = list(pos)
+    return "(" + " ".join(str(int(round(float(v)))) for v in values) + ")"
 
 
 def display_time(sec):
-    sec = float(sec)
-    if sec < 60:
-        return f"{sec:.3f}s"
+    sec = max(float(sec), 0.0)
     hours = int(sec // 3600)
     mins = int(sec // 60) % 60
     rem = sec - (hours * 3600 + mins * 60)
-    if hours:
-        return f"{hours}:{mins:02d}:{rem:06.3f}"
-    return f"{mins}:{rem:06.3f}"
+    return f"{hours:02d}:{mins:02d}:{rem:05.2f}"
+
+
+def _heartbeat_settings():
+
+    after = _DEFAULT_HEARTBEAT_AFTER
+    interval = _DEFAULT_HEARTBEAT_INTERVAL
+    try:
+        from railmancer import cfg
+
+        loaded = cfg.CFG if isinstance(cfg.CFG, dict) else {}
+        if loaded:
+            after = float(
+                loaded.get(
+                    "console_log_progress_heartbeat_after_seconds",
+                    _DEFAULT_HEARTBEAT_AFTER,
+                )
+            )
+            interval = float(
+                loaded.get(
+                    "console_log_progress_heartbeat_interval_seconds",
+                    _DEFAULT_HEARTBEAT_INTERVAL,
+                )
+            )
+    except (TypeError, ValueError, ImportError):
+        after = _DEFAULT_HEARTBEAT_AFTER
+        interval = _DEFAULT_HEARTBEAT_INTERVAL
+    return max(after, 0.0), max(interval, 0.1)
+
+
+def _emit(text, end="\n"):
+
+    with _print_lock:
+        print(text, end=end, flush=True)
 
 
 class _StageStdout:
-    # The stage label stays on the current line until something else prints.
-    # That first print ends the label line, so a progress rewrite cannot
-    # erase it.
+    # Stage details are held until the operation line is written, so the
+    # timed line comes first and a progress rewrite cannot erase it.
 
-    def __init__(self, underlying, frame):
-        self._underlying = underlying
+    def __init__(self, frame):
         self._frame = frame
 
     def write(self, text):
         if not text:
             return 0
-        if not self._frame["body"]:
-            self._underlying.write("\n")
-            self._frame["body"] = True
-            self._underlying.flush()
-        written = self._underlying.write(text)
-        return len(text) if written is None else written
+        with _print_lock:
+            self._frame["body"].append(text)
+            self._frame["printed"] = True
+        return len(text)
 
     def flush(self):
-        self._underlying.flush()
+        return None
+
+    def isatty(self):
+        return False
 
     def __getattr__(self, name):
-        return getattr(self._underlying, name)
+        raise AttributeError(name)
 
 
 def _add_stage_note(frame, blurb, sec):
@@ -57,48 +100,283 @@ def _add_stage_note(frame, blurb, sec):
     frame["notes"].append({"blurbs": [blurb], "sec": sec})
 
 
-def _stage_closing(notes, elapsed):
-    pieces = [
-        f"{' and '.join(entry['blurbs'])} ({display_time(entry['sec'])})"
-        for entry in notes
-    ]
-    if notes:
-        accounted = sum(entry["sec"] for entry in notes)
-        same = abs(accounted - elapsed) <= 0.15 or any(
-            abs(entry["sec"] - elapsed) <= 0.15 for entry in notes
-        )
-        if not same and elapsed >= 0.5:
-            pieces.append(f"stage {display_time(elapsed)}")
-    elif elapsed >= 0.5:
-        pieces.append(display_time(elapsed))
-    return "; ".join(pieces)
+# Present-participle phrase for the one timed line each operation prints.
+_STAGE_ACTION = {
+    "Contours": "Cutting Contours",
+    "Virgin terrain": "Building virgin terrain",
+    "ABS signalling": "Signalling ABS",
+}
+
+
+def _action_phrase(label):
+
+    return _STAGE_ACTION.get(label, label)
+
+
+def _operation_line(label, elapsed, done=None, total=None):
+
+    phrase = _action_phrase(label)
+    stamp = display_time(elapsed)
+    if total:
+        return f"{phrase} [{done}/{total}] ({stamp})"
+    return f"{phrase} ({stamp})"
+
+
+# Detail blocks the owner asked to leave for a later case-by-case pass.
+_KEEP_STARTS = (
+    "Capped ",
+    "Track library:",
+    "Imported ",
+    "Basin seeds:",
+    "Basin round ",
+    "Wall clearance",
+    "Imported mileposts",
+    "Corkscrew breaks",
+    "Dwarf fallbacks",
+    "Trackhammer",
+    "TRACK LIBRARY",
+    "!!!",
+    "WARNING",
+    "No track-processing support",
+    "Virgin terrain skipped",
+    "Contours skipped",
+    "Relax skipped",
+)
+
+
+def _keep_detail_lines(body):
+
+    text = "".join(body)
+    kept = []
+    keeping = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            if keeping:
+                kept.append(line)
+            continue
+        if any(
+            stripped.startswith(prefix) or line.startswith(prefix)
+            for prefix in _KEEP_STARTS
+        ):
+            keeping = True
+            kept.append(line)
+            continue
+        if keeping:
+            kept.append(line)
+            continue
+        keeping = False
+    return kept
+
+
+_live_width = 0
+
+
+def _console_stream():
+
+    if _stages:
+        return _stages[0]["console"]
+    return sys.stdout
+
+
+def _write_live(text, final=False):
+
+    global _live_width
+    console = _console_stream()
+    with _print_lock:
+        if _console_is_tty(console):
+            pad = max(_live_width - len(text), 0)
+            console.write("\r" + text + (" " * pad))
+            if final:
+                console.write("\n")
+                _live_width = 0
+            else:
+                _live_width = len(text)
+            console.flush()
+        elif final:
+            console.write(text + "\n")
+            console.flush()
+
+
+# Closing phrase when a stage has no stopwatch blurb of its own.
+_STAGE_COMPLETE = {
+    "Reading config": "Config ready",
+    "Building the track library": "Track library ready",
+    "Importing the VMF": "Import complete",
+    "Preparing trackhammer": "Trackhammer ready",
+    "Generating the mainline": "Mainline ready",
+    "Consolidating straights": "Straights consolidated",
+    "Capping open track ends": "Open track ends capped",
+    "Encoding lines": "Lines encoded",
+    "Placing imported mileposts": "Imported mileposts placed",
+    "Placing switch stands": "Switch stands placed",
+    "ABS signalling": "ABS signalling complete",
+    "Inserting staged points": "Staged points inserted",
+    "Fitting sectors": "Sectors fitted",
+    "Filling scenery sectors": "Scenery sectors filled",
+    "Linking sectors": "Sectors linked",
+    "Measuring wall clearance": "Wall clearance measured",
+    "Assigning points to sectors": "Points assigned",
+    "Generating heightmaps": "Heightmaps ready",
+    "Merging edges": "Edges merged",
+    "Spreading floor and ceiling": "Floor and ceiling spread",
+    "Virgin terrain": "Surface ready",
+    "Contours": "Carve complete",
+    "Relaxing the heightmap": "Heightmap relaxed",
+    "Compiling sectors": "Sectors compiled",
+    "Scattering props": "Props scattered",
+    "Adding the light": "Light added",
+    "Building sheds": "Sheds built",
+    "Writing the VMF": "VMF written",
+    "Assembling the VMF": "VMF assembled",
+    "Allocating ids": "Ids allocated",
+    "Formatting": "Formatting complete",
+    "Splicing": "Splice complete",
+    "Writing the file": "File written",
+}
+
+
+def _stage_complete_phrase(label):
+
+    if label in _STAGE_COMPLETE:
+        return _STAGE_COMPLETE[label]
+    return f"{label} complete"
+
+
+def _stage_closing(label, notes, elapsed):
+    # Every stage closes with what finished and the stage time. A stopwatch
+    # blurb already names the result. Otherwise the stage's own complete
+    # phrase is used, so the close is never a bare Done.
+    stamp = display_time(elapsed)
+    blurbs = []
+    for entry in notes:
+        blurbs.extend(entry["blurbs"])
+    blurb = " and ".join(blurbs)
+    if blurb:
+        return f"{blurb} ({stamp})"
+    return f"{_stage_complete_phrase(label)} ({stamp})"
+
+
+def _progress_label(label):
+
+    # Keep the owner's Doing line, and name a sub-step so it reads as part
+    # of the stage without repeating a shortened copy of the stage name.
+    if not _stages:
+        return label
+    stage = _stages[-1]["label"]
+    label_key = label.casefold()
+    stage_key = stage.casefold()
+    if label_key == stage_key:
+        return label
+    stage_first = stage_key.split()[0] if stage_key else ""
+    stem = label_key[:-1] if label_key.endswith("e") else label_key
+    if " " not in label_key and (
+        stage_first.startswith(label_key) or stage_first.startswith(stem)
+    ):
+        return stage
+    if stage_key.startswith(label_key) or label_key in stage_key:
+        return stage
+    label_head = label_key.split()[0] if label_key else ""
+    if label_head and label_head == stage_first:
+        detail = label.split(None, 1)[1] if " " in label else label
+        detail = detail[:1].lower() + detail[1:]
+        return f"{stage}, {detail}"
+    detail = label[:1].lower() + label[1:] if label else label
+    return f"{stage}, {detail}"
+
+
+def _heartbeat_tick(frame):
+
+    # Innermost stage only. The live line itself is the heartbeat.
+    # A redirected log stays quiet until the final timed line.
+    if not _stages or _stages[-1] is not frame:
+        return
+    if not _console_is_tty(frame["console"]):
+        return
+    after, interval = _heartbeat_settings()
+    elapsed = time.perf_counter() - frame["started"]
+    if elapsed < after:
+        return
+    last = frame.get("heartbeat_at", 0.0)
+    if last and (time.perf_counter() - last) < interval:
+        return
+    frame["heartbeat_at"] = time.perf_counter()
+    done = frame.get("progress_done")
+    total = frame.get("progress_total")
+    _write_live(_operation_line(frame["label"], elapsed, done, total))
+
+
+def _heartbeat_loop(frame, stop):
+
+    _after, interval = _heartbeat_settings()
+    while not stop.wait(interval):
+        try:
+            _heartbeat_tick(frame)
+        except Exception:
+            return
 
 
 @contextmanager
 def stage(label):
 
-    # The label is up immediately so a long step is visible while it runs.
-    # Duration and stopwatch blurbs are one closing clause, on this same
-    # line when the step itself printed nothing. Under half a second with
-    # nothing else to say, the label line is the whole record.
-    frame = {"notes": [], "body": False}
-    _stages.append(frame)
+    # One operation is one timed line. On a terminal that line updates in
+    # place while the step runs. A redirected log gets only the final line.
+    # Detail blocks and warnings held during the step print after it.
     started = time.perf_counter()
+    console = _stages[0]["console"] if _stages else sys.stdout
+    frame = {
+        "notes": [],
+        "body": [],
+        "label": label,
+        "started": started,
+        "progress_live": False,
+        "progress_done": None,
+        "progress_total": None,
+        "heartbeat_at": 0.0,
+        "printed": False,
+        "console": console,
+    }
+    _stages.append(frame)
+    stop = threading.Event()
+    beat = threading.Thread(
+        target=_heartbeat_loop, args=(frame, stop), daemon=True
+    )
     previous = sys.stdout
     try:
-        print(f"{label}...", end="", flush=True)
-        sys.stdout = _StageStdout(previous, frame)
+        if _console_is_tty(console):
+            _write_live(_operation_line(label, 0.0))
+        sys.stdout = _StageStdout(frame)
+        beat.start()
         yield
     finally:
+        stop.set()
+        beat.join(timeout=1.0)
         sys.stdout = previous
+        elapsed = time.perf_counter() - started
+        # One counter belongs on the operation line. Two bars in one stage
+        # would leave only the last total, so that line stays uncounted.
+        counted = frame.get("progress_bars", 0) == 1
+        line = _operation_line(
+            label,
+            elapsed,
+            frame.get("progress_done") if counted else None,
+            frame.get("progress_total") if counted else None,
+        )
         if _stages and _stages[-1] is frame:
             _stages.pop()
-        closing = _stage_closing(frame["notes"], time.perf_counter() - started)
-        if frame["body"]:
-            if closing:
-                print(closing, flush=True)
-        else:
-            print(f" {closing}" if closing else "", flush=True)
+        # Write through the console captured when the stage started. A nested
+        # stage must not drop its line into the parent buffer.
+        global _live_width
+        with _print_lock:
+            if _console_is_tty(console):
+                pad = max(_live_width - len(line), 0)
+                console.write("\r" + line + (" " * pad) + "\n")
+                _live_width = 0
+            else:
+                console.write(line + "\n")
+            for detail in _keep_detail_lines(frame["body"]):
+                console.write(detail + "\n")
+            console.flush()
 
 
 class _Progress:
@@ -107,40 +385,87 @@ class _Progress:
     # than the work, so the line moves at most a few times a second.
     def __init__(self, label, total):
 
-        self.label = label
+        self.label = _progress_label(label)
         self.total = total
         self._stamp = 0.0
         self._shown = False
+        self._started = time.perf_counter()
+        self._finished = False
+        self._armed = False
+        # Armed at birth so a long countable step does not also heartbeat
+        # while the bar is still waiting out the first few seconds.
+        self._arm()
+
+    def _arm(self):
+
+        if self._armed or self.total <= 0:
+            return
+        global _progress_live
+        self._armed = True
+        _progress_live += 1
+        if _stages:
+            _stages[-1]["progress_live"] = True
 
     def __call__(self, done):
 
         if self.total <= 0:
             return
         now = time.perf_counter()
-        # A file gets a line about once a second, plus the final count.
-        # A terminal still rewrites one line a few times a second.
-        interval = 0.2 if _console_is_tty() else 1.0
+        if _stages:
+            frame = _stages[-1]
+            frame["progress_done"] = done
+            frame["progress_total"] = self.total
+            frame["progress_bars"] = frame.get("progress_bars", 0) + (
+                0 if frame.get("progress_owner") is self else 1
+            )
+            frame["progress_owner"] = self
+            elapsed = now - frame["started"]
+            label = frame["label"]
+        else:
+            elapsed = now - self._started
+            label = self.label
+        # A terminal rewrites the operation line. A redirected log waits
+        # for the final count, so the saved file has no repeated lines.
+        console = _console_stream()
+        if not _console_is_tty(console):
+            self._shown = True
+            self._last_done = done
+            return
+        interval = 0.2
         if self._shown and done < self.total and (now - self._stamp) < interval:
             return
         self._shown = True
         self._stamp = now
-        line = f"{self.label} {done}/{self.total}"
-        if _console_is_tty():
-            print(f"\r{line}", end="", flush=True)
-        else:
-            print(line, flush=True)
+        self._last_done = done
+        _write_live(_operation_line(label, elapsed, done, self.total))
 
     def finish(self):
 
-        if self._shown and _console_is_tty():
-            print(flush=True)
+        global _progress_live
+        if self._finished:
+            return
+        self._finished = True
+        if self._armed:
+            _progress_live = max(_progress_live - 1, 0)
+            if _stages and _progress_live == 0:
+                _stages[-1]["progress_live"] = False
+        # Inside a stage, the stage writes the one final line.
+        if _stages or not self._shown:
+            return
+        elapsed = time.perf_counter() - self._started
+        done = getattr(self, "_last_done", self.total)
+        _write_live(
+            _operation_line(self.label, elapsed, done, self.total),
+            final=True,
+        )
 
 
-def _console_is_tty():
+def _console_is_tty(stream=None):
 
-    # A redirected run has no carriage-return line to rewrite. The counter
-    # then prints a full line so the log shows how far the stage got.
-    isatty = getattr(sys.stdout, "isatty", None)
+    # A redirected run has no carriage-return line to rewrite.
+    if stream is None:
+        stream = _console_stream()
+    isatty = getattr(stream, "isatty", None)
     if not callable(isatty):
         return False
     try:
@@ -170,7 +495,7 @@ def stopwatch_click(name: str, blurb: str = "") -> float:
         if _stages:
             _add_stage_note(_stages[-1], blurb, sec)
         else:
-            print(f"{blurb} ({display_time(sec)})", flush=True)
+            _emit(f"{blurb} ({display_time(sec)})")
 
     return sec
 
@@ -446,3 +771,5 @@ def reset_shared_state():
     profile.profiler = None
     last_click.clear()
     _stages.clear()
+    global _progress_live
+    _progress_live = 0
