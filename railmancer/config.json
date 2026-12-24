@@ -52,6 +52,7 @@
   "cror_split_signal_search_distance_either_side_of_even_split_miles": 0.1,
   "cror_cab_signal_distance_along_approach": 1024,
   "cror_mast_vertical_offset_from_ground": 16,
+  "place_frog_markers_at_every_signal_placement_attempt": true,
   "build_shed_height": 1856,
   "build_shed_return_target": "spawn",
   "build_shed_track_margin": 80,

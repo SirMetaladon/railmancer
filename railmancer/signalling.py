@@ -51,6 +51,7 @@ import json
 import math
 import os
 import re
+import time
 
 from railmancer import cfg, joincheck, lines, settings, tools, track, vmfparse, vmfpy
 
@@ -122,6 +123,7 @@ SNAGROAR_NAME = "snagroar"
 # CROR mapping with lunar on the bottom lamp.
 SNAGROAR_DWARF_TYPE = "sl_dwarf_2x"
 _PLACED_SIGNAL_POINTS = []
+_SIGNAL_ATTEMPTS = []
 _ACTIVE_SYSTEM = None
 # Color bodygroup, applied by Trakpak3 as SetBodygroup(1, n) because the
 # exploded bg string is 1-indexed. Order is the rx.mdl Color submodels.
@@ -301,6 +303,21 @@ def enabled():
     return bool(cfg.CFG.get("abs_signalling_enabled", True))
 
 
+def place_signal_attempt_frogs():
+
+    key = "place_frog_markers_at_every_signal_placement_attempt"
+    if not isinstance(cfg.CFG, dict) or key not in cfg.CFG or cfg.CFG.get(key) is None:
+        return True
+    value = cfg.CFG.get(key)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return True
+
+
 def signal_system_name(name=None):
     """``boss`` (default) or ``snagroar``.
 
@@ -385,6 +402,7 @@ def apply(map_name, output_dir=None, props=None, library=None):
     )
     if text and vmfpy.base_map is not None:
         vmfpy.base_map.consumed_spans.extend(signal_member_spans(text))
+        vmfpy.base_map.consumed_spans.extend(signal_attempt_spans(text))
     for entity in result["entities"]:
         vmfpy.add_entity(entity)
     for brush in result.get("brushes") or []:
@@ -407,6 +425,7 @@ def apply(map_name, output_dir=None, props=None, library=None):
         f"{counts['blocks']} blocks, {counts['signals']} signals, "
         f"{counts['nodes']} nodes, {counts['paths']} paths."
     )
+    _place_signal_attempt_frogs()
     for warning in result.get("warnings") or []:
         print(warning)
     problems = validate(result)
@@ -415,10 +434,10 @@ def apply(map_name, output_dir=None, props=None, library=None):
     return result
 
 
-def signal_member_spans(text):
-    """Entity spans already in the Signals visgroup, so a rerun replaces them."""
+def _visgroup_member_spans(text, visgroup_name):
+    """Entity spans already in the named visgroup, so a rerun replaces them."""
 
-    ids = vmfparse.visgroup_ids_named(text, vmfpy.SIGNALS_VISGROUP_NAME)
+    ids = vmfparse.visgroup_ids_named(text, visgroup_name)
     if not text or not ids:
         return []
     spans = []
@@ -430,6 +449,18 @@ def signal_member_spans(text):
             continue
         spans.append((vmfparse.line_start(text, block.start), block.close_brace + 1))
     return spans
+
+
+def signal_member_spans(text):
+    """Entity spans already in the Signals visgroup, so a rerun replaces them."""
+
+    return _visgroup_member_spans(text, vmfpy.SIGNALS_VISGROUP_NAME)
+
+
+def signal_attempt_spans(text):
+    """Entity spans already in the Signal Attempts visgroup."""
+
+    return _visgroup_member_spans(text, vmfpy.SIGNAL_ATTEMPTS_VISGROUP_NAME)
 
 
 def collect_pieces(props, library, signaled_ids, interlocking_ids=None):
@@ -480,6 +511,7 @@ def _compile_network(pieces, system):
 
     global _PLACED_SIGNAL_POINTS
     _PLACED_SIGNAL_POINTS = []
+    _SIGNAL_ATTEMPTS.clear()
     layout = _layout_switches(pieces)
     adj = _plain_adjacency(pieces)
     chains = _walk_chains(pieces, adj)
@@ -3380,6 +3412,60 @@ def _try_side(spline, face, distance, side, lateral, points, segments=None):
     return ok, snapped, aim, station, clearance
 
 
+def _record_signal_attempt(kind, xy, station):
+
+    _SIGNAL_ATTEMPTS.append(
+        {
+            "kind": kind,
+            "xy": (float(xy[0]), float(xy[1])),
+            "station": station,
+        }
+    )
+
+
+def _attempt_origin(attempt):
+
+    # Same origin a mast or dwarf would have used at this candidate.
+    station = attempt.get("station")
+    rail_z = (
+        float(station[2])
+        if station is not None and len(station) > 2
+        else 0.0
+    )
+    ground = _ground_z(rail_z)
+    if attempt.get("kind") == "mast":
+        zed = ground + mast_vertical_offset()
+    else:
+        zed = ground + DWARF_VERTICAL_OFFSET
+    xy = attempt["xy"]
+    return (xy[0], xy[1], zed)
+
+
+def _place_signal_attempt_frogs():
+
+    if not place_signal_attempt_frogs():
+        return 0
+    started = time.perf_counter()
+    seen = set()
+    count = 0
+    for attempt in _SIGNAL_ATTEMPTS:
+        origin = _attempt_origin(attempt)
+        key = (
+            round(origin[0], 3),
+            round(origin[1], 3),
+            round(origin[2], 3),
+            attempt.get("kind"),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        vmfpy.frog(origin, visgroup=vmfpy.VISGROUP_SIGNAL_ATTEMPTS)
+        count += 1
+    elapsed = time.perf_counter() - started
+    print(f"Signal Attempts: {count} frogs ({tools.display_time(elapsed)})")
+    return count
+
+
 def _choose_signal_spot(spline, face, start, points, segments=None):
 
     # Masts on the engineer's right, then left, then dwarfs right, then left.
@@ -3395,6 +3481,7 @@ def _choose_signal_spot(spline, face, start, points, segments=None):
             ok, snapped, aim, station, clearance = _try_side(
                 spline, face, distance, side, lateral, points, segments
             )
+            _record_signal_attempt(kind, snapped, station)
             if ok:
                 return {
                     "kind": kind,
@@ -3413,6 +3500,7 @@ def _choose_signal_spot(spline, face, start, points, segments=None):
         station[1] + normal[1] * dwarf_lateral(),
     )
     snapped = (_snap_component(raw[0]), _snap_component(raw[1]))
+    _record_signal_attempt("dwarf", snapped, station)
     return {
         "kind": "dwarf",
         "xy": snapped,
@@ -4018,9 +4106,13 @@ def _place_interlocking_group(
         head["guide"] = spline
     points = _clearance_points(segments)
     spot = _choose_signal_spot(spline, face, start, points, segments)
+    station = spot.get("station")
+    if station is not None and len(station) > 2:
+        rail_z = float(station[2])
     portal_dist = max(0.0, float(spot["dist"]) - float(lead))
     for head in group:
         head["spline_dist"] = float(spot["dist"])
+        head["rail_z"] = rail_z
     if spot["kind"] == "mast":
         _apply_mast(group, spot["xy"], spot["aim"], portal_dist, rail_z, spline)
     else:
