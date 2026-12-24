@@ -164,7 +164,7 @@ def fill_convex_polygon_3d(vertices, spacing):
     return filled_points
 
 
-def track_entities_to_rebuild(text):
+def track_entities_to_rebuild(text, include_hidden=False):
     """Trakpak entities this import will replace with rebuilt copies.
 
     The block parser supplies the entity. Hidden track is left out, so its
@@ -174,6 +174,11 @@ def track_entities_to_rebuild(text):
     (bumpers, unknown families) stays in the file. So does a prop in the
     Build Sheds visgroup: it is not mainline, and it is not a line, so it
     does not grow a sector.
+
+    ``include_hidden`` is for the signals tool. That tool reads the track
+    and never writes it back, so a visgroup hidden while the terrain is
+    edited still has to be visible to signalling. The map import leaves
+    the default off.
     """
 
     blocks = vmfparse.parse_blocks(text)
@@ -188,7 +193,7 @@ def track_entities_to_rebuild(text):
             continue
         block_text = text[block.start : block.close_brace + 1]
         keys = vmfparse.read_keys(block_text)
-        if vmfparse.entity_is_hidden(blocks, index, keys):
+        if not include_hidden and vmfparse.entity_is_hidden(blocks, index, keys):
             continue
         if shed_ids and set(keys.get("visgroupids") or []) & shed_ids:
             continue
@@ -210,6 +215,7 @@ def track_entities_to_rebuild(text):
                 "classname": keys.get("classname"),
                 "lever": keys.get("lever"),
                 "visgroupids": list(keys.get("visgroupids") or []),
+                "hidden": vmfparse.entity_is_hidden(blocks, index, keys),
                 "data": data,
                 "span": (start, block.close_brace + 1),
                 "raw": block_text,
