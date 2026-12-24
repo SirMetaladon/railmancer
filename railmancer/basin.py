@@ -812,6 +812,7 @@ def _automaton_rounds(settings):
 
     history = []
     rounds = int(settings["rounds"])
+    walking = tools.progress("Basin rounds", rounds)
     for index in range(rounds):
         proposals = []
         totals = {"round": index + 1, "births": 0, "deaths": 0, "cap": 0}
@@ -840,6 +841,8 @@ def _automaton_rounds(settings):
         _commit_wet(proposals)
         totals["wet"] = _count_cells(_WET, lambda value: value >= 0.5)
         history.append(totals)
+        walking(index + 1)
+    walking.finish()
     return history
 
 

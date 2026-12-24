@@ -1,4 +1,4 @@
-import sys, time, math
+import sys, time, math, threading
 from contextlib import contextmanager
 import numpy as np
 from typing import Dict
@@ -8,18 +8,62 @@ last_click: Dict[str, float] = {}
 # Open stages, innermost last. A stopwatch click inside one is held for
 # that stage's closing line so the same interval is not printed twice.
 _stages = []
+# Heartbeat threads print from the side while a long stage runs. One lock
+# keeps those lines from landing in the middle of a progress rewrite.
+_print_lock = threading.RLock()
+_progress_live = 0
+
+# Used before config.json is loaded, and when a key is missing.
+_DEFAULT_HEARTBEAT_AFTER = 5.0
+_DEFAULT_HEARTBEAT_INTERVAL = 5.0
+
+
+def format_vector(pos):
+    """Console position: spaces, whole Hammer units. 2D stays 2D."""
+
+    values = list(pos)
+    return "(" + " ".join(str(int(round(float(v)))) for v in values) + ")"
 
 
 def display_time(sec):
-    sec = float(sec)
-    if sec < 60:
-        return f"{sec:.3f}s"
+    sec = max(float(sec), 0.0)
     hours = int(sec // 3600)
     mins = int(sec // 60) % 60
     rem = sec - (hours * 3600 + mins * 60)
-    if hours:
-        return f"{hours}:{mins:02d}:{rem:06.3f}"
-    return f"{mins}:{rem:06.3f}"
+    return f"{hours:02d}:{mins:02d}:{rem:05.2f}"
+
+
+def _heartbeat_settings():
+
+    after = _DEFAULT_HEARTBEAT_AFTER
+    interval = _DEFAULT_HEARTBEAT_INTERVAL
+    try:
+        from railmancer import cfg
+
+        loaded = cfg.CFG if isinstance(cfg.CFG, dict) else {}
+        if loaded:
+            after = float(
+                loaded.get(
+                    "console_log_progress_heartbeat_after_seconds",
+                    _DEFAULT_HEARTBEAT_AFTER,
+                )
+            )
+            interval = float(
+                loaded.get(
+                    "console_log_progress_heartbeat_interval_seconds",
+                    _DEFAULT_HEARTBEAT_INTERVAL,
+                )
+            )
+    except (TypeError, ValueError, ImportError):
+        after = _DEFAULT_HEARTBEAT_AFTER
+        interval = _DEFAULT_HEARTBEAT_INTERVAL
+    return max(after, 0.0), max(interval, 0.1)
+
+
+def _emit(text, end="\n"):
+
+    with _print_lock:
+        print(text, end=end, flush=True)
 
 
 class _StageStdout:
@@ -34,15 +78,17 @@ class _StageStdout:
     def write(self, text):
         if not text:
             return 0
-        if not self._frame["body"]:
-            self._underlying.write("\n")
-            self._frame["body"] = True
-            self._underlying.flush()
-        written = self._underlying.write(text)
-        return len(text) if written is None else written
+        with _print_lock:
+            if not self._frame["body"]:
+                self._underlying.write("\n")
+                self._frame["body"] = True
+                self._underlying.flush()
+            written = self._underlying.write(text)
+            return len(text) if written is None else written
 
     def flush(self):
-        self._underlying.flush()
+        with _print_lock:
+            self._underlying.flush()
 
     def __getattr__(self, name):
         return getattr(self._underlying, name)
@@ -57,21 +103,53 @@ def _add_stage_note(frame, blurb, sec):
     frame["notes"].append({"blurbs": [blurb], "sec": sec})
 
 
-def _stage_closing(notes, elapsed):
-    pieces = [
-        f"{' and '.join(entry['blurbs'])} ({display_time(entry['sec'])})"
-        for entry in notes
-    ]
-    if notes:
-        accounted = sum(entry["sec"] for entry in notes)
-        same = abs(accounted - elapsed) <= 0.15 or any(
-            abs(entry["sec"] - elapsed) <= 0.15 for entry in notes
-        )
-        if not same and elapsed >= 0.5:
-            pieces.append(f"stage {display_time(elapsed)}")
-    elif elapsed >= 0.5:
-        pieces.append(display_time(elapsed))
-    return "; ".join(pieces)
+def _stage_closing(label, notes, elapsed, on_own_line):
+    # The time the owner reads is the stage's own clock. A stopwatch that
+    # started before this stage is not printed as if it were this stage.
+    stamp = display_time(elapsed)
+    blurbs = []
+    for entry in notes:
+        blurbs.extend(entry["blurbs"])
+    blurb = " and ".join(blurbs)
+    if on_own_line:
+        if elapsed < 0.5 and not blurb:
+            return ""
+        if blurb:
+            return f"{label}: {blurb} ({stamp})"
+        return f"{label} ({stamp})"
+    if blurb:
+        return f"{blurb} ({stamp})"
+    if elapsed >= 0.5:
+        return stamp
+    return ""
+
+
+def _heartbeat_tick(frame):
+
+    # Innermost stage only. A progress bar already shows the stage is alive.
+    if not _stages or _stages[-1] is not frame:
+        return
+    if frame.get("progress_live"):
+        return
+    after, _interval = _heartbeat_settings()
+    elapsed = time.perf_counter() - frame["started"]
+    if elapsed < after:
+        return
+    last = frame.get("heartbeat_at", 0.0)
+    if last and (time.perf_counter() - last) < _interval:
+        return
+    frame["heartbeat_at"] = time.perf_counter()
+    _emit(f"Doing {frame['label']}, {elapsed:.2f} seconds so far")
+
+
+def _heartbeat_loop(frame, stop):
+
+    _after, interval = _heartbeat_settings()
+    while not stop.wait(interval):
+        try:
+            _heartbeat_tick(frame)
+        except Exception:
+            return
 
 
 @contextmanager
@@ -81,24 +159,45 @@ def stage(label):
     # Duration and stopwatch blurbs are one closing clause, on this same
     # line when the step itself printed nothing. Under half a second with
     # nothing else to say, the label line is the whole record.
-    frame = {"notes": [], "body": False}
-    _stages.append(frame)
+    # A stage with no countable total still prints a heartbeat after the
+    # configured wait, so a long silent step does not look hung.
     started = time.perf_counter()
+    frame = {
+        "notes": [],
+        "body": False,
+        "label": label,
+        "started": started,
+        "progress_live": False,
+        "heartbeat_at": 0.0,
+    }
+    _stages.append(frame)
+    stop = threading.Event()
+    beat = threading.Thread(
+        target=_heartbeat_loop, args=(frame, stop), daemon=True
+    )
     previous = sys.stdout
     try:
-        print(f"{label}...", end="", flush=True)
+        _emit(f"{label}...", end="")
         sys.stdout = _StageStdout(previous, frame)
+        beat.start()
         yield
     finally:
+        stop.set()
+        beat.join(timeout=1.0)
         sys.stdout = previous
         if _stages and _stages[-1] is frame:
             _stages.pop()
-        closing = _stage_closing(frame["notes"], time.perf_counter() - started)
+        closing = _stage_closing(
+            label,
+            frame["notes"],
+            time.perf_counter() - started,
+            frame["body"],
+        )
         if frame["body"]:
             if closing:
-                print(closing, flush=True)
+                _emit(closing)
         else:
-            print(f" {closing}" if closing else "", flush=True)
+            _emit(f" {closing}" if closing else "")
 
 
 class _Progress:
@@ -111,6 +210,8 @@ class _Progress:
         self.total = total
         self._stamp = 0.0
         self._shown = False
+        self._started = time.perf_counter()
+        self._finished = False
 
     def __call__(self, done):
 
@@ -122,18 +223,35 @@ class _Progress:
         interval = 0.2 if _console_is_tty() else 1.0
         if self._shown and done < self.total and (now - self._stamp) < interval:
             return
+        if not self._shown:
+            global _progress_live
+            _progress_live += 1
+            if _stages:
+                _stages[-1]["progress_live"] = True
         self._shown = True
         self._stamp = now
-        line = f"{self.label} {done}/{self.total}"
+        elapsed = now - self._started
+        line = (
+            f"Doing {self.label} [{done}/{self.total}], "
+            f"{elapsed:.2f} seconds so far"
+        )
         if _console_is_tty():
-            print(f"\r{line}", end="", flush=True)
+            _emit(f"\r{line}", end="")
         else:
-            print(line, flush=True)
+            _emit(line)
 
     def finish(self):
 
-        if self._shown and _console_is_tty():
-            print(flush=True)
+        global _progress_live
+        if self._finished:
+            return
+        self._finished = True
+        if self._shown:
+            _progress_live = max(_progress_live - 1, 0)
+            if _stages and _progress_live == 0:
+                _stages[-1]["progress_live"] = False
+            if _console_is_tty():
+                _emit("")
 
 
 def _console_is_tty():
@@ -170,7 +288,7 @@ def stopwatch_click(name: str, blurb: str = "") -> float:
         if _stages:
             _add_stage_note(_stages[-1], blurb, sec)
         else:
-            print(f"{blurb} ({display_time(sec)})", flush=True)
+            _emit(f"{blurb} ({display_time(sec)})")
 
     return sec
 
@@ -446,3 +564,5 @@ def reset_shared_state():
     profile.profiler = None
     last_click.clear()
     _stages.clear()
+    global _progress_live
+    _progress_live = 0

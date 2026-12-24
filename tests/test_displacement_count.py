@@ -100,7 +100,7 @@ class DisplacementSkipTests(unittest.TestCase):
         self.assertEqual(kinds.count("ceiling"), 5)
         self.assertNotIn("displacement", kinds)
         self.assertEqual(len(kinds), 6)
-        self.assertIn("Brushes done, no heightmap", sink.getvalue())
+        self.assertIn("Brushes ready, no heightmap", sink.getvalue())
 
     def test_displacements_after_contours(self):
 
@@ -118,4 +118,4 @@ class DisplacementSkipTests(unittest.TestCase):
         self.assertEqual(kinds.count("ceiling"), 5)
         self.assertEqual(kinds.count("displacement"), 1)
         self.assertEqual(len(kinds), 7)
-        self.assertIn("Brushes and Displacements done", sink.getvalue())
+        self.assertIn("Brushes and displacements ready", sink.getvalue())

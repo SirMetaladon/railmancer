@@ -48,7 +48,7 @@ def main():
     # Needs the .mdl folder or the built-in manifest. Leaves the track library.
     with tools.stage("Building the track library"):
         track.build_track_library(trackpack_directory, ".mdl")
-    print(f"track library: {track.library_source}")
+    print(f"Track library: {track.library_source}")
 
     # Needs the input VMF. Leaves imported props and the base map. Empty path starts bare.
     with tools.stage("Importing the VMF"):

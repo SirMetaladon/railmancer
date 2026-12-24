@@ -745,7 +745,9 @@ def rebuild_track_lines(entities=None):
     if entities is None:
         entities = vmfpy.get_entities()
     lines.Beziers.clear()
-    for ent in entities:
+    rebuilding = tools.progress("Rebuilding track lines", len(entities))
+    for index, ent in enumerate(entities, 1):
+        rebuilding(index)
         if not isinstance(ent, dict):
             continue
         model = ent.get("mdl")
@@ -772,6 +774,7 @@ def rebuild_track_lines(entities=None):
         else:
             source = lines.SOURCE_HANDMADE
         track.add_lines_from_track(pos, data, yaw, source, owner=id(ent))
+    rebuilding.finish()
 
 
 def consolidate_inplace(*, smooth_grade: bool = False) -> ConsolidateStats:
@@ -790,6 +793,10 @@ def consolidate_inplace(*, smooth_grade: bool = False) -> ConsolidateStats:
     consolidated, stats = consolidate_props(mdl_entities, smooth_grade=smooth_grade)
     entities[:] = others + consolidated
     rebuild_track_lines(entities)
+    print(
+        f"Straights {stats.straight_before} -> {stats.straight_after}, "
+        f"{stats.runs_merged} runs merged."
+    )
     return stats
 
 

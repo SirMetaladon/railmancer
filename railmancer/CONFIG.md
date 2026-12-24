@@ -405,6 +405,26 @@ Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
 
 On: each uncapped open end gets the angled end piece for the last rail direction, plus the matching car stop, and the compile log names each placement. An 8lt or 8rt end uses `end_ang0fw` turned 90 degrees. A 4rt end uses `end_ang4lt` turned 90 degrees. Off: no track ends or bumpers are added. Joints that already meet stay unchanged either way.
 
+### `console_log_progress_heartbeat_after_seconds`
+
+5 seconds.
+
+A stage with no countable progress bar prints `Doing <stage>, N seconds so far` once it has been running this long. The same line then repeats on the heartbeat interval. A stage that already shows a progress bar does not also heartbeat. 0 starts the heartbeat immediately.
+
+`cfg.py` clamps it to a float from 0 to 3600. Default if missing: 5.
+
+Up: a long silent stage stays quiet longer. Down: the log says sooner that the stage is still running. It does not change what the stage builds.
+
+### `console_log_progress_heartbeat_interval_seconds`
+
+5 seconds.
+
+How often a silent stage repeats its heartbeat line after the first one. Countable loops still use the progress bar, which updates a few times a second on a terminal and about once a second in a redirected log.
+
+`cfg.py` clamps it to a float from 0.1 to 3600. Default if missing: 5.
+
+Up: fewer heartbeat lines. Down: more frequent proof that a long stage is still running. It does not change what the stage builds.
+
 ### `signal_system`
 
 `boss`

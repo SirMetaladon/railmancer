@@ -407,12 +407,37 @@ def apply(map_name, output_dir=None, props=None, library=None):
         f"{counts['blocks']} blocks, {counts['signals']} signals, "
         f"{counts['nodes']} nodes, {counts['paths']} paths."
     )
-    for warning in result.get("warnings") or []:
-        print(warning)
+    _print_warnings(result.get("warnings") or [])
     problems = validate(result)
     for problem in problems:
         print(f"ABS signalling: {problem}")
     return result
+
+
+def _print_warnings(warnings):
+
+    # The dwarf fallback sentence is the same on every line. Print it once,
+    # then one compact line per entrance so the station and head count stay.
+    fallback = []
+    other = []
+    marker = "no clear mast or dwarf; placed a dwarf on the engineer's right at the start distance, "
+    for warning in warnings:
+        if marker in warning:
+            fallback.append(warning)
+        else:
+            other.append(warning)
+    for warning in other:
+        print(warning)
+    if not fallback:
+        return
+    print(
+        f"Dwarf fallbacks ({len(fallback)}): no clear mast or dwarf; "
+        "placed a dwarf on the engineer's right at the start distance."
+    )
+    for warning in fallback:
+        head, tail = warning.split(marker, 1)
+        entrance = head.split("Interlocking entrance ", 1)[-1].rstrip(": ")
+        print(f"  entrance {entrance}, {tail}")
 
 
 def signal_member_spans(text):
@@ -442,7 +467,9 @@ def collect_pieces(props, library, signaled_ids, interlocking_ids=None):
     """
 
     pieces = []
-    for prop in props:
+    collecting = tools.progress("Collecting signal track", len(props))
+    for index, prop in enumerate(props, 1):
+        collecting(index)
         if not isinstance(prop, dict) or "pos" not in prop:
             continue
         model = str(prop.get("mdl") or "").replace("\\", "/")
@@ -460,6 +487,7 @@ def collect_pieces(props, library, signaled_ids, interlocking_ids=None):
         if piece:
             piece["manual_interlock"] = manual
             pieces.append(piece)
+    collecting.finish()
     return pieces
 
 
@@ -507,8 +535,11 @@ def _compile_network(pieces, system):
     # measures from.
     feelers = []
     heads = []
-    for group in groups:
+    planting = tools.progress("Placing signals", len(groups))
+    for index, group in enumerate(groups, 1):
         heads.extend(_signal_group(pieces, blocks, group, feelers))
+        planting(index)
+    planting.finish()
     heads.extend(_split_heads(blocks))
     _assign_head_counts(blocks, heads)
     warnings = _nudge_masts(pieces, heads)
@@ -3965,9 +3996,9 @@ def _fail_clearance(entrance, station, clearance, heads, placed=False):
             MAST_SCAN,
         )
     return (
-        "interlocking entrance %s: %s at station (%.1f, %.1f), "
+        "Interlocking entrance %s: %s at station %s, "
         "nearest clearance %.2f, heads %d"
-        % (entrance, reason, sx, sy, float(clearance), int(heads))
+        % (entrance, reason, tools.format_vector((sx, sy)), float(clearance), int(heads))
     )
 
 
@@ -4031,13 +4062,14 @@ def _place_interlocking_group(
     _remember_signal_point(spot["xy"], rail_z)
     if spot.get("error"):
         warnings.append(
-            "interlocking entrance %s: no clear mast or dwarf; "
+            "Interlocking entrance %s: no clear mast or dwarf; "
             "placed a dwarf on the engineer's right at the start distance, "
-            "station (%.1f, %.1f), heads %d"
+            "station %s, heads %d"
             % (
                 entrance,
-                float(spot["station"][0]),
-                float(spot["station"][1]),
+                tools.format_vector(
+                    (float(spot["station"][0]), float(spot["station"][1]))
+                ),
                 len(group),
             )
         )

@@ -48,7 +48,8 @@ def add_entity_to_new_map(Entity, Data):
 def reprocess_raw_data(raw_ents):
 
     # recompile
-    for raw_ent in raw_ents:
+    rebuilding = tools.progress("Importing track", len(raw_ents))
+    for index, raw_ent in enumerate(raw_ents, 1):
 
         Pos = tuple(map(float, raw_ent["origin"].split()))
         Ang = tuple(map(float, raw_ent["angles"].split()))
@@ -77,6 +78,8 @@ def reprocess_raw_data(raw_ents):
         if Data:
 
             add_entity_to_new_map(Entity, Data)
+        rebuilding(index)
+    rebuilding.finish()
 
 
 def extract_vertices(text):

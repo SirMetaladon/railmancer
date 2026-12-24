@@ -259,13 +259,14 @@ def encode_lines():
         _track_tree = None
         _track_points = []
         _track_owners = []
-        tools.stopwatch_click("submodule", "Encoded lines done")
+        tools.stopwatch_click("submodule", "Lines encoded")
         return
 
     sampled_points = []
     sampled_owner = []
 
-    for Segment in Beziers:
+    encoding = tools.progress("Encoding lines", len(Beziers))
+    for index, Segment in enumerate(Beziers, 1):
 
         poly = [
             _float_point(point)
@@ -279,10 +280,12 @@ def encode_lines():
         _polylines.append(poly)
         if owner is not None:
             lines_by_owner.setdefault(owner, []).append(poly)
+        encoding(index)
+    encoding.finish()
 
     _rebuild_track_tree()
 
-    tools.stopwatch_click("submodule", "Encoded lines done")
+    tools.stopwatch_click("submodule", "Lines encoded")
 
 
 def track_tree():

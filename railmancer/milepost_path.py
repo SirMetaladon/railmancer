@@ -471,10 +471,7 @@ def _walk_components(graph):
 
 def _fmt_point(point):
 
-    return (
-        f"({int(round(point[0]))} {int(round(point[1]))} "
-        f"{int(round(point[2]))})"
-    )
+    return tools.format_vector(point)
 
 
 def _path_summaries(graph):
