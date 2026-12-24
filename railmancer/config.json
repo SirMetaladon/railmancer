@@ -20,7 +20,7 @@
   "run_length_tolerance": 1000,
   "marker_interval_miles": 0.2,
   "marker_z_offset": 64,
-  "milepost_interval_miles": 1.0,
+  "milepost_interval_miles": 0.15,
   "start_milepost": 0,
   "milepost_path_stub_miles": 0.2,
   "side_offset": 100,
@@ -48,28 +48,28 @@
       "models": {
         "models/props_foliage/tree_pine06.mdl": {
           "weight": 15,
-          "exclusion_radius": 128,
+          "exclusion_radius": 350,
           "base_radius": 40,
           "steepness": 2,
           "grouping": "tree"
         },
         "models/props_foliage/tree_pine04.mdl": {
           "weight": 15,
-          "exclusion_radius": 150,
+          "exclusion_radius": 450,
           "base_radius": 50,
           "steepness": 2,
           "grouping": "tree"
         },
         "models/props_foliage/tree_pine05.mdl": {
           "weight": 15,
-          "exclusion_radius": 175,
+          "exclusion_radius": 500,
           "base_radius": 60,
           "steepness": 2,
           "grouping": "tree"
         },
         "models/props_foliage/tree_pine_large.mdl": {
           "weight": 10,
-          "exclusion_radius": 200,
+          "exclusion_radius": 650,
           "base_radius": 70,
           "steepness": 2,
           "grouping": "tree"
@@ -214,7 +214,7 @@
             "seed_offset": 83
           }
         },
-        "height_terrain_minimum_to_ceiling": 480,
+        "height_terrain_minimum_to_ceiling": 850,
         "height_terrain_minimum_to_floor": 15,
         "model_minimum_distance": 150,
         "tree_fade_distance": 128,
