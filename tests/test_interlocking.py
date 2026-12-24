@@ -66,9 +66,21 @@ def _encode_track(props, library):
 def plan(props, library, signaled_ids=None, interlocking_ids=None):
 
     _encode_track(props, library)
-    return _plan(
-        props, library, signaled_ids=signaled_ids, interlocking_ids=interlocking_ids
-    )
+    previous = cfg.CFG.get("signal_system")
+    cfg.CFG["signal_system"] = "boss"
+    try:
+        return _plan(
+            props,
+            library,
+            signaled_ids=signaled_ids,
+            interlocking_ids=interlocking_ids,
+            signal_system="boss",
+        )
+    finally:
+        if previous is None:
+            cfg.CFG.pop("signal_system", None)
+        else:
+            cfg.CFG["signal_system"] = previous
 
 
 def _route(move):

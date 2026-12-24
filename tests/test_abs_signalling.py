@@ -75,9 +75,21 @@ def _encode_track(props, library):
 def plan(props, library, signaled_ids=None, interlocking_ids=None):
 
     _encode_track(props, library)
-    return _plan(
-        props, library, signaled_ids=signaled_ids, interlocking_ids=interlocking_ids
-    )
+    previous = cfg.CFG.get("signal_system")
+    cfg.CFG["signal_system"] = "boss"
+    try:
+        return _plan(
+            props,
+            library,
+            signaled_ids=signaled_ids,
+            interlocking_ids=interlocking_ids,
+            signal_system="boss",
+        )
+    finally:
+        if previous is None:
+            cfg.CFG.pop("signal_system", None)
+        else:
+            cfg.CFG["signal_system"] = previous
 
 STRAIGHT = {
     "StartDirection": "0fw",
@@ -794,7 +806,15 @@ class DwarfSignalTests(unittest.TestCase):
 
     def test_dwarf_rx_bodygroups_light_both_lenses(self):
 
-        types = signal_system()["sigtypes"]
+        previous = cfg.CFG.get("signal_system")
+        cfg.CFG["signal_system"] = "boss"
+        try:
+            types = signal_system()["sigtypes"]
+        finally:
+            if previous is None:
+                cfg.CFG.pop("signal_system", None)
+            else:
+                cfg.CFG["signal_system"] = previous
         dwarf = types["dwarf_rx"]
         expected = {
             ASPECT_RED: "1 0",
