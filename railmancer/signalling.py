@@ -424,8 +424,6 @@ def apply(map_name, output_dir=None, props=None, library=None):
     )
     _print_warnings(result.get("warnings") or [])
     _place_signal_attempt_frogs()
-    for warning in result.get("warnings") or []:
-        print(warning)
     problems = validate(result)
     for problem in problems:
         print(f"ABS signalling: {problem}")
@@ -458,8 +456,6 @@ def _print_warnings(warnings):
         print(f"  entrance {entrance}, {tail}")
 
 
-def signal_member_spans(text):
-    """Entity spans already in the Signals visgroup, so a rerun replaces them."""
 def _visgroup_member_spans(text, visgroup_name):
     """Entity spans already in the named visgroup, so a rerun replaces them."""
 
