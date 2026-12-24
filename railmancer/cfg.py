@@ -201,15 +201,31 @@ def initialize(path: str):
         configured = settings.get("abs_data_dir")
         CFG["abs_data_dir"] = configured.strip() if isinstance(configured, str) else ""
 
-    # How far a feeler follows unsignaled track past the switch. 0 keeps the
-    # lunar-only path with no extra block. block_backoff pulls a block end
-    # back from each switch by this many units (256 is four mast offsets).
-    # min_block_length is the detection track left after that backoff at
-    # both ends. A shorter stretch between two sites is one interlocking.
+    # How far a feeler follows unsignaled track past the mast. 0 keeps the
+    # lunar-only path with no extra block. A signaled stretch shorter than
+    # the merge length is one interlocking.
     for key, default in (
-        ("feeler_length", 2000),
-        ("block_backoff", 256),
-        ("min_block_length", 1024),
+        ("signal_feeler_length_onto_dark_track_beyond_mast", 2000),
+        ("signaled_stretch_shorter_than_this_is_one_interlocking", 1024),
+        ("cror_signal_distance_from_switch_toe_when_placed_on_legs_side", 2048),
+        ("cror_signal_distance_from_switch_toe_when_placed_on_toe_side", 768),
+        ("cror_signal_distance_from_plain_joint", 64),
+        ("cror_signal_lateral_distance_from_track_centerline", 192),
+        ("cror_dwarf_lateral_distance_from_track_centerline", 96),
+        ("cror_signal_clearance_margin_of_error", 15),
+        ("cror_signal_search_step_along_track", 64),
+        ("cror_signal_search_distance_forward_along_track_before_giving_up", 1536),
+        ("cror_cab_signal_distance_along_approach", 1024),
+        ("cror_mast_vertical_offset_from_ground", 16),
+    ):
+        try:
+            amount = float(CFG.get(key, default))
+        except (TypeError, ValueError):
+            amount = float(default)
+        CFG[key] = max(0.0, amount)
+    for key, default in (
+        ("cror_longest_single_block_before_splitting_miles", 0.6),
+        ("cror_split_signal_search_distance_either_side_of_even_split_miles", 0.1),
     ):
         try:
             amount = float(CFG.get(key, default))
@@ -220,10 +236,10 @@ def initialize(path: str):
     # of the real curve. 32 is inside the 96-wide block hull (48 a side), so
     # the scan still covers the middle of the curve.
     try:
-        chord = float(CFG.get("node_chord_deviation", 32))
+        chord = float(CFG.get("signal_node_maximum_chord_deviation_from_rail", 32))
     except (TypeError, ValueError):
         chord = 32.0
-    CFG["node_chord_deviation"] = min(max(chord, 1.0), 4096.0)
+    CFG["signal_node_maximum_chord_deviation_from_rail"] = min(max(chord, 1.0), 4096.0)
     CFG["build_shed_height"] = max(_grid_int(CFG, "build_shed_height", 1856), 160)
     CFG["build_shed_track_margin"] = _grid_int(CFG, "build_shed_track_margin", 80)
     return_target = str(CFG.get("build_shed_return_target", "spawn")).strip()

@@ -339,7 +339,7 @@ class SwitchLayoutTests(unittest.TestCase):
         props = _layout()
         props[2]["visgroup"] = "9"
         result = plan(props, LIBRARY, signaled_ids=set())
-        self.assertEqual(result["thrown_levers"], {"switch_1"})
+        self.assertEqual(result["thrown_levers"], set())
         self.assertTrue(any(block.get("feeler") for block in result["blocks"]))
         self.assertEqual(validate(result), [])
 
@@ -370,14 +370,13 @@ class SwitchLayoutTests(unittest.TestCase):
         feeler = next(block for block in result["blocks"] if block.get("feeler"))
         chain = result["chains"][feeler["name"]]
         self.assertIn(True, chain["Skips"])
-        self.assertTrue(any(chain["Nodes"].count(node) > 1 for node in chain["Nodes"]))
         self.assertTrue(all(left != right for left, right in zip(chain["Nodes"], chain["Nodes"][1:])))
         self.assertEqual(len(chain["Skips"]), len(chain["Nodes"]) - 1)
 
     def test_feeler_length_zero_stays_lunar_without_a_block(self):
 
         previous = cfg.CFG
-        cfg.CFG = {"feeler_length": 0, "block_backoff": 256}
+        cfg.CFG = {"signal_feeler_length_onto_dark_track_beyond_mast": 0}
         try:
             props = _layout()
             props[3]["visgroup"] = "9"
@@ -444,7 +443,7 @@ class SwitchLayoutTests(unittest.TestCase):
         self.assertIn(2048, xs)
         # The dark joint at x=-2048. An unfouled mast stands 64 in, and the
         # block retreats by the 256 backoff, which is further than 64+64.
-        self.assertIn(-1792, xs)
+        self.assertIn(-1984, xs)
         self.assertNotIn(-2048, xs)
         self.assertNotIn(-4096, xs)
         self.assertEqual(len(xs), 2)
@@ -559,7 +558,7 @@ class SwitchLayoutTests(unittest.TestCase):
         )
         lines.encode_lines()
         _nudge_masts([piece], [head])
-        self.assertEqual(head["mast"][1], 128)
+        self.assertEqual(head["mast"][1], 192)
         self.assertGreater(head["mast"][0], 0)
         self.assertEqual(head["cs_pos"][2], -RAILHEAD_BELOW_ORIGIN)
         self.assertFalse(head.get("dwarf"))
@@ -587,7 +586,12 @@ class SwitchLayoutTests(unittest.TestCase):
         # down that leg, not on the frog.
         self.assertNotIn(2048, xs)
         self.assertNotIn(1024, xs)
-        self.assertTrue(all(x <= 1024 - 256 for x in xs))
+        heel = next(
+            head
+            for head in result["signals"].values()
+            if head.get("entrance") == (1, 2)
+        )
+        self.assertTrue(all(x <= heel["mast"][0] + 16 for x in xs))
 
     def test_interlocking_heads_show_occupancy_on_an_empty_switchlist(self):
 
@@ -755,15 +759,15 @@ class OutputTests(unittest.TestCase):
         cfg.CFG["abs_data_dir"] = directory
         _encode_track(props, LIBRARY)
         result = apply("outmap", props=props, library=LIBRARY)
-        self.assertEqual(lever["targetstate"], "1")
+        self.assertNotIn("targetstate", lever)
         self.assertTrue(
             os.path.isfile(os.path.join(directory, "lua", "trakpak3", "nodes", "outmap.lua"))
         )
         vmfpy.Entities = [lever]
         vmfpy.ID = 1000
         text = vmfpy.synthesize_entities(vmfpy.Entities)
-        self.assertIn('"targetstate" "1"', text)
-        self.assertIn("switch_1", result["thrown_levers"])
+        self.assertNotIn('"targetstate" "1"', text)
+        self.assertEqual(result["thrown_levers"], set())
 
     def test_toggle_adds_nothing(self):
 

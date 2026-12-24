@@ -405,51 +405,113 @@ Which ruleset the signalling stage writes. `"boss"` is the homebrew Block Occupa
 
 `"boss"` keeps one `tp3_signal_master` per head, empty path switchlists, left/right head stagger, lunar into dark track, and `signalsystems/<map>/boss.lua`. That signalling behavior is unchanged.
 
-`"snagroar"` writes `signalsystems/<map>/snagroar.lua`. Each mast keeps one master and always stacks three heads 16 units forward of the mast: top master `cl_high_l3` at `z_mast + 168`, then `slave_1` at `z_mast + 112` and `slave_2` at `z_mast + 56`, with one `bracket_1_triple` prop at `z_mast + 160`. Paths carry the switches the route needs: `false` is main (`tp3_switch_lever_anim` `self.state` false), `true` is diverging (`self.state` true). Speed is 5 on a straight signaled route, 3 when the route diverges, and 1 into dark track. Plain-joint intermediates are tagged `abs`. Interlocking homes stay untagged. A dwarf fallback is one `dwarf_rygl` master, sigtype `cl_dwarf_l`, tagged `slow`.
+`"snagroar"` writes `signalsystems/<map>/snagroar.lua`. Each mast keeps one master. Head count follows distance from the interlocking: three heads next to it (`cl_high_l3`, `bracket_1_triple`, `slave_1` and `slave_2`), two heads one signal away (`cl_high_l2`, `bracket_1_double`, `slave_1`), and one head further out (`cl_high_l1`, `bracket_1_single`). Heads sit 16 units forward of the mast. Paths carry the switches the route needs: `false` is main (`tp3_switch_lever_anim` `self.state` false), `true` is diverging (`self.state` true). Speed is 5 on a straight signaled route, 3 when the route diverges, and 1 into dark track. Plain-joint intermediates and long-block split signals are tagged `abs`. Interlocking homes stay untagged. A dwarf fallback is one `dwarf_searchlight_2x` master, sigtype `sl_dwarf_2x`.
 
 The generated ruleset tests the CTC value `tp3_signal_master` actually passes into the logic function. Hammer `ctc_state` is `0` Hold, `1` Once, `2` Allow, `3` Force. The master remaps Allow to `1` and Force to `2` before that call. Railmancer still writes `ctc_state "2"` (Allow). The ruleset therefore uses `CTC == 2` for Force (`290a Restricting`) and `CTC == 0` for Hold (`292 Stop`). A raw `CTC == 3` check would never match.
 
 This key does nothing while `abs_signalling_enabled` is false.
 
-### `feeler_length`
+### `signal_feeler_length_onto_dark_track_beyond_mast`
 
 2000 Hammer units.
 
-Past a signaled switch, or past the joint where signaled track meets dark track, the signal path walks this far onto the unsignaled track (`signalling.py:150`, `signalling.py:998`). That stretch is the feeler. Lunar is the aspect into it. The walk starts after the mast standoff, so the 2000 is track beyond the mast, not from the switch points. 0 skips the feeler (`signalling.py:961`).
+Past a signaled switch, or past the joint where signaled track meets dark track, the signal path walks this far onto the unsignaled track. That stretch is the feeler. Restricted speed is the aspect into it. The walk starts at the mast, so the 2000 is track beyond the mast. 0 skips the feeler.
 
-`cfg.py:179` keeps it as a float and clamps the bottom at 0. There is no upper clamp. Default if missing: 2000.
+`cfg.py` keeps it as a float and clamps the bottom at 0. There is no upper clamp. Default if missing: 2000.
 
-Up: lunar territory reaches further down the dark track, and the detection nodes go with it. Down: a shorter feeler. 0 leaves the lunar-only path with no extra block. It does nothing while `abs_signalling_enabled` is false.
+Up: restricted territory reaches further down the dark track, and the detection nodes go with it. Down: a shorter feeler. 0 leaves the restricted path with no extra block. It does nothing while `abs_signalling_enabled` is false.
 
-### `block_backoff`
-
-256 Hammer units.
-
-Each end of a block is pulled back from its switch or joint by this much before detection starts (`signalling.py:155`, `signalling.py:167`). The mast search uses it as a standoff (`signalling.py:177`). 256 is four mast offsets. The cfg comment says so, and the code uses the number as a distance, not as a count of masts.
-
-`cfg.py:179` clamps the bottom at 0. No upper clamp. Default if missing: 256.
-
-Up: detection starts further from each switch, so a short stretch between two switches is more likely to collapse into one interlocking. Down: detection runs closer to the switch. It does nothing while signalling is off.
-
-### `min_block_length`
+### `signaled_stretch_shorter_than_this_is_one_interlocking`
 
 1024 Hammer units.
 
-The detection track a block must still have after `block_backoff` is removed at both ends (`signalling.py:160`). The span that counts as one interlocking is this plus two backoffs, 1024 + 256 + 256 = 1536 units (`signalling.py:165`). A shorter signaled stretch between two sites becomes one interlocking instead of a block between them.
+A signaled stretch shorter than this between two sites becomes one interlocking instead of a block between them. Nodes stay off that absorbed join.
 
-`cfg.py:179` clamps the bottom at 0. No upper clamp. Default if missing: 1024.
+`cfg.py` clamps the bottom at 0. No upper clamp. Default if missing: 1024.
 
-Up: only longer gaps stay as separate blocks, so nearby switches merge into one interlocking. Down: shorter gaps still get their own block. 0 means any positive remainder after the two backoffs is enough. It does nothing while signalling is off.
+Up: only longer gaps stay as separate blocks, so nearby switches merge into one interlocking. Down: shorter gaps still get their own block. It does nothing while signalling is off.
 
-### `node_chord_deviation`
+### `signal_node_maximum_chord_deviation_from_rail`
 
 32 Hammer units.
 
-Signal-path nodes are spaced so the straight chord stays within this distance of the real curve (`signalling.py:190`, `signalling.py:1239`, `signalling.py:1502`, `signalling.py:1572`). 32 sits inside the 96-wide block hull, so the scan still covers the middle of a curve.
+Signal-path nodes are spaced so the straight chord stays within this distance of the real curve. 32 sits inside the 96-wide block hull, so the scan still covers the middle of a curve.
 
-`cfg.py:196` clamps it as a float from 1 to 4096. Default if missing: 32.
+`cfg.py` clamps it as a float from 1 to 4096. Default if missing: 32.
 
-Up: fewer nodes and a coarser path. A curve can pull the chord far enough that the hull misses the middle of the rail. Down: more nodes, tighter to the curve, heavier lua. It does not move the signal masts. It does nothing while signalling is off.
+Up: fewer nodes and a coarser path. Down: more nodes, tighter to the curve. It does not move the signal masts. It does nothing while signalling is off.
+
+### `cror_signal_distance_from_switch_toe_when_placed_on_legs_side`
+
+2048 Hammer units.
+
+A signal protecting a legs-side entrance starts this far from the switch toe, measured along the rail. Default if missing: 2048.
+
+### `cror_signal_distance_from_switch_toe_when_placed_on_toe_side`
+
+768 Hammer units.
+
+A signal protecting a toe-side entrance starts this far from the switch toe, measured along the rail. Default if missing: 768.
+
+### `cror_signal_distance_from_plain_joint`
+
+64 Hammer units.
+
+Each signal at a plain signaled/unsignaled joint starts this far from the joint. Default if missing: 64.
+
+### `cror_signal_lateral_distance_from_track_centerline`
+
+192 Hammer units.
+
+Mast offset from the track centerline, perpendicular to the local tangent. Default if missing: 192.
+
+### `cror_dwarf_lateral_distance_from_track_centerline`
+
+96 Hammer units.
+
+Dwarf offset from the track centerline. Default if missing: 96.
+
+### `cror_signal_clearance_margin_of_error`
+
+15 Hammer units.
+
+A mast or dwarf spot is invalid when a track point, or an earlier signal point, lies within the lateral offset minus this margin. Default if missing: 15.
+
+### `cror_signal_search_step_along_track`
+
+64 Hammer units.
+
+When a spot is invalid, the search moves this far further from the interlocking and tries again. Default if missing: 64.
+
+### `cror_signal_search_distance_forward_along_track_before_giving_up`
+
+1536 Hammer units.
+
+The search may walk this far past the start distance. After masts and dwarfs on both sides fail, the run places a dwarf on the engineer's right at the start distance and logs an error. Default if missing: 1536.
+
+### `cror_longest_single_block_before_splitting_miles`
+
+0.6 mile.
+
+Guide length for one signal block. The split chooses the fewest pieces that keeps each piece at or under this length. Default if missing: 0.6.
+
+### `cror_split_signal_search_distance_either_side_of_even_split_miles`
+
+0.1 mile.
+
+Each split starts at the even division and may move this far either way to the spot with the least change in heading. Default if missing: 0.1.
+
+### `cror_cab_signal_distance_along_approach`
+
+1024 Hammer units.
+
+Cab-signal position on the railhead, this far along the approach spline from the signal. Default if missing: 1024.
+
+### `cror_mast_vertical_offset_from_ground`
+
+16 Hammer units.
+
+Mast origin above the ground. The bracket and heads move with it, so a smaller value sinks the whole mast. Default if missing: 16.
 
 ### `build_shed_height`
 
