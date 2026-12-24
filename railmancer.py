@@ -555,7 +555,7 @@ def main():
                 ],
             ],
         )"""
-
+    '''
     # 2nd number is distance in miles, will keep going until it's over this value
     # 3rd number is minumum radius, 1 = 3072
     # 4th number is minimum grade level, in this case 0 is level
@@ -572,8 +572,8 @@ def main():
     # matching track end and car stop on each open end that has no track end
     # piece. The 128-unit ends are sampled with the rest of the rail. Off
     # when cap_open_track_ends_enabled is false. Safe to skip.
-    with tools.stage("Capping open track ends"):
-        trackends.cap_open_ends()
+    """with tools.stage("Capping open track ends"):
+        trackends.cap_open_ends()"""
 
     # Needs the curves. Leaves sampled_points. Sectors, stands, and the height field read it.
     # Generate KDTree for distance to this line; speeds up later processes compared to doing it manually
@@ -591,7 +591,7 @@ def main():
     # Scan all entities for switch stands, determine which side of them is less blocked, place accordingly.
     # Before staged ground hints are inserted: the stand pass measures track only.
     with tools.stage("Placing switch stands"):
-        sectors.collapse_quantum_switchstands()
+        sectors.collapse_quantum_switchstands()'''
 
     # The lua files are named for this VMF, which is the map Trakpak3 loads.
     # abs_data_dir can send them somewhere else; empty keeps them beside it.
@@ -602,7 +602,7 @@ def main():
     with tools.stage("ABS signalling"):
         map_name = output_vmf[:-4]
         signalling.apply(map_name)
-
+    """
     # Needs staged ground hints. Leaves them on the track sample. Safe to skip.
     # takes staged building foundation points and makes them ignore sector creation while still being a part of sectors
     with tools.stage("Inserting staged points"):
@@ -685,7 +685,7 @@ def main():
     # ones. Their track is visgrouped so the next import does not adopt it.
     if cfg.get("build_sheds_enabled"):
         with tools.stage("Building sheds"):
-            build_sheds.apply()
+            build_sheds.apply()"""
 
     # Needs the brushes and entities left above. Leaves the VMF file.
     # Compile brush, entity, and brushentity data into a VMF text file and save.
