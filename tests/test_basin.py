@@ -323,6 +323,10 @@ class SectorSeamTests(unittest.TestCase):
                 "basin_edge_amplitude": 0,
                 "basin_valley_noise_amplitude": 0,
                 "basin_floodplain_depth": 0,
+                "basin_floodplain_below_flow": 0,
+                "basin_floodplain_wall_clearance": 0,
+                "basin_headroom_reference_height": 0,
+                "basin_shore_blend_spread": 0,
                 "basin_rim_height": 0,
                 "basin_rim_fade": 0,
                 "seed": 2,
@@ -368,14 +372,18 @@ class SectorSeamTests(unittest.TestCase):
         loaded = basin.resolve_settings(terrain.get())
         self.assertEqual(loaded["water_offset"], -16.0)
         self.assertEqual(loaded["valley_noise_amplitude"], 72.0)
-        self.assertEqual(loaded["low_flow_flat"], 1.10)
-        self.assertEqual(loaded["low_flow_hill"], 1.45)
+        self.assertEqual(loaded["low_flow_flat"], 1.20)
+        self.assertEqual(loaded["low_flow_hill"], 1.70)
         self.assertEqual(loaded["plain_height"], 24.0)
         self.assertEqual(loaded["ceiling_knee"], 0.6)
-        self.assertEqual(loaded["floodplain_depth"], 180.0)
-        self.assertEqual(loaded["shore_blend"], 720.0)
+        self.assertEqual(loaded["headroom_reference_height"], 2000.0)
+        self.assertEqual(loaded["floodplain_depth"], 96.0)
+        self.assertEqual(loaded["floodplain_below_flow"], 0.70)
+        self.assertEqual(loaded["floodplain_wall_clearance"], 1400.0)
+        self.assertEqual(loaded["shore_blend"], 960.0)
+        self.assertEqual(loaded["shore_blend_spread"], 0.45)
         self.assertEqual(loaded["rim_height"], 220.0)
-        self.assertEqual(loaded["rim_fade"], 2800.0)
+        self.assertEqual(loaded["rim_fade"], 1400.0)
         custom = basin.resolve_settings(
             {"basin_water_offset": -40, "basin_valley_noise_amplitude": 10}
         )
@@ -387,6 +395,10 @@ class SectorSeamTests(unittest.TestCase):
         self.assertEqual(missing["plain_height"], 32.0)
         self.assertEqual(missing["ceiling_knee"], 0.0)
         self.assertEqual(missing["floodplain_depth"], 0.0)
+        self.assertEqual(missing["floodplain_below_flow"], 0.0)
+        self.assertEqual(missing["floodplain_wall_clearance"], 0.0)
+        self.assertEqual(missing["headroom_reference_height"], 0.0)
+        self.assertEqual(missing["shore_blend_spread"], 0.0)
         self.assertEqual(missing["rim_height"], 0.0)
         self.assertEqual(missing["rim_fade"], 0.0)
 
@@ -493,7 +505,7 @@ class SectorSeamTests(unittest.TestCase):
     def test_unlinked_wall_still_raises_flow(self):
 
         sector = self._plant(0, 0)
-        self._quiet(basin_edge_amplitude=1.15, basin_edge_fade=4096)
+        self._quiet(basin_edge_amplitude=1.15, basin_edge_fade=1600)
         self._apply()
         span = len(sector["grid"]["basin_flow"])
         corner = sector["grid"]["basin_flow"][0][0][0]
@@ -659,6 +671,50 @@ class FloodplainDepthTests(unittest.TestCase):
             basin.apply_floodplain_depth(water, 0.2, mask_off), water
         )
 
+    def test_lowest_flow_alone_takes_the_full_drop(self):
+
+        settings = self._settings(floodplain_below_flow=0.70, floodplain_depth=96.0)
+        water = 4000.0
+        self.assertAlmostEqual(
+            basin.apply_floodplain_depth(water, 0.70, settings), water - 96.0
+        )
+        self.assertAlmostEqual(
+            basin.apply_floodplain_depth(water, 0.40, settings), water - 96.0
+        )
+        # Ordinary low country, still under the flat-pool threshold, only
+        # takes a partial drop, and flow at the flat threshold stays up.
+        self.assertAlmostEqual(
+            basin.apply_floodplain_depth(water, 0.875, settings),
+            water - 96.0 * (1.05 - 0.875) / (1.05 - 0.70),
+        )
+        self.assertAlmostEqual(
+            basin.apply_floodplain_depth(water, 1.05, settings), water
+        )
+        self.assertAlmostEqual(
+            basin.apply_floodplain_depth(water, 1.40, settings), water
+        )
+
+    def test_floodplain_drop_fades_out_toward_an_unlinked_wall(self):
+
+        settings = self._settings(floodplain_wall_clearance=1400.0)
+        water = 4000.0
+        self.assertAlmostEqual(
+            basin.apply_floodplain_depth(water, 0.4, settings, edge_dist=0.0),
+            water,
+        )
+        self.assertAlmostEqual(
+            basin.apply_floodplain_depth(water, 0.4, settings, edge_dist=700.0),
+            water - 90.0,
+        )
+        self.assertAlmostEqual(
+            basin.apply_floodplain_depth(water, 0.4, settings, edge_dist=1400.0),
+            water - 180.0,
+        )
+        self.assertAlmostEqual(
+            basin.apply_floodplain_depth(water, 0.4, settings, edge_dist=4000.0),
+            water - 180.0,
+        )
+
 
 class FloodplainSectorTests(unittest.TestCase):
 
@@ -742,6 +798,10 @@ class FloodplainSectorTests(unittest.TestCase):
                 "basin_plain_height": 32.0,
                 "basin_ceiling_knee": 0.6,
                 "basin_floodplain_depth": 180.0,
+                "basin_floodplain_below_flow": 0,
+                "basin_floodplain_wall_clearance": 0,
+                "basin_headroom_reference_height": 0,
+                "basin_shore_blend_spread": 0,
                 "basin_rim_height": 0,
                 "basin_rim_fade": 0,
                 "seed": 2,
@@ -874,6 +934,45 @@ class ShoreFadeAndRimTests(unittest.TestCase):
         bare = basin._dry_extra(200.0, 1.6, 0.0, off)
         self.assertAlmostEqual(plain, bare)
 
+    def test_shore_blend_spread_widens_gentle_ground_and_narrows_steep(self):
+
+        settings = self._settings(rim_height=0.0, rim_fade=0.0, shore_blend_spread=0.45)
+        gentle = basin.shore_blend_distance(settings, 0.0)
+        mid = basin.shore_blend_distance(settings, 0.5)
+        steep = basin.shore_blend_distance(settings, 1.0)
+        self.assertAlmostEqual(mid, settings["shore_blend"])
+        self.assertGreater(gentle, mid)
+        self.assertLess(steep, mid)
+        near = 200.0
+        self.assertLess(
+            basin.shore_fade(near, settings, 0.0),
+            basin.shore_fade(near, settings, 1.0),
+        )
+        off = self._settings(shore_blend_spread=0.0)
+        self.assertAlmostEqual(
+            basin.shore_blend_distance(off, 0.0), off["shore_blend"]
+        )
+
+    def test_headroom_fit_scales_a_short_sector_and_leaves_a_tall_one(self):
+
+        settings = {"headroom_reference_height": 2000.0}
+        self.assertAlmostEqual(
+            basin.apply_headroom_fit(800.0, 2000.0, settings), 800.0
+        )
+        self.assertAlmostEqual(
+            basin.apply_headroom_fit(800.0, 3200.0, settings), 800.0
+        )
+        self.assertAlmostEqual(
+            basin.apply_headroom_fit(800.0, 500.0, settings), 200.0
+        )
+        self.assertAlmostEqual(
+            basin.apply_headroom_fit(0.0, 500.0, settings), 0.0
+        )
+        off = {"headroom_reference_height": 0.0}
+        self.assertAlmostEqual(
+            basin.apply_headroom_fit(800.0, 500.0, off), 800.0
+        )
+
     def test_unlinked_wall_height_sits_above_the_interior_plain(self):
 
         cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
@@ -922,6 +1021,10 @@ class ShoreFadeAndRimTests(unittest.TestCase):
                     "basin_rim_fade": 3200,
                     "basin_ceiling_knee": 0.6,
                     "basin_floodplain_depth": 0,
+                    "basin_floodplain_below_flow": 0,
+                    "basin_floodplain_wall_clearance": 0,
+                    "basin_headroom_reference_height": 0,
+                    "basin_shore_blend_spread": 0,
                     "seed": 2,
                 }
             )
