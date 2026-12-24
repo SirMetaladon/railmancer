@@ -175,10 +175,10 @@ def track_entities_to_rebuild(text, include_hidden=False):
     Build Sheds visgroup: it is not mainline, and it is not a line, so it
     does not grow a sector.
 
-    ``include_hidden`` is for the signals tool. That tool reads the track
-    and never writes it back, so a visgroup hidden while the terrain is
-    edited still has to be visible to signalling. The map import leaves
-    the default off.
+    ``include_hidden`` is for the signals tool and the mileposts tool.
+    Those tools read the track and never write it back, so a visgroup
+    hidden while the terrain is edited still has to be visible. The map
+    import leaves the default off.
     """
 
     blocks = vmfparse.parse_blocks(text)
