@@ -1243,18 +1243,33 @@ def _entities(blocks, signals, system=None):
     return entities, brushes
 
 
+def _signal_bodygroups(model):
+
+    # Searchlight bodygroup 1 is the lamp. "0" is the dark default and keeps
+    # TrakPak from calling SetBodygroup with nil. The two-lamp dwarf uses
+    # both lamp bodygroups. Colorlights still take "0 1": color off, and the
+    # old Vader-guard bodygroup on.
+    text = str(model or "")
+    if "dwarf_searchlight_2x" in text:
+        return "0 0"
+    if "searchlight" in text:
+        return "0"
+    return "0 1"
+
+
 def _head_entity(head):
 
     yaw = _angle(head["yaw"])
     cs = head["cs_pos"]
+    model = head.get("mdl") or SIGNAL_MODEL
     entity = {
         "classname": "tp3_signal_master",
         "targetname": head["name"],
         "pos": head["pos"],
         "ang": (0, yaw, 0),
-        "mdl": head.get("mdl") or SIGNAL_MODEL,
+        "mdl": model,
         "skin": 0,
-        "bodygroups": ("" if "searchlight" in str(head.get("mdl") or "") else "0 1"),
+        "bodygroups": _signal_bodygroups(model),
         "sysname": head.get("sysname") or SYSTEM_NAME,
         "sigtype": head.get("sigtype")
         or (DWARF_SIGNAL_TYPE if head.get("dwarf") else SIGNAL_TYPE),
@@ -1288,7 +1303,7 @@ def _slave_entity(slave, group_key):
         "ang": (0, _angle(slave["yaw"]), 0),
         "mdl": SIGNAL_MODEL,
         "skin": 0,
-        "bodygroups": "",
+        "bodygroups": _signal_bodygroups(SIGNAL_MODEL),
         "visgroup": vmfpy.VISGROUP_SIGNALS,
         "group_key": group_key,
     }
@@ -3792,7 +3807,7 @@ def _assign_head_counts(blocks, heads):
         if block is None:
             head["head_count"] = 1
             continue
-        # Count signals from the interlocking behind this approach.
+        # Count signals to the interlocking this train is approaching.
         away = _signals_from_interlocking(block, head["stand"][1], named, by_block_end)
         if away <= 0:
             head["head_count"] = 3
@@ -3804,10 +3819,25 @@ def _assign_head_counts(blocks, heads):
 
 def _signals_from_interlocking(block, end_index, named, by_block_end):
 
-    # Walk backward through split joints until an interlocking or joint home.
+    # The intermediate stands on a split and faces the approaching train, so
+    # the block it is listed on lies behind that train. Cross the split and
+    # walk the blocks ahead until an interlocking or joint home.
+    key = block["ends"][end_index].get("key")
+    current = None
+    current_end = None
+    for candidate in named.values():
+        if candidate is block:
+            continue
+        for ei, end in enumerate(candidate["ends"]):
+            if end.get("key") == key:
+                current = candidate
+                current_end = ei
+                break
+        if current is not None:
+            break
+    if current is None:
+        return 2
     seen = set()
-    current = block
-    current_end = end_index
     away = 0
     while current is not None and id(current) not in seen:
         seen.add(id(current))
