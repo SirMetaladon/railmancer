@@ -1,8 +1,7 @@
-"""Stage and stopwatch share one timestamp.
+"""One timed line per operation.
 
-A step that used to print a start line, a stopwatch line, and a done
-line now prints the interval once. Vectors, timers, and progress lines
-follow the compile-log format.
+A stage prints a single hh:mm:ss.ss line. A redirected log does not
+repeat progress updates. Detail blocks and warnings follow that line.
 """
 
 import io
@@ -37,6 +36,7 @@ class LogOutputTests(unittest.TestCase):
         tools.last_click.clear()
         tools._stages.clear()
         tools._progress_live = 0
+        tools._live_width = 0
         self.clock = _Clock()
         self._time = patch("railmancer.tools.time.time", self.clock)
         self._perf = patch("railmancer.tools.time.perf_counter", self.clock)
@@ -55,8 +55,9 @@ class LogOutputTests(unittest.TestCase):
         tools.last_click.update(self._clicks)
         tools._stages.clear()
         tools._progress_live = 0
+        tools._live_width = 0
 
-    def test_stage_and_stopwatch_share_one_line(self):
+    def test_stage_prints_one_timed_line(self):
 
         tools.stopwatch_click("submodule")
         with tools.stage("Fitting sectors"):
@@ -64,46 +65,24 @@ class LogOutputTests(unittest.TestCase):
             tools.stopwatch_click("submodule", "Sectors fitted")
         self.assertEqual(
             self.buf.getvalue(),
-            "Fitting sectors...\nSectors fitted (00:00:01.25)\n",
+            "Fitting sectors (00:00:01.25)\n",
         )
-        self.assertNotIn("...done", self.buf.getvalue())
-        self.assertNotIn("Fitting sectors:", self.buf.getvalue())
 
-    def test_body_text_keeps_the_blurb_and_drops_the_done_line(self):
+    def test_detail_block_follows_the_timed_line(self):
 
-        tools.stopwatch_click("submodule")
         with tools.stage("Importing the VMF"):
             print("Imported map.vmf, 3 entities.")
+            print("No track-processing support for bridge.mdl")
             self.clock.advance(0.5)
-            tools.stopwatch_click("submodule", "Import complete")
         self.assertEqual(
             self.buf.getvalue(),
-            "Importing the VMF...\n"
+            "Importing the VMF (00:00:00.50)\n"
             "Imported map.vmf, 3 entities.\n"
-            "Import complete (00:00:00.50)\n",
+            "No track-processing support for bridge.mdl\n",
         )
 
-    def test_matching_timestamps_print_once(self):
+    def test_stage_time_is_the_stage_clock(self):
 
-        tools.stopwatch_click("submodule")
-        tools.stopwatch_click("trackhammer")
-        with tools.stage("Generating the mainline"):
-            self.clock.advance(45)
-            tools.stopwatch_click("trackhammer", "12, 3.2")
-            tools.stopwatch_click("submodule", "Track path complete")
-            self.clock.advance(1)
-            tools.stopwatch_click("submodule", "Pathfinder data written")
-        self.assertEqual(
-            self.buf.getvalue(),
-            "Generating the mainline...\n"
-            "12, 3.2 and Track path complete and Pathfinder data written "
-            "(00:00:46.00)\n",
-        )
-
-    def test_a_wider_stopwatch_keeps_the_stage_time(self):
-
-        # The click started before the stage, so its interval is not the
-        # stage's. The closing time is the stage clock, named by the blurb.
         tools.stopwatch_click("submodule")
         self.clock.advance(5)
         with tools.stage("Generating the mainline"):
@@ -111,28 +90,17 @@ class LogOutputTests(unittest.TestCase):
             tools.stopwatch_click("submodule", "Track path complete")
         self.assertEqual(
             self.buf.getvalue(),
-            "Generating the mainline...\n"
-            "Track path complete (00:00:01.00)\n",
+            "Generating the mainline (00:00:01.00)\n",
         )
 
-    def test_fast_silent_stage_still_closes(self):
-
-        with tools.stage("Placing switch stands"):
-            self.clock.advance(0.25)
-        self.assertEqual(
-            self.buf.getvalue(),
-            "Placing switch stands...\nSwitch stands placed (00:00:00.25)\n",
-        )
-
-    def test_silent_stage_closes_with_what_finished(self):
+    def test_silent_stage_is_one_timed_line(self):
 
         with tools.stage("Placing switch stands"):
             self.clock.advance(0.95)
         self.assertEqual(
             self.buf.getvalue(),
-            "Placing switch stands...\nSwitch stands placed (00:00:00.95)\n",
+            "Placing switch stands (00:00:00.95)\n",
         )
-        self.assertNotIn("Done (", self.buf.getvalue())
 
     def test_stopwatch_outside_a_stage_still_prints(self):
 
@@ -144,7 +112,7 @@ class LogOutputTests(unittest.TestCase):
             self.buf.getvalue(), "Railmancer Finished (00:01:30.00)\n"
         )
 
-    def test_nested_stages_do_not_repeat_a_fast_done_line(self):
+    def test_nested_stages_each_print_one_timed_line(self):
 
         with tools.stage("Writing the VMF"):
             with tools.stage("Allocating ids"):
@@ -152,65 +120,38 @@ class LogOutputTests(unittest.TestCase):
             self.clock.advance(0.6)
         self.assertEqual(
             self.buf.getvalue(),
-            "Writing the VMF...\n"
-            "Allocating ids...\n"
-            "Ids allocated (00:00:00.00)\n"
-            "VMF written (00:00:00.60)\n",
+            "Allocating ids (00:00:00.00)\n"
+            "Writing the VMF (00:00:00.60)\n",
         )
 
-    def test_progress_count_stays_and_the_time_is_not_repeated(self):
+    def test_redirected_progress_prints_only_the_final_line(self):
 
-        tools.stopwatch_click("submodule")
-        with tools.stage("Compiling sectors"):
-            bar = tools.progress("Compile", 2)
+        with tools.stage("Contours"):
+            bar = tools.progress("Contours", 2)
             self.clock.advance(5)
             bar(1)
             bar(2)
             bar.finish()
-            self.clock.advance(2)
-            tools.stopwatch_click("submodule", "Brushes ready, no heightmap")
         text = self.buf.getvalue()
-        self.assertIn("Compiling sectors...", text)
-        self.assertIn("Doing Compiling sectors [2/2]", text)
-        self.assertNotIn("compile [", text)
-        self.assertIn("seconds so far", text)
-        self.assertIn("Brushes ready, no heightmap (00:00:07.00)", text)
-        self.assertNotIn("...done", text)
-        self.assertEqual(text.count("00:00:07.00"), 1)
+        self.assertEqual(
+            text,
+            "Cutting Contours [2/2] (00:00:05.00)\n",
+        )
+        self.assertNotIn("Doing", text)
+        self.assertEqual(text.count("\n"), 1)
 
-    def test_quick_progress_adds_no_lines(self):
+    def test_quick_progress_outside_a_stage_prints_one_final_line(self):
 
         bar = tools.progress("Compile", 2)
         bar(1)
         bar(2)
         bar.finish()
-        self.assertEqual(self.buf.getvalue(), "")
-
-    def test_progress_is_a_full_line_when_output_is_not_a_terminal(self):
-
-        bar = tools.progress("Compile", 2)
-        self.clock.advance(5)
-        bar(1)
-        bar(2)
-        bar.finish()
-        text = self.buf.getvalue()
-        self.assertIn("Doing Compile [1/2], 5.00 seconds so far\n", text)
-        self.assertIn("Doing Compile [2/2], 5.00 seconds so far\n", text)
-        self.assertNotIn("\r", text)
-
-    def test_a_substep_progress_label_names_the_stage(self):
-
-        with tools.stage("Virgin terrain"):
-            bar = tools.progress("Merging edges", 2)
-            self.clock.advance(5)
-            bar(2)
-            bar.finish()
-        self.assertIn(
-            "Doing Virgin terrain, merging edges [2/2], 5.00 seconds so far",
+        self.assertEqual(
             self.buf.getvalue(),
+            "Compile [2/2] (00:00:00.00)\n",
         )
 
-    def test_a_failed_stage_ends_the_line_and_restores_stdout(self):
+    def test_a_failed_stage_still_prints_its_timed_line(self):
 
         with self.assertRaises(RuntimeError):
             with tools.stage("Encoding lines"):
@@ -218,7 +159,7 @@ class LogOutputTests(unittest.TestCase):
         self.assertIs(sys.stdout, self.buf)
         self.assertEqual(
             self.buf.getvalue(),
-            "Encoding lines...\nLines encoded (00:00:00.00)\n",
+            "Encoding lines (00:00:00.00)\n",
         )
 
     def test_display_time_is_hours_minutes_seconds(self):
@@ -236,25 +177,14 @@ class LogOutputTests(unittest.TestCase):
         )
         self.assertEqual(tools.format_vector((-3472.0, 15072.4)), "(-3472 15072)")
 
-    def test_heartbeat_waits_for_the_threshold(self):
+    def test_redirected_heartbeat_does_not_add_a_line(self):
 
-        with tools.stage("ABS signalling"):
+        with tools.stage("Signalling ABS"):
             frame = tools._stages[-1]
-            self.clock.advance(4.9)
+            self.clock.advance(5.1)
             tools._heartbeat_tick(frame)
-            self.assertNotIn("seconds so far", self.buf.getvalue())
-            self.clock.advance(0.2)
-            tools._heartbeat_tick(frame)
-        self.assertIn(
-            "Doing ABS signalling, 5.10 seconds so far",
+            self.assertEqual(self.buf.getvalue(), "")
+        self.assertEqual(
             self.buf.getvalue(),
+            "Signalling ABS (00:00:05.10)\n",
         )
-
-    def test_heartbeat_stops_once_stage_details_print(self):
-
-        with tools.stage("Virgin terrain"):
-            frame = tools._stages[-1]
-            print("Basin seeds: 3 wet cells, cell 136.")
-            self.clock.advance(15)
-            tools._heartbeat_tick(frame)
-        self.assertNotIn("seconds so far", self.buf.getvalue())

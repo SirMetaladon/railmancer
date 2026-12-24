@@ -409,7 +409,7 @@ On: each uncapped open end gets the angled end piece for the last rail direction
 
 5 seconds.
 
-A countable step shows its progress bar only after it has been running this long, so a step that finishes sooner adds no progress lines. A stage with no countable progress bar prints `Doing <stage>, N seconds so far` once it has been running this long. The same line then repeats on the heartbeat interval. A stage that already has a progress bar does not also heartbeat. 0 starts both immediately.
+On a terminal, a stage updates its own timed line in place once it has been running this long, and a countable step shows `[done/total]` on that same line. A redirected log prints only the final timed line. 0 starts the live update immediately.
 
 `cfg.py` clamps it to a float from 0 to 3600. Default if missing: 5.
 
@@ -419,7 +419,7 @@ Up: a long silent stage stays quiet longer. Down: the log says sooner that the s
 
 5 seconds.
 
-How often a silent stage repeats its heartbeat line after the first one. Once a countable loop has been running long enough to show a bar, the bar updates a few times a second on a terminal and about once a second in a redirected log.
+How often a terminal rewrites the live operation line after the first update. A redirected log does not print those intermediate updates.
 
 `cfg.py` clamps it to a float from 0.1 to 3600. Default if missing: 5.
 
