@@ -481,6 +481,12 @@ Mast offset from the track centerline, perpendicular to the local tangent. Defau
 
 Dwarf offset from the track centerline. Default if missing: 96.
 
+### `cror_dwarf_vertical_offset_from_track_centerline`
+
+12 Hammer units.
+
+Dwarf offset from the track centerline vertically. Default if missing: 10.
+
 ### `cror_signal_clearance_margin_of_error`
 
 15 Hammer units.

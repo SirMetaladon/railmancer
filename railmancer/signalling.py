@@ -69,13 +69,13 @@ TOE_SIDE_DISTANCE = 768.0
 PLAIN_JOINT_DISTANCE = 64.0
 MAST_LATERAL = 192.0
 DWARF_LATERAL = 96.0
+DWARF_VERTICAL = 10.0
 CLEARANCE_MARGIN = 15.0
 SEARCH_STEP = 64.0
 SEARCH_BUDGET = 1536.0
 SPLIT_BLOCK_MILES = 0.6
 SPLIT_SEARCH_MILES = 0.1
 MAST_VERTICAL_OFFSET = 16.0
-DWARF_VERTICAL_OFFSET = 8.0
 BRACKET_ABOVE_GROUND = 320.0
 HEAD_Z_FROM_GROUND = (328.0, 272.0, 216.0)
 GROUND_BELOW_TRACK = -35.0
@@ -105,9 +105,7 @@ ASPECT_LUNAR = "Lunar"
 ASPECT_RED = "Red"
 
 SIGNAL_MODEL = "models/trakpak3_us/signals/searchlight/searchlight.mdl"
-SNAGROAR_DWARF_MODEL = (
-    "models/trakpak3_us/signals/searchlight/dwarf_searchlight_2x.mdl"
-)
+SNAGROAR_DWARF_MODEL = "models/trakpak3_us/signals/searchlight/dwarf_searchlight_2x.mdl"
 MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_24ft.mdl"
 BRACKET_SINGLE = "models/trakpak3_us/signals/generic/bracket_1_single.mdl"
 BRACKET_DOUBLE = "models/trakpak3_us/signals/generic/bracket_1_double.mdl"
@@ -170,9 +168,7 @@ def aspect(occupied, speed, next_aspect):
 
 def feeler_length():
 
-    return _setting(
-        "signal_feeler_length_onto_dark_track_beyond_mast", FEELER_LENGTH
-    )
+    return _setting("signal_feeler_length_onto_dark_track_beyond_mast", FEELER_LENGTH)
 
 
 def min_block_length():
@@ -211,16 +207,17 @@ def plain_joint_distance():
 
 def mast_lateral():
 
-    return _setting(
-        "cror_signal_lateral_distance_from_track_centerline", MAST_LATERAL
-    )
+    return _setting("cror_signal_lateral_distance_from_track_centerline", MAST_LATERAL)
 
 
 def dwarf_lateral():
 
-    return _setting(
-        "cror_dwarf_lateral_distance_from_track_centerline", DWARF_LATERAL
-    )
+    return _setting("cror_dwarf_lateral_distance_from_track_centerline", DWARF_LATERAL)
+
+
+def dwarf_vertical():
+
+    return _setting("cror_dwarf_vertical_offset_from_track_centerline", DWARF_VERTICAL)
 
 
 def clearance_margin():
@@ -1185,11 +1182,7 @@ def _head_entity(head):
         "ang": (0, yaw, 0),
         "mdl": head.get("mdl") or SIGNAL_MODEL,
         "skin": 0,
-        "bodygroups": (
-            ""
-            if "searchlight" in str(head.get("mdl") or "")
-            else "0 1"
-        ),
+        "bodygroups": ("" if "searchlight" in str(head.get("mdl") or "") else "0 1"),
         "sysname": head.get("sysname") or SYSTEM_NAME,
         "sigtype": head.get("sigtype")
         or (DWARF_SIGNAL_TYPE if head.get("dwarf") else SIGNAL_TYPE),
@@ -2757,9 +2750,7 @@ def _plant_heads(pieces, blocks, group, feelers):
         else:
             guide = [
                 pos,
-                _point_from(
-                    pos, face, legs_side_distance() + search_budget()
-                ),
+                _point_from(pos, face, legs_side_distance() + search_budget()),
             ]
         described.append(
             {
@@ -3324,7 +3315,11 @@ def _approach_spline(pieces, head):
     guide = list(head.get("guide") or [])
     if isinstance(entrance, tuple) and entrance and entrance[0] == "jn":
         return guide, plain_joint_distance(), 0.0
-    if isinstance(entrance, tuple) and len(entrance) >= 2 and isinstance(entrance[0], int):
+    if (
+        isinstance(entrance, tuple)
+        and len(entrance) >= 2
+        and isinstance(entrance[0], int)
+    ):
         index, leg = entrance[0], entrance[1]
         piece = pieces[index]
         if piece.get("switch") and leg in (1, 2):
@@ -3344,7 +3339,9 @@ def _station_pose(spline, distance, face):
             return pose
         last = spline[-1]
         prev = spline[-2]
-        tangent = _unit((last[0] - prev[0], last[1] - prev[1])) or (_unit(face) or (1.0, 0.0))
+        tangent = _unit((last[0] - prev[0], last[1] - prev[1])) or (
+            _unit(face) or (1.0, 0.0)
+        )
         return last, tangent
     origin = spline[0] if spline else (0.0, 0.0, 0.0)
     return _point_from(origin, face, distance), (_unit(face) or (1.0, 0.0))
@@ -3478,7 +3475,9 @@ def _best_cut(points, even, window):
         if best_change is None or change < best_change - 1e-9:
             best_change = change
             best = distance
-        elif abs(change - best_change) <= 1e-9 and abs(distance - even) < abs(best - even):
+        elif abs(change - best_change) <= 1e-9 and abs(distance - even) < abs(
+            best - even
+        ):
             best = distance
         distance += 16.0
     return best
@@ -3489,7 +3488,9 @@ def _slice_polyline(points, start, finish):
     length = _polyline_length(points)
     start = min(max(start, 0.0), length)
     finish = min(max(finish, start), length)
-    trimmed, _used = _drop_prefix(points, start) if start > 1e-6 else (list(points), 0.0)
+    trimmed, _used = (
+        _drop_prefix(points, start) if start > 1e-6 else (list(points), 0.0)
+    )
     if finish < length - 1e-6:
         keep = finish - start
         trimmed, _used = _prefix(trimmed, keep)
@@ -3786,7 +3787,9 @@ def _choose_mast_spot(guide, face, segments, miss=None, placed=None, owners=None
     return spot["xy"], spot["aim"], spot["dist"]
 
 
-def _choose_mast_spot_legacy(guide, face, segments, miss=None, placed=None, owners=None):
+def _choose_mast_spot_legacy(
+    guide, face, segments, miss=None, placed=None, owners=None
+):
 
     # Right side (side -1), near to far, before any left-side station.
     # A pushed-back right spot therefore beats a nearer left spot.
@@ -3937,7 +3940,7 @@ def _apply_dwarf(group, origin, face, rail_z):
     ox = _snap_component(origin[0])
     oy = _snap_component(origin[1])
     ground = _ground_z(rail_z)
-    dwarf_z = ground + DWARF_VERTICAL_OFFSET
+    dwarf_z = ground + dwarf_vertical()
     model = SNAGROAR_DWARF_MODEL if _is_snagroar() else DWARF_MODEL
     for head in group:
         head["dwarf"] = True
@@ -3996,9 +3999,7 @@ def _apply_mast(group, mast_xy, aim, dist, rail_z, guide):
     return mx, my
 
 
-def _place_interlocking_group(
-    group, segments, owners=None, warnings=None, pieces=None
-):
+def _place_interlocking_group(group, segments, owners=None, warnings=None, pieces=None):
 
     del owners
     if warnings is None:

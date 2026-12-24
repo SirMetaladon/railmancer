@@ -565,7 +565,7 @@ def main():
     # rewrites rises; consolidate_inplace rebuilds lines.Beziers from the props
     # so switch stands, heightmaps, and sectors see the regraded profile.
     with tools.stage("Consolidating straights"):
-        consolidate_straights.consolidate_inplace(smooth_grade=True)
+        consolidate_straights.consolidate_inplace(smooth_grade=False)
 
     # Needs the laid or imported props, after straights are merged. Leaves a
     # matching track end and car stop on each open end that has no track end
