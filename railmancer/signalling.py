@@ -3433,7 +3433,7 @@ def _attempt_origin(attempt):
     if attempt.get("kind") == "mast":
         zed = ground + mast_vertical_offset()
     else:
-        zed = ground + DWARF_VERTICAL_OFFSET
+        zed = ground + dwarf_vertical()
     xy = attempt["xy"]
     return (xy[0], xy[1], zed)
 
