@@ -127,6 +127,8 @@ _KEEP_STARTS = (
     "Capped ",
     "Track library:",
     "Imported ",
+    "ABS signalling:",
+    "Signal Attempts:",
     "Basin seeds:",
     "Basin round ",
     "Wall clearance",
