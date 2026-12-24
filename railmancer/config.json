@@ -35,7 +35,6 @@
   "prop_group_subdivisions": 2,
   "build_sheds_enabled": true,
   "abs_signalling_enabled": true,
-  "write_a_blank_vmf_containing_only_the_generated_signals": false,
   "cap_open_track_ends_enabled": true,
   "console_log_progress_heartbeat_after_seconds": 5,
   "console_log_progress_heartbeat_interval_seconds": 5,

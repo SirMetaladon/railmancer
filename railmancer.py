@@ -565,26 +565,15 @@ def main():
     # Merge collinear straights before anything samples the rail. Smooth grade
     # rewrites rises; consolidate_inplace rebuilds lines.Beziers from the props
     # so switch stands, heightmaps, and sectors see the regraded profile.
-    # The signals-only blank write leaves the imported pieces as they are, so
-    # the signals match the track already in the main map.
-    signals_only = cfg.signals_only_blank_vmf()
     with tools.stage("Consolidating straights"):
-        if signals_only:
-            # Import draws curves with no owner. Signalling looks each
-            # piece up by owner, and the usual consolidate pass is what
-            # redraws those curves from the props. Rebuild without merging
-            # so the blank write still sees the track already in the map.
-            consolidate_straights.rebuild_track_lines()
-        else:
-            consolidate_straights.consolidate_inplace(smooth_grade=False)
+        consolidate_straights.consolidate_inplace(smooth_grade=False)
 
     # Needs the laid or imported props, after straights are merged. Leaves a
     # matching track end and car stop on each open end that has no track end
     # piece. The 128-unit ends are sampled with the rest of the rail. Off
     # when cap_open_track_ends_enabled is false. Safe to skip.
     with tools.stage("Capping open track ends"):
-        if not signals_only:
-            trackends.cap_open_ends()
+        trackends.cap_open_ends()
 
     # Needs the curves. Leaves sampled_points. Sectors, stands, and the height field read it.
     # Generate KDTree for distance to this line; speeds up later processes compared to doing it manually
@@ -596,46 +585,23 @@ def main():
     # sample so the stand pass can pick a side. Leaves uncollapsed mileposts.
     # A generated mainline already placed its own. Safe to skip.
     with tools.stage("Placing imported mileposts"):
-        if not signals_only:
-            milepost_path.place()
+        milepost_path.place()
 
     # Needs the track sample. Leaves one stand, milepost, or warp where a pair was. Skipping drops those pairs at write.
     # Scan all entities for switch stands, determine which side of them is less blocked, place accordingly.
     # Before staged ground hints are inserted: the stand pass measures track only.
     with tools.stage("Placing switch stands"):
-        if not signals_only:
-            sectors.collapse_quantum_switchstands()
+        sectors.collapse_quantum_switchstands()
 
     # The lua files are named for this VMF, which is the map Trakpak3 loads.
     # abs_data_dir can send them somewhere else; empty keeps them beside it.
-    # Signals copied into the main map are compiled under that map's name,
-    # so the blank-write mode names the lua for the input VMF stem.
     output_vmf = f"railmancer_{random.randint(500, 599)}.vmf"
     # Needs the props and the track library. Leaves signal entities and the lua files. Safe to comment out.
     # Blocks, signals, and the three Trakpak3 lua files. Off when
     # abs_signalling_enabled is false.
     with tools.stage("ABS signalling"):
         map_name = output_vmf[:-4]
-        if signals_only and vmf_input_path:
-            map_name = os.path.splitext(os.path.basename(vmf_input_path))[0]
         signalling.apply(map_name)
-
-    # Input stays loaded through signalling so the signaled visgroups can
-    # be read. The write is then a fresh file of the signal entities only.
-    if signals_only:
-        output_path = os.path.join(output_dir, output_vmf)
-        with tools.stage("Writing the VMF"):
-            vmfpy.prepare_signals_only_blank_vmf()
-            wrote = vmfpy.write_to_vmf(output_vmf)
-        started = tools.last_click.get("total")
-        tools.stopwatch_click("total", "Railmancer Finished")
-        finished = 0.0 if started is None else time.time() - started
-        print(
-            f"summary: {'wrote' if wrote else 'did not write'} {output_path}; "
-            f"{track.library_source or 'no track library'} "
-            f"({tools.display_time(finished)})"
-        )
-        return
 
     # Needs staged ground hints. Leaves them on the track sample. Safe to skip.
     # takes staged building foundation points and makes them ignore sector creation while still being a part of sectors

@@ -17,7 +17,7 @@ def get_lever():
     return f"switch_{lever_id_incrementor}"
 
 
-def add_entity_to_new_map(Entity, Data, lever=None):
+def add_entity_to_new_map(Entity, Data):
 
     Pos = Entity["pos"]
 
@@ -34,13 +34,7 @@ def add_entity_to_new_map(Entity, Data, lever=None):
 
     else:
 
-        # A normal run rewrites the switches, so a fresh lever name is fine.
-        # Signals copied back into the main map have to name the levers that
-        # map already has, so this mode keeps the file's own lever.
-        if cfg.signals_only_blank_vmf() and lever:
-            lever_id = str(lever)
-        else:
-            lever_id = get_lever()
+        lever_id = get_lever()
         Entity["lever"] = lever_id
         Entity["classname"] = "tp3_switch"
 
@@ -83,7 +77,7 @@ def reprocess_raw_data(raw_ents):
 
         if Data:
 
-            add_entity_to_new_map(Entity, Data, raw_ent.get("lever"))
+            add_entity_to_new_map(Entity, Data)
         rebuilding(index)
     rebuilding.finish()
 
@@ -170,7 +164,7 @@ def fill_convex_polygon_3d(vertices, spacing):
     return filled_points
 
 
-def track_entities_to_rebuild(text):
+def track_entities_to_rebuild(text, include_hidden=False):
     """Trakpak entities this import will replace with rebuilt copies.
 
     The block parser supplies the entity. Hidden track is left out, so its
@@ -180,6 +174,11 @@ def track_entities_to_rebuild(text):
     (bumpers, unknown families) stays in the file. So does a prop in the
     Build Sheds visgroup: it is not mainline, and it is not a line, so it
     does not grow a sector.
+
+    ``include_hidden`` is for the signals tool. That tool reads the track
+    and never writes it back, so a visgroup hidden while the terrain is
+    edited still has to be visible to signalling. The map import leaves
+    the default off.
     """
 
     blocks = vmfparse.parse_blocks(text)
@@ -194,7 +193,7 @@ def track_entities_to_rebuild(text):
             continue
         block_text = text[block.start : block.close_brace + 1]
         keys = vmfparse.read_keys(block_text)
-        if vmfparse.entity_is_hidden(blocks, index, keys):
+        if not include_hidden and vmfparse.entity_is_hidden(blocks, index, keys):
             continue
         if shed_ids and set(keys.get("visgroupids") or []) & shed_ids:
             continue
@@ -216,6 +215,7 @@ def track_entities_to_rebuild(text):
                 "classname": keys.get("classname"),
                 "lever": keys.get("lever"),
                 "visgroupids": list(keys.get("visgroupids") or []),
+                "hidden": vmfparse.entity_is_hidden(blocks, index, keys),
                 "data": data,
                 "span": (start, block.close_brace + 1),
                 "raw": block_text,

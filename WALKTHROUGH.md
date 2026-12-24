@@ -44,7 +44,7 @@ While Trackhammer is searching, press **F8** or use the Halt (F8) button on the 
 
 Starts, the run list, and `Warps` are plain Python next to `generate_mainline`. `HammerRollbacks` and `HammerCandidates` are the old search variations. `[0]` and `[12]` is the normal search. Add numbers to try more pairs; each pair runs, and the last result is the one written. The 3500-unit block standoff stays in `config.json`.
 
-`switchstands.py` is the same kind of script for the stand pass only.
+`switchstands.py` is the same kind of script for the stand pass only. `signals.py` is the signals pass on its own: it prompts for a VMF and a compiled map name, then writes a blank VMF of the signals.
 
 ## Switching stages on and off
 
@@ -63,8 +63,6 @@ Each stage is one call inside `main`. Comment the call to skip it. The line abov
 - contours (shells still compile, without displacements)
 - scattering
 - sheds
-
-To regenerate signals for a finished map, set `write_a_blank_vmf_containing_only_the_generated_signals` true in `config.json`, point `vmf_input` at that map, and run `railmancer.py`. The write is a blank VMF of the signal entities. The input file is left unchanged. Leave the key false for a normal run.
 
 Skipping the track library, the hammer prepare step, encoding lines, or fitting sectors changes what the later stages can see. The prepare step is what keeps new track off track already in the VMF. Encoding lines is what sectors and the height field sample. The hammer's own prepare also samples the imported curves; the later encode is the one that includes the new mainline.
 
@@ -103,6 +101,7 @@ Skipping the track library, the hammer prepare step, encoding lines, or fitting 
 ### Standalone tools
 
 - `switchstands.py` — import a VMF, place switch stands, write `switchstands_output.vmf`. Use this when you only want stands.
+- `signals.py` — read an existing VMF and write a blank VMF of the signals only. `python3 signals.py` prompts for the input path and the compiled map name. Track hidden in Hammer is read. The input file is not modified.
 - `check_track_vmf.py path/to/map.vmf` — every track end should meet another end. Use it after a hand edit or a consolidate.
 - `check_wall_clearance.py path/to/map.vmf` — fit and link that file and print centerline distance to the nearest wall. It does not lay a mainline.
 - `tools/render_terrain.py` — pictures of a finished VMF's ground. Use it to look at a map without opening Hammer. `python3 tools/render_terrain.py map.vmf --out renders/`

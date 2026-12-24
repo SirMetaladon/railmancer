@@ -186,11 +186,6 @@ def initialize(path: str):
     CFG["build_sheds_enabled"] = _flag(CFG.get("build_sheds_enabled", True), True)
     # ABS files and signal entities. False leaves the map as it was.
     CFG["abs_signalling_enabled"] = _flag(CFG.get("abs_signalling_enabled", True), True)
-    # Blank VMF of the generated signals only. False keeps the normal write.
-    CFG["write_a_blank_vmf_containing_only_the_generated_signals"] = _flag(
-        CFG.get("write_a_blank_vmf_containing_only_the_generated_signals", False),
-        False,
-    )
     # Frogs at every signal-placement candidate. False leaves the map without them.
     CFG["place_frog_markers_at_every_signal_placement_attempt"] = _flag(
         CFG.get("place_frog_markers_at_every_signal_placement_attempt", True), True
@@ -325,13 +320,3 @@ def _grid_int(config, key, default):
 def get(path):
 
     return CFG[path]
-
-
-def signals_only_blank_vmf():
-    """True when the run should write a blank VMF of the generated signals."""
-
-    if not isinstance(CFG, dict):
-        return False
-    return bool(
-        CFG.get("write_a_blank_vmf_containing_only_the_generated_signals", False)
-    )

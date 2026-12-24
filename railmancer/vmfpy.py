@@ -984,8 +984,8 @@ _TERRAIN_BRUSH_KINDS = ("wall", "floor", "ceiling", "displacement", "viscluster"
 # fresh file", which is also what an empty import path selects.
 base_map = None
 # When set, assemble writes a fresh VMF and resolve_visgroup uses these
-# ids. The signals-only blank write fills this from the input map, then
-# drops the base map so the input text is not spliced.
+# ids. The signals tool fills this from the input map, then drops the
+# base map so the input text is not spliced.
 _blank_vis_ids = None
 
 
@@ -1734,12 +1734,12 @@ def _paste_visgroup_id(text, name, next_id):
     return chosen, next_id + 1
 
 
-def prepare_signals_only_blank_vmf():
+def prepare_blank_signal_vmf():
     """Keep the generated signals and write them as a fresh VMF.
 
     Signalling has already read the input's ``signaled`` and
-    ``interlocking`` visgroups. The imported track stays out of the
-    blank file. Visgroup ids match the input when that map already has
+    ``interlocking`` visgroups. Imported track stays out of the blank
+    file. Visgroup ids match the input when that map already has
     ``Signals`` or ``Signal Attempts``; otherwise they sit above the
     input's highest visgroup id so a paste does not land on another group.
     """

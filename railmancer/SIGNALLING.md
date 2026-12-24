@@ -114,7 +114,7 @@ Lua files are named for the output VMF:
 - `lua/trakpak3/pathconfig/<map>.lua`
 - `lua/trakpak3/signalsystems/<map>/<sysname>.lua`
 
-When `write_a_blank_vmf_containing_only_the_generated_signals` is true, the lua files are named for the input VMF stem instead, and the written VMF is a blank file of the signal entities. Copy those entities into the main map. TrakPak loads lua for the compiled map name.
+TrakPak loads those files with `game.GetMap()`, the compiled BSP name without the extension. `signals.py` asks for that name and writes the lua under it. The blank VMF it writes holds only the signal entities, so they can be copied into the map that will be compiled under that name.
 
 Signal entities go in the Signals visgroup. The next import drops that group, so a rerun replaces them.
 
