@@ -14,9 +14,13 @@ rise still comes from unlinked walls only.
 
 Valley noise is added on wet and dry cells, in height units around the water
 level, and is sampled at the sector floor so two layers do not share a bed.
-Low-flow cells then drop by basin_floodplain_depth, so creek beds and
-meadows sit below the rail while high-flow ridges keep the old water
-line. Cut-and-fill runs after this and is not part of apply().
+The lowest-flow cells then drop by basin_floodplain_depth, so creek beds
+sit below the rail while ordinary low country stays near the rail and
+high-flow ridges keep the old water line. The drop fades out before an
+unlinked wall, so a low valley does not open the scene edge. Short
+sectors scale the hillside to the headroom before the ceiling knee, so
+the knee is a safety ease and not the shape of the ground. Cut-and-fill
+runs after this and is not part of apply().
 
 last_debug is a short summary from the latest apply(). The grids themselves
 stay on the sectors. It is not part of the map.
@@ -157,6 +161,11 @@ def resolve_settings(terrain_block):
         ),
         "water_blur": _number(terrain_block, "basin_water_blur", 1.5, 0, 32),
         "shore_blend": _number(terrain_block, "basin_shore_blend", 320, 1, 8192),
+        # 0 keeps one blend everywhere. Above 0, the slope field lengthens
+        # the fade on gentle ground and shortens it on steep ground.
+        "shore_blend_spread": _number(
+            terrain_block, "basin_shore_blend_spread", 0.0, 0, 0.9
+        ),
         "slope_min_deg": slope_min,
         "slope_max_deg": slope_max,
         "slope_run": _number(terrain_block, "basin_slope_run", 1280, 1, 65536),
@@ -176,6 +185,21 @@ def resolve_settings(terrain_block):
         # unlinked walls keep that water and still climb above the rail.
         "floodplain_depth": _number(
             terrain_block, "basin_floodplain_depth", 0.0, 0, 4096
+        ),
+        # Flow at or below this takes the full floodplain drop. 0 keeps the
+        # old rule, where the drop follows basin_low_flow_flat.
+        "floodplain_below_flow": _number(
+            terrain_block, "basin_floodplain_below_flow", 0.0, 0, 8
+        ),
+        # Floodplain drop is gone on an unlinked wall and full again at this
+        # distance. 0 leaves the drop on every low-flow cell.
+        "floodplain_wall_clearance": _number(
+            terrain_block, "basin_floodplain_wall_clearance", 0.0, 0, 65536
+        ),
+        # Extra height that maps onto this much headroom. A shorter sector
+        # scales the hillside down by headroom / this. 0 leaves extra alone.
+        "headroom_reference_height": _number(
+            terrain_block, "basin_headroom_reference_height", 0.0, 0, 65536
         ),
         # Perimeter lift. 0 height or 0 fade leaves the rim off.
         "rim_height": _number(terrain_block, "basin_rim_height", 0.0, 0, 65536),
@@ -390,17 +414,67 @@ def apply_low_country_mask(extra, flow, settings):
     return extra
 
 
-def apply_floodplain_depth(water, flow, settings):
+def floodplain_weight(flow, settings):
 
-    # Low-flow creek beds, meadows, and river flats drop below the
-    # rail-following water line. High-flow ridges keep that line, so the
-    # hillside still starts near the rail and climbs. The same two flow
-    # thresholds as the flat-pool mask decide how far a cell drops.
+    # Full drop at or below the floodplain flow, none at or above the
+    # flat-pool threshold, straight blend between. Ordinary low country
+    # can then sit near the rail, and only the lowest pockets drop.
+    # A missing or 0 floodplain flow keeps the older rule: the same
+    # weight as the flat-pool mask.
+    below = float(settings.get("floodplain_below_flow", 0.0))
+    flat = float(settings.get("low_flow_flat", 0.0))
+    hill = float(settings.get("low_flow_hill", 0.0))
+    if below <= 0.0 or not (hill > flat and flat > below):
+        return low_country_weight(flow, settings)
+    return min(max((flat - float(flow)) / (flat - below), 0.0), 1.0)
+
+
+def floodplain_wall_weight(edge_dist, settings):
+
+    # 1 inland, 0 on an unlinked wall. A missing clearance, or a cell with
+    # no wall, leaves the drop unchanged.
+    clearance = float(settings.get("floodplain_wall_clearance", 0.0))
+    if clearance <= 0.0 or edge_dist is None:
+        return 1.0
+    try:
+        dist = float(edge_dist)
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(dist):
+        return 1.0
+    return min(max(dist / clearance, 0.0), 1.0)
+
+
+def apply_floodplain_depth(water, flow, settings, edge_dist=None):
+
+    # Lowest-flow creek beds drop below the rail-following water line.
+    # Ordinary low country can stay a plain near the rail. High-flow
+    # ridges keep the old line, so the hillside still starts near the
+    # rail and climbs. The drop fades out toward an unlinked wall.
     water = float(water)
     depth = float(settings.get("floodplain_depth", 0.0))
     if depth <= 0.0:
         return water
-    return water - depth * low_country_weight(flow, settings)
+    drop = depth * floodplain_weight(flow, settings)
+    drop *= floodplain_wall_weight(edge_dist, settings)
+    return water - drop
+
+
+def apply_headroom_fit(extra, headroom, settings):
+
+    # A short sector cannot hold the same world-unit hills as a tall one.
+    # Scale the hillside so the same shape uses the short sector's height,
+    # and leave a tall sector unchanged. The rim is added after this, so
+    # the scene edge still climbs. 0 reference, or headroom already at
+    # least the reference, is a no-op.
+    extra = float(extra)
+    headroom = float(headroom)
+    reference = float(settings.get("headroom_reference_height", 0.0))
+    if reference <= 0.0 or headroom <= 0.0 or extra <= 0.0:
+        return extra
+    if headroom >= reference:
+        return extra
+    return extra * (headroom / reference)
 
 
 def apply_ceiling_knee(extra, headroom, settings):
@@ -420,11 +494,24 @@ def apply_ceiling_knee(extra, headroom, settings):
     return knee_h + rem * (1.0 - math.exp(-(extra - knee_h) / rem))
 
 
-def shore_fade(distance, settings):
+def shore_blend_distance(settings, slope_unit=0.5):
 
-    # 0 on the shore. Climbs toward 1 over basin_shore_blend. A blend of 0
-    # turns the fade off past the shore, matching the old hill term.
+    # The shipped blend, stretched on gentle ground and shortened on steep
+    # ground. Spread 0, or a missing slope, leaves the blend unchanged.
     blend = float(settings["shore_blend"])
+    spread = float(settings.get("shore_blend_spread", 0.0))
+    if spread <= 0.0 or blend <= 0.0:
+        return blend
+    unit = min(max(float(slope_unit), 0.0), 1.0)
+    stretched = blend * (1.0 + spread * (1.0 - 2.0 * unit))
+    return max(stretched, 1.0)
+
+
+def shore_fade(distance, settings, slope_unit=0.5):
+
+    # 0 on the shore. Climbs toward 1 over the local shore blend. A blend
+    # of 0 turns the fade off past the shore, matching the old hill term.
+    blend = shore_blend_distance(settings, slope_unit)
     if distance <= 0.0 or blend <= 0.0:
         return 0.0 if distance <= 0.0 else 1.0
     return 1.0 - math.exp(-float(distance) / blend)
@@ -455,7 +542,7 @@ def _dry_extra(distance, flow, slope_unit, settings, edge_dist=None):
     # low-country mask still runs on that extra. The rim is added after
     # the mask so a low-flow wall is not flattened, then the ceiling knee
     # in _write_heights eases the sum.
-    fade = shore_fade(distance, settings)
+    fade = shore_fade(distance, settings, slope_unit)
     rise = rise_from_shore(distance, slope_unit, settings) * fade
     extra = rise + fade * float(flow) * settings["flow_height"]
     extra = apply_low_country_mask(extra, flow, settings)
@@ -917,15 +1004,17 @@ def _write_heights(terrain_block, settings):
             for y in range(span):
                 flow = sector["grid"][_FLOW][x][y][0]
                 water = sector["grid"][_WATER][x][y][0] + offset
-                water = apply_floodplain_depth(water, flow, settings)
+                edge_dist = float(edge[y, x])
+                water = apply_floodplain_depth(water, flow, settings, edge_dist)
                 extra = _dry_extra(
                     sector["grid"][_SHORE][x][y][0],
                     flow,
                     sector["grid"][_SLOPE][x][y][0],
                     settings,
-                    float(edge[y, x]),
                 )
                 lo, hi = heightmap._node_limits(sector, x, y, terrain_block)
+                extra = apply_headroom_fit(extra, hi - water, settings)
+                extra += rim_lift(edge_dist, settings)
                 extra = apply_ceiling_knee(extra, hi - water, settings)
                 wetness = sector["grid"][_WETNESS][x][y][0]
                 dry = 1.0 - min(max(float(wetness), 0.0), 1.0)
