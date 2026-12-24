@@ -522,9 +522,7 @@ def measure_wall_clearance(curves=None, sources=None):
     crossings = 0
     pairs = set()
     measured = 0
-    measuring = tools.progress(
-        "Measuring walls", sum(len(curve) for curve in curves)
-    )
+    measuring = tools.progress("Measuring walls", sum(len(curve) for curve in curves))
 
     for curve, source in zip(curves, sources):
 
@@ -900,11 +898,7 @@ def _grid_column_indexes():
     sectors_per_map = cfg.get("sectors_per_map")
     limit = int(sectors_per_map)
     half = sectors_per_map / 2
-    return [
-        index
-        for index in range(-limit - 1, limit + 2)
-        if abs(index + 0.5) <= half
-    ]
+    return [index for index in range(-limit - 1, limit + 2) if abs(index + 0.5) <= half]
 
 
 def _occupied_columns():
@@ -953,9 +947,7 @@ def _height_source_columns(x, y, occupied):
     # past 1 can land on a column whose four sides are still empty; those
     # take heights from the nearest fitted columns instead.
     neighbors = [
-        (x + dx, y + dy)
-        for dx, dy in _SLOT_NUDGE
-        if (x + dx, y + dy) in occupied
+        (x + dx, y + dy) for dx, dy in _SLOT_NUDGE if (x + dx, y + dy) in occupied
     ]
     if neighbors:
         return neighbors
@@ -963,11 +955,7 @@ def _height_source_columns(x, y, occupied):
     best = _manhattan_to_occupied(x, y, occupied)
     if best is None:
         return []
-    return [
-        (ox, oy)
-        for ox, oy in occupied
-        if abs(x - ox) + abs(y - oy) == best
-    ]
+    return [(ox, oy) for ox, oy in occupied if abs(x - ox) + abs(y - oy) == best]
 
 
 def _elevation_bands(source_sectors):
@@ -975,7 +963,9 @@ def _elevation_bands(source_sectors):
     # Group by floor, not by whether two sectors can share a wall. A tall
     # neighbor can overlap both layers of a stack; those layers are still
     # two elevation bands, and the filled column gets one sector for each.
-    ordered = sorted(source_sectors, key=lambda sector: (sector["floor"], sector["ceiling"]))
+    ordered = sorted(
+        source_sectors, key=lambda sector: (sector["floor"], sector["ceiling"])
+    )
     limit = cfg.get("sector_minimum_height")
     bands = []
     for sector in ordered:
@@ -1147,7 +1137,9 @@ def drop_unlinked_scenery():
             link()
 
     if dropped:
-        tools.stopwatch_click("submodule", f"Unlinked scenery sectors dropped ({dropped})")
+        tools.stopwatch_click(
+            "submodule", f"Unlinked scenery sectors dropped ({dropped})"
+        )
     return dropped
 
 
@@ -1595,9 +1587,7 @@ def _envelope_snapshot():
             grid = sector_data["grid"].get(name)
             if not grid:
                 continue
-            saved[name] = tuple(
-                tuple(cell[0] for cell in column) for column in grid
-            )
+            saved[name] = tuple(tuple(cell[0] for cell in column) for column in grid)
         snap[sector_id] = saved
     return snap
 
@@ -1628,16 +1618,23 @@ def blur_min_max_grids(iterations=None):
         limit = max(int(iterations), 0)
 
     passes = 0
+
     settled = False
-    spreading = tools.progress("Spreading floor and ceiling", limit)
+    spreading = tools.progress(
+        "Spreading floor and ceiling", limit * len(Sectors.values())
+    )
 
     for _ in range(limit):
 
         passes += 1
-        spreading(passes)
+        passes2 = 0
+
         before = _envelope_snapshot()
 
         for sector_data in Sectors.values():
+
+            passes2 += 1
+            spreading(passes * limit + passes2)
 
             for name, mode in (("minmap", "up"), ("maxmap", "down")):
 
