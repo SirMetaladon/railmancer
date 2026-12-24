@@ -1634,7 +1634,7 @@ def blur_min_max_grids(iterations=None):
         for sector_data in Sectors.values():
 
             passes2 += 1
-            spreading(passes * limit + passes2)
+            spreading(passes * len(Sectors.values()) + passes2)
 
             for name, mode in (("minmap", "up"), ("maxmap", "down")):
 
