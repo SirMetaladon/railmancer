@@ -395,6 +395,16 @@ Same flag reading as `build_sheds_enabled` (`cfg.py:163`). A missing key stays o
 
 On: signals, blocks, and lua. Off: none of those. Track, sectors, and terrain do not change.
 
+### `cap_open_track_ends_enabled`
+
+true.
+
+When this is true the run places a matching `end_ang*` track end and its `carstop_ang*` bumper on every open track end that does not already have a track end piece (`railmancer.py`, `trackends.py`). Handmade and generated track are both capped. An existing bumper with no track end does not stop the placement. When this is false that stage is skipped and open ends stay open.
+
+Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
+
+On: each uncapped open end gets the angled end piece for the last rail direction, plus the matching car stop, and the compile log names each placement. An 8lt or 8rt end uses `end_ang0fw` turned 90 degrees. A 4rt end uses `end_ang4lt` turned 90 degrees. Off: no track ends or bumpers are added. Joints that already meet stay unchanged either way.
+
 ### `signal_system`
 
 `boss`

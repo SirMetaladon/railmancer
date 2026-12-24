@@ -35,6 +35,7 @@
   "prop_group_subdivisions": 2,
   "build_sheds_enabled": true,
   "abs_signalling_enabled": true,
+  "cap_open_track_ends_enabled": true,
   "signal_system": "cror",
   "signal_feeler_length_onto_dark_track_beyond_mast": 2000,
   "signaled_stretch_shorter_than_this_is_one_interlocking": 1024,
