@@ -1,5 +1,6 @@
 """snagroar masters, slaves, switchlists, and the generated ruleset."""
 
+import copy
 import json
 import math
 import os
@@ -145,14 +146,32 @@ class NameTests(unittest.TestCase):
 
     def test_default_alias_and_config_file(self):
 
-        self.assertEqual(signal_system_name(None), "boss")
-        self.assertEqual(signal_system_name("abs"), "boss")
-        self.assertEqual(signal_system_name("ABS"), "boss")
-        self.assertEqual(signal_system_name("cror"), "snagroar")
-        self.assertEqual(signal_system_name("SNAGROAR"), "snagroar")
-        loaded = cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
-        self.assertEqual(loaded["signal_system"], "boss")
-        self.assertEqual(signal_system()["sysname"], "boss")
+        previous = copy.deepcopy(cfg.CFG)
+        directory = tempfile.mkdtemp()
+        path = os.path.join(directory, "config.json")
+        with open(os.path.join(ROOT, "railmancer", "config.json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+        try:
+            cfg.CFG = {}
+            self.assertEqual(signal_system_name(None), "boss")
+            self.assertEqual(signal_system_name("abs"), "boss")
+            self.assertEqual(signal_system_name("ABS"), "boss")
+            self.assertEqual(signal_system_name("cror"), "snagroar")
+            self.assertEqual(signal_system_name("SNAGROAR"), "snagroar")
+            data.pop("signal_system", None)
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+            loaded = cfg.initialize(path)
+            self.assertEqual(loaded["signal_system"], "boss")
+            self.assertEqual(signal_system()["sysname"], "boss")
+            data["signal_system"] = "cror"
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+            loaded = cfg.initialize(path)
+            self.assertEqual(loaded["signal_system"], "snagroar")
+            self.assertEqual(signal_system()["sysname"], "snagroar")
+        finally:
+            cfg.CFG = previous
 
     def test_boss_alias_keeps_one_master_per_route(self):
 

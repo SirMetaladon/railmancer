@@ -51,6 +51,7 @@ import json
 import math
 import os
 import re
+import time
 
 from railmancer import cfg, joincheck, lines, settings, tools, track, vmfparse, vmfpy
 
@@ -69,13 +70,13 @@ TOE_SIDE_DISTANCE = 768.0
 PLAIN_JOINT_DISTANCE = 64.0
 MAST_LATERAL = 192.0
 DWARF_LATERAL = 96.0
+DWARF_VERTICAL = 10.0
 CLEARANCE_MARGIN = 15.0
 SEARCH_STEP = 64.0
 SEARCH_BUDGET = 1536.0
 SPLIT_BLOCK_MILES = 0.6
 SPLIT_SEARCH_MILES = 0.1
 MAST_VERTICAL_OFFSET = 16.0
-DWARF_VERTICAL_OFFSET = 8.0
 BRACKET_ABOVE_GROUND = 320.0
 HEAD_Z_FROM_GROUND = (328.0, 272.0, 216.0)
 GROUND_BELOW_TRACK = -35.0
@@ -105,9 +106,7 @@ ASPECT_LUNAR = "Lunar"
 ASPECT_RED = "Red"
 
 SIGNAL_MODEL = "models/trakpak3_us/signals/searchlight/searchlight.mdl"
-SNAGROAR_DWARF_MODEL = (
-    "models/trakpak3_us/signals/searchlight/dwarf_searchlight_2x.mdl"
-)
+SNAGROAR_DWARF_MODEL = "models/trakpak3_us/signals/searchlight/dwarf_searchlight_2x.mdl"
 MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_24ft.mdl"
 BRACKET_SINGLE = "models/trakpak3_us/signals/generic/bracket_1_single.mdl"
 BRACKET_DOUBLE = "models/trakpak3_us/signals/generic/bracket_1_double.mdl"
@@ -122,6 +121,7 @@ SNAGROAR_NAME = "snagroar"
 # CROR mapping with lunar on the bottom lamp.
 SNAGROAR_DWARF_TYPE = "sl_dwarf_2x"
 _PLACED_SIGNAL_POINTS = []
+_SIGNAL_ATTEMPTS = []
 _ACTIVE_SYSTEM = None
 # Color bodygroup, applied by Trakpak3 as SetBodygroup(1, n) because the
 # exploded bg string is 1-indexed. Order is the rx.mdl Color submodels.
@@ -170,9 +170,7 @@ def aspect(occupied, speed, next_aspect):
 
 def feeler_length():
 
-    return _setting(
-        "signal_feeler_length_onto_dark_track_beyond_mast", FEELER_LENGTH
-    )
+    return _setting("signal_feeler_length_onto_dark_track_beyond_mast", FEELER_LENGTH)
 
 
 def min_block_length():
@@ -211,16 +209,17 @@ def plain_joint_distance():
 
 def mast_lateral():
 
-    return _setting(
-        "cror_signal_lateral_distance_from_track_centerline", MAST_LATERAL
-    )
+    return _setting("cror_signal_lateral_distance_from_track_centerline", MAST_LATERAL)
 
 
 def dwarf_lateral():
 
-    return _setting(
-        "cror_dwarf_lateral_distance_from_track_centerline", DWARF_LATERAL
-    )
+    return _setting("cror_dwarf_lateral_distance_from_track_centerline", DWARF_LATERAL)
+
+
+def dwarf_vertical():
+
+    return _setting("cror_dwarf_vertical_offset_from_track_centerline", DWARF_VERTICAL)
 
 
 def clearance_margin():
@@ -299,6 +298,21 @@ def enabled():
     if not isinstance(cfg.CFG, dict):
         return True
     return bool(cfg.CFG.get("abs_signalling_enabled", True))
+
+
+def place_signal_attempt_frogs():
+
+    key = "place_frog_markers_at_every_signal_placement_attempt"
+    if not isinstance(cfg.CFG, dict) or key not in cfg.CFG or cfg.CFG.get(key) is None:
+        return True
+    value = cfg.CFG.get(key)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return True
 
 
 def signal_system_name(name=None):
@@ -385,6 +399,7 @@ def apply(map_name, output_dir=None, props=None, library=None):
     )
     if text and vmfpy.base_map is not None:
         vmfpy.base_map.consumed_spans.extend(signal_member_spans(text))
+        vmfpy.base_map.consumed_spans.extend(signal_attempt_spans(text))
     for entity in result["entities"]:
         vmfpy.add_entity(entity)
     for brush in result.get("brushes") or []:
@@ -408,6 +423,9 @@ def apply(map_name, output_dir=None, props=None, library=None):
         f"{counts['nodes']} nodes, {counts['paths']} paths."
     )
     _print_warnings(result.get("warnings") or [])
+    _place_signal_attempt_frogs()
+    for warning in result.get("warnings") or []:
+        print(warning)
     problems = validate(result)
     for problem in problems:
         print(f"ABS signalling: {problem}")
@@ -442,8 +460,10 @@ def _print_warnings(warnings):
 
 def signal_member_spans(text):
     """Entity spans already in the Signals visgroup, so a rerun replaces them."""
+def _visgroup_member_spans(text, visgroup_name):
+    """Entity spans already in the named visgroup, so a rerun replaces them."""
 
-    ids = vmfparse.visgroup_ids_named(text, vmfpy.SIGNALS_VISGROUP_NAME)
+    ids = vmfparse.visgroup_ids_named(text, visgroup_name)
     if not text or not ids:
         return []
     spans = []
@@ -455,6 +475,18 @@ def signal_member_spans(text):
             continue
         spans.append((vmfparse.line_start(text, block.start), block.close_brace + 1))
     return spans
+
+
+def signal_member_spans(text):
+    """Entity spans already in the Signals visgroup, so a rerun replaces them."""
+
+    return _visgroup_member_spans(text, vmfpy.SIGNALS_VISGROUP_NAME)
+
+
+def signal_attempt_spans(text):
+    """Entity spans already in the Signal Attempts visgroup."""
+
+    return _visgroup_member_spans(text, vmfpy.SIGNAL_ATTEMPTS_VISGROUP_NAME)
 
 
 def collect_pieces(props, library, signaled_ids, interlocking_ids=None):
@@ -508,6 +540,7 @@ def _compile_network(pieces, system):
 
     global _PLACED_SIGNAL_POINTS
     _PLACED_SIGNAL_POINTS = []
+    _SIGNAL_ATTEMPTS.clear()
     layout = _layout_switches(pieces)
     adj = _plain_adjacency(pieces)
     chains = _walk_chains(pieces, adj)
@@ -1216,11 +1249,7 @@ def _head_entity(head):
         "ang": (0, yaw, 0),
         "mdl": head.get("mdl") or SIGNAL_MODEL,
         "skin": 0,
-        "bodygroups": (
-            ""
-            if "searchlight" in str(head.get("mdl") or "")
-            else "0 1"
-        ),
+        "bodygroups": ("" if "searchlight" in str(head.get("mdl") or "") else "0 1"),
         "sysname": head.get("sysname") or SYSTEM_NAME,
         "sigtype": head.get("sigtype")
         or (DWARF_SIGNAL_TYPE if head.get("dwarf") else SIGNAL_TYPE),
@@ -2788,9 +2817,7 @@ def _plant_heads(pieces, blocks, group, feelers):
         else:
             guide = [
                 pos,
-                _point_from(
-                    pos, face, legs_side_distance() + search_budget()
-                ),
+                _point_from(pos, face, legs_side_distance() + search_budget()),
             ]
         described.append(
             {
@@ -3355,7 +3382,11 @@ def _approach_spline(pieces, head):
     guide = list(head.get("guide") or [])
     if isinstance(entrance, tuple) and entrance and entrance[0] == "jn":
         return guide, plain_joint_distance(), 0.0
-    if isinstance(entrance, tuple) and len(entrance) >= 2 and isinstance(entrance[0], int):
+    if (
+        isinstance(entrance, tuple)
+        and len(entrance) >= 2
+        and isinstance(entrance[0], int)
+    ):
         index, leg = entrance[0], entrance[1]
         piece = pieces[index]
         if piece.get("switch") and leg in (1, 2):
@@ -3375,7 +3406,9 @@ def _station_pose(spline, distance, face):
             return pose
         last = spline[-1]
         prev = spline[-2]
-        tangent = _unit((last[0] - prev[0], last[1] - prev[1])) or (_unit(face) or (1.0, 0.0))
+        tangent = _unit((last[0] - prev[0], last[1] - prev[1])) or (
+            _unit(face) or (1.0, 0.0)
+        )
         return last, tangent
     origin = spline[0] if spline else (0.0, 0.0, 0.0)
     return _point_from(origin, face, distance), (_unit(face) or (1.0, 0.0))
@@ -3411,6 +3444,60 @@ def _try_side(spline, face, distance, side, lateral, points, segments=None):
     return ok, snapped, aim, station, clearance
 
 
+def _record_signal_attempt(kind, xy, station):
+
+    _SIGNAL_ATTEMPTS.append(
+        {
+            "kind": kind,
+            "xy": (float(xy[0]), float(xy[1])),
+            "station": station,
+        }
+    )
+
+
+def _attempt_origin(attempt):
+
+    # Same origin a mast or dwarf would have used at this candidate.
+    station = attempt.get("station")
+    rail_z = (
+        float(station[2])
+        if station is not None and len(station) > 2
+        else 0.0
+    )
+    ground = _ground_z(rail_z)
+    if attempt.get("kind") == "mast":
+        zed = ground + mast_vertical_offset()
+    else:
+        zed = ground + dwarf_vertical()
+    xy = attempt["xy"]
+    return (xy[0], xy[1], zed)
+
+
+def _place_signal_attempt_frogs():
+
+    if not place_signal_attempt_frogs():
+        return 0
+    started = time.perf_counter()
+    seen = set()
+    count = 0
+    for attempt in _SIGNAL_ATTEMPTS:
+        origin = _attempt_origin(attempt)
+        key = (
+            round(origin[0], 3),
+            round(origin[1], 3),
+            round(origin[2], 3),
+            attempt.get("kind"),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        vmfpy.frog(origin, visgroup=vmfpy.VISGROUP_SIGNAL_ATTEMPTS)
+        count += 1
+    elapsed = time.perf_counter() - started
+    print(f"Signal Attempts: {count} frogs ({tools.display_time(elapsed)})")
+    return count
+
+
 def _choose_signal_spot(spline, face, start, points, segments=None):
 
     # Masts on the engineer's right, then left, then dwarfs right, then left.
@@ -3426,6 +3513,7 @@ def _choose_signal_spot(spline, face, start, points, segments=None):
             ok, snapped, aim, station, clearance = _try_side(
                 spline, face, distance, side, lateral, points, segments
             )
+            _record_signal_attempt(kind, snapped, station)
             if ok:
                 return {
                     "kind": kind,
@@ -3444,6 +3532,7 @@ def _choose_signal_spot(spline, face, start, points, segments=None):
         station[1] + normal[1] * dwarf_lateral(),
     )
     snapped = (_snap_component(raw[0]), _snap_component(raw[1]))
+    _record_signal_attempt("dwarf", snapped, station)
     return {
         "kind": "dwarf",
         "xy": snapped,
@@ -3509,7 +3598,9 @@ def _best_cut(points, even, window):
         if best_change is None or change < best_change - 1e-9:
             best_change = change
             best = distance
-        elif abs(change - best_change) <= 1e-9 and abs(distance - even) < abs(best - even):
+        elif abs(change - best_change) <= 1e-9 and abs(distance - even) < abs(
+            best - even
+        ):
             best = distance
         distance += 16.0
     return best
@@ -3520,7 +3611,9 @@ def _slice_polyline(points, start, finish):
     length = _polyline_length(points)
     start = min(max(start, 0.0), length)
     finish = min(max(finish, start), length)
-    trimmed, _used = _drop_prefix(points, start) if start > 1e-6 else (list(points), 0.0)
+    trimmed, _used = (
+        _drop_prefix(points, start) if start > 1e-6 else (list(points), 0.0)
+    )
     if finish < length - 1e-6:
         keep = finish - start
         trimmed, _used = _prefix(trimmed, keep)
@@ -3817,7 +3910,9 @@ def _choose_mast_spot(guide, face, segments, miss=None, placed=None, owners=None
     return spot["xy"], spot["aim"], spot["dist"]
 
 
-def _choose_mast_spot_legacy(guide, face, segments, miss=None, placed=None, owners=None):
+def _choose_mast_spot_legacy(
+    guide, face, segments, miss=None, placed=None, owners=None
+):
 
     # Right side (side -1), near to far, before any left-side station.
     # A pushed-back right spot therefore beats a nearer left spot.
@@ -3968,7 +4063,7 @@ def _apply_dwarf(group, origin, face, rail_z):
     ox = _snap_component(origin[0])
     oy = _snap_component(origin[1])
     ground = _ground_z(rail_z)
-    dwarf_z = ground + DWARF_VERTICAL_OFFSET
+    dwarf_z = ground + dwarf_vertical()
     model = SNAGROAR_DWARF_MODEL if _is_snagroar() else DWARF_MODEL
     for head in group:
         head["dwarf"] = True
@@ -4027,9 +4122,7 @@ def _apply_mast(group, mast_xy, aim, dist, rail_z, guide):
     return mx, my
 
 
-def _place_interlocking_group(
-    group, segments, owners=None, warnings=None, pieces=None
-):
+def _place_interlocking_group(group, segments, owners=None, warnings=None, pieces=None):
 
     del owners
     if warnings is None:
@@ -4049,9 +4142,13 @@ def _place_interlocking_group(
         head["guide"] = spline
     points = _clearance_points(segments)
     spot = _choose_signal_spot(spline, face, start, points, segments)
+    station = spot.get("station")
+    if station is not None and len(station) > 2:
+        rail_z = float(station[2])
     portal_dist = max(0.0, float(spot["dist"]) - float(lead))
     for head in group:
         head["spline_dist"] = float(spot["dist"])
+        head["rail_z"] = rail_z
     if spot["kind"] == "mast":
         _apply_mast(group, spot["xy"], spot["aim"], portal_dist, rail_z, spline)
     else:

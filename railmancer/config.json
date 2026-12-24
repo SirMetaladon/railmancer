@@ -20,7 +20,7 @@
   "run_length_tolerance": 1000,
   "marker_interval_miles": 0.2,
   "marker_z_offset": 64,
-  "milepost_interval_miles": 0.15,
+  "milepost_interval_miles": 0.2,
   "start_milepost": 0,
   "milepost_path_stub_miles": 0.2,
   "side_offset": 100,
@@ -47,6 +47,7 @@
   "cror_signal_distance_from_plain_joint": 64,
   "cror_signal_lateral_distance_from_track_centerline": 192,
   "cror_dwarf_lateral_distance_from_track_centerline": 96,
+  "cror_dwarf_vertical_offset_from_track_centerline": 12,
   "cror_signal_clearance_margin_of_error": 15,
   "cror_signal_search_step_along_track": 64,
   "cror_signal_search_distance_forward_along_track_before_giving_up": 1536,
@@ -54,6 +55,7 @@
   "cror_split_signal_search_distance_either_side_of_even_split_miles": 0.1,
   "cror_cab_signal_distance_along_approach": 1024,
   "cror_mast_vertical_offset_from_ground": 16,
+  "place_frog_markers_at_every_signal_placement_attempt": true,
   "build_shed_height": 1856,
   "build_shed_return_target": "spawn",
   "build_shed_track_margin": 80,
@@ -175,7 +177,7 @@
         "ballast_alpha_distance": 200,
         "ballast_alpha_slope": 50,
         "height_track_to_terrain": -35,
-        "maximum_models_per_1kx1k": 1,
+        "maximum_models_per_1kx1k": 2,
         "noise_fields": {
           "mountain": {
             "scale_sectors": 2,
@@ -228,7 +230,7 @@
             "seed_offset": 83
           }
         },
-        "height_terrain_minimum_to_ceiling": 850,
+        "height_terrain_minimum_to_ceiling": 450,
         "height_terrain_minimum_to_floor": 15,
         "model_minimum_distance": 150,
         "tree_fade_distance": 128,

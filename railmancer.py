@@ -566,7 +566,7 @@ def main():
     # rewrites rises; consolidate_inplace rebuilds lines.Beziers from the props
     # so switch stands, heightmaps, and sectors see the regraded profile.
     with tools.stage("Consolidating straights"):
-        consolidate_straights.consolidate_inplace(smooth_grade=True)
+        consolidate_straights.consolidate_inplace(smooth_grade=False)
 
     # Needs the laid or imported props, after straights are merged. Leaves a
     # matching track end and car stop on each open end that has no track end
@@ -602,7 +602,7 @@ def main():
     with tools.stage("ABS signalling"):
         map_name = output_vmf[:-4]
         signalling.apply(map_name)
-
+    """
     # Needs staged ground hints. Leaves them on the track sample. Safe to skip.
     # takes staged building foundation points and makes them ignore sector creation while still being a part of sectors
     with tools.stage("Inserting staged points"):
@@ -685,7 +685,7 @@ def main():
     # ones. Their track is visgrouped so the next import does not adopt it.
     if cfg.get("build_sheds_enabled"):
         with tools.stage("Building sheds"):
-            build_sheds.apply()
+            build_sheds.apply()"""
 
     # Needs the brushes and entities left above. Leaves the VMF file.
     # Compile brush, entity, and brushentity data into a VMF text file and save.
