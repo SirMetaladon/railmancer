@@ -983,6 +983,10 @@ _TERRAIN_BRUSH_KINDS = ("wall", "floor", "ceiling", "displacement", "viscluster"
 # Set by parser.import_track when a VMF is loaded. None means "write a
 # fresh file", which is also what an empty import path selects.
 base_map = None
+# When set, assemble writes a fresh VMF and resolve_visgroup uses these
+# ids. The signals-only blank write fills this from the input map, then
+# drops the base map so the input text is not spliced.
+_blank_vis_ids = None
 
 
 class _BaseMap:
@@ -1009,8 +1013,9 @@ class _BaseMap:
 
 def clear_base_map():
 
-    global base_map
+    global base_map, _blank_vis_ids
     base_map = None
+    _blank_vis_ids = None
 
 
 def resolve_visgroup(stored):
@@ -1020,6 +1025,8 @@ def resolve_visgroup(stored):
     # ids allocated above that file, so Metaladon's own visgroup 22 is left
     # alone and Scatter does not land on it.
     key = str(stored)
+    if _blank_vis_ids is not None:
+        return _blank_vis_ids.get(key, key)
     if base_map is None:
         return key
     return base_map.vis_ids.get(key, key)
@@ -1147,6 +1154,35 @@ def _format_visgroup_tree(id_of, include_original, skip_logical=None):
 def _fresh_vis_ids():
 
     return {logical: logical for logical, _name, _parent, _color in _VISGROUP_SPECS}
+
+
+def _signals_only_visgroup_tree(id_of):
+
+    # Only the groups the blank file actually uses. Empty Railmancer
+    # children would be purged by Hammer on load anyway.
+    children = _visgroup_block(
+        SIGNALS_VISGROUP_NAME,
+        id_of[VISGROUP_SIGNALS],
+        indent="            ",
+        color="220 60 60",
+    )
+    if any(
+        isinstance(ent, dict)
+        and str(ent.get("visgroup") or "") == VISGROUP_SIGNAL_ATTEMPTS
+        for ent in get_entities()
+    ):
+        children += _visgroup_block(
+            SIGNAL_ATTEMPTS_VISGROUP_NAME,
+            id_of[VISGROUP_SIGNAL_ATTEMPTS],
+            indent="            ",
+            color="80 200 80",
+        )
+    return _visgroup_block(
+        "Railmancer",
+        id_of[VISGROUP_RAILMANCER],
+        children=children,
+        indent="        ",
+    )
 
 
 def _clamp_index(value, count):
@@ -1671,6 +1707,69 @@ def _splice_base(brush_string, group_string, entity_string):
     return _apply_edits(text, deletions, insertions)
 
 
+def _signal_entity(ent):
+    """True for a generated signal, block, mast, bracket, or attempt frog."""
+
+    if not isinstance(ent, dict):
+        return False
+    kind = ent.get("classname")
+    if kind in ("tp3_signal_block", "tp3_signal_master", "tp3_signal_slave"):
+        return True
+    vis = str(ent.get("visgroup") or "")
+    if vis == VISGROUP_SIGNALS:
+        return True
+    mdl = str(ent.get("mdl") or "")
+    return vis == VISGROUP_SIGNAL_ATTEMPTS and "frog.mdl" in mdl
+
+
+def _paste_visgroup_id(text, name, next_id):
+    """Reuse the input's id for this visgroup name, or take the next free id."""
+
+    from railmancer import vmfparse
+
+    existing = vmfparse.visgroup_ids_named(text, name) if text else set()
+    if existing:
+        return sorted(existing, key=int)[0], next_id
+    chosen = str(next_id)
+    return chosen, next_id + 1
+
+
+def prepare_signals_only_blank_vmf():
+    """Keep the generated signals and write them as a fresh VMF.
+
+    Signalling has already read the input's ``signaled`` and
+    ``interlocking`` visgroups. The imported track stays out of the
+    blank file. Visgroup ids match the input when that map already has
+    ``Signals`` or ``Signal Attempts``; otherwise they sit above the
+    input's highest visgroup id so a paste does not land on another group.
+    """
+
+    global _blank_vis_ids, base_map
+
+    text = base_map.text if base_map is not None else ""
+    next_id = (base_map.max_visgroupid + 1) if base_map is not None else 1
+    ids = _fresh_vis_ids()
+    rail_id, next_id = _paste_visgroup_id(text, "Railmancer", next_id)
+    signals_id, next_id = _paste_visgroup_id(text, SIGNALS_VISGROUP_NAME, next_id)
+    attempts_id, next_id = _paste_visgroup_id(
+        text, SIGNAL_ATTEMPTS_VISGROUP_NAME, next_id
+    )
+    ids[VISGROUP_RAILMANCER] = rail_id
+    ids[VISGROUP_SIGNALS] = signals_id
+    ids[VISGROUP_SIGNAL_ATTEMPTS] = attempts_id
+
+    kept = [ent for ent in get_entities() if _signal_entity(ent)]
+    Entities[:] = kept
+    Brushes.clear()
+    Brush_Group_Keys.clear()
+    Brush_Entites.clear()
+    Sector_Group_IDs.clear()
+    _blank_vis_ids = ids
+    # Drop the input document so the write is a fresh file. The ids above
+    # stay until the next clear_base_map.
+    base_map = None
+
+
 def assemble_vmf():
 
     with tools.stage("Allocating ids"):
@@ -1802,9 +1901,13 @@ __VISGROUPS__    }
         "active" "0"
     }"""
 
+    if _blank_vis_ids is not None:
+        vis_tree = _signals_only_visgroup_tree(_blank_vis_ids)
+    else:
+        vis_tree = _format_visgroup_tree(_fresh_vis_ids(), include_original=False)
     Start = Start.replace(
         "__VISGROUPS__",
-        _format_visgroup_tree(_fresh_vis_ids(), include_original=False),
+        vis_tree,
     )
 
     return Start + BrushString + GroupString + "}" + new_entities + End

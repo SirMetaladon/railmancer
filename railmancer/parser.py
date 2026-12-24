@@ -17,7 +17,7 @@ def get_lever():
     return f"switch_{lever_id_incrementor}"
 
 
-def add_entity_to_new_map(Entity, Data):
+def add_entity_to_new_map(Entity, Data, lever=None):
 
     Pos = Entity["pos"]
 
@@ -34,7 +34,13 @@ def add_entity_to_new_map(Entity, Data):
 
     else:
 
-        lever_id = get_lever()
+        # A normal run rewrites the switches, so a fresh lever name is fine.
+        # Signals copied back into the main map have to name the levers that
+        # map already has, so this mode keeps the file's own lever.
+        if cfg.signals_only_blank_vmf() and lever:
+            lever_id = str(lever)
+        else:
+            lever_id = get_lever()
         Entity["lever"] = lever_id
         Entity["classname"] = "tp3_switch"
 
@@ -77,7 +83,7 @@ def reprocess_raw_data(raw_ents):
 
         if Data:
 
-            add_entity_to_new_map(Entity, Data)
+            add_entity_to_new_map(Entity, Data, raw_ent.get("lever"))
         rebuilding(index)
     rebuilding.finish()
 

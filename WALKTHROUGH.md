@@ -64,6 +64,8 @@ Each stage is one call inside `main`. Comment the call to skip it. The line abov
 - scattering
 - sheds
 
+To regenerate signals for a finished map, set `write_a_blank_vmf_containing_only_the_generated_signals` true in `config.json`, point `vmf_input` at that map, and run `railmancer.py`. The write is a blank VMF of the signal entities. The input file is left unchanged. Leave the key false for a normal run.
+
 Skipping the track library, the hammer prepare step, encoding lines, or fitting sectors changes what the later stages can see. The prepare step is what keeps new track off track already in the VMF. Encoding lines is what sectors and the height field sample. The hammer's own prepare also samples the imported curves; the later encode is the one that includes the new mainline.
 
 ## Toolbox

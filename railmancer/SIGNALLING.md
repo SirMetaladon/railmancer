@@ -114,6 +114,8 @@ Lua files are named for the output VMF:
 - `lua/trakpak3/pathconfig/<map>.lua`
 - `lua/trakpak3/signalsystems/<map>/<sysname>.lua`
 
+When `write_a_blank_vmf_containing_only_the_generated_signals` is true, the lua files are named for the input VMF stem instead, and the written VMF is a blank file of the signal entities. Copy those entities into the main map. TrakPak loads lua for the compiled map name.
+
 Signal entities go in the Signals visgroup. The next import drops that group, so a rerun replaces them.
 
 Every master is written with `ctc_state "2"`, `automatic "1"`, `interlock "0"`.

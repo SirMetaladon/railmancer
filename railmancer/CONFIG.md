@@ -395,6 +395,18 @@ Same flag reading as `build_sheds_enabled` (`cfg.py:163`). A missing key stays o
 
 On: signals, blocks, and lua. Off: none of those. Track, sectors, and terrain do not change.
 
+### `write_a_blank_vmf_containing_only_the_generated_signals`
+
+false.
+
+When this is true the run imports the input VMF, plans ABS signals from that track, and writes a new blank VMF that holds only the generated signal entities (`railmancer.py`, `vmfpy.prepare_signals_only_blank_vmf`). The input file is not modified. When this is false the run writes the usual map.
+
+Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays off.
+
+On: the written VMF has the `tp3_signal_block` volumes, mast and bracket `prop_static`s, `tp3_signal_master` and `tp3_signal_slave` heads, all in `Signals`, and the attempt frogs in `Signal Attempts` when `place_frog_markers_at_every_signal_placement_attempt` is on. No track, terrain, mileposts, switch stands, light, or sheds. Straight consolidation, track-end capping, imported mileposts, switch stands, and every stage after signalling are skipped so the signals match the track already in the input. The three lua files are named for the input VMF stem, which is the map TrakPak loads after the signals are copied into that map. `Signals` and `Signal Attempts` reuse the input visgroup ids when those names are already in the input; otherwise they take ids above the input's highest visgroup id. Point `vmf_input` at the finished map, set this key true, and run `railmancer.py`. Open the written `railmancer_NNN.vmf` in the same Hammer session as the main map and paste the signals with Paste Special at offset 0. Off: the usual spliced or fresh map, byte for byte.
+
+This key does nothing useful while `abs_signalling_enabled` is false: the blank file then has no signals.
+
 ### `cap_open_track_ends_enabled`
 
 true.
