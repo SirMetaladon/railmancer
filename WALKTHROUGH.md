@@ -44,7 +44,7 @@ While Trackhammer is searching, press **F8** or use the Halt (F8) button on the 
 
 Starts, the run list, and `Warps` are plain Python next to `generate_mainline`. `HammerRollbacks` and `HammerCandidates` are the old search variations. `[0]` and `[12]` is the normal search. Add numbers to try more pairs; each pair runs, and the last result is the one written. The 3500-unit block standoff stays in `config.json`.
 
-`switchstands.py` is the same kind of script for the stand pass only. `signals.py` is the signals pass on its own: it prompts for a VMF and a compiled map name, then writes a blank VMF of the signals.
+`switchstands.py` is the same kind of script for the stand pass only. `signals.py` is the signals pass on its own: it prompts for a VMF and a compiled map name, then writes a blank VMF of the signals. `mileposts.py` is the imported-milepost pass on its own: it prompts for a VMF with a `milepost path` visgroup, then writes a blank VMF of the finished mileposts.
 
 ## Switching stages on and off
 
@@ -102,6 +102,7 @@ Skipping the track library, the hammer prepare step, encoding lines, or fitting 
 
 - `switchstands.py` — import a VMF, place switch stands, write `switchstands_output.vmf`. Use this when you only want stands.
 - `signals.py` — read an existing VMF and write a blank VMF of the signals only. `python3 signals.py` prompts for the input path and the compiled map name. Track hidden in Hammer is read. The input file is not modified.
+- `mileposts.py` — read an existing VMF and write a blank VMF of the finished mileposts only. `python3 mileposts.py` prompts for the input path. The input needs a `milepost path` visgroup. Track hidden in Hammer is read. The input file is not modified. An input that already has mileposts is left alone and no blank file is written.
 - `check_track_vmf.py path/to/map.vmf` — every track end should meet another end. Use it after a hand edit or a consolidate.
 - `check_wall_clearance.py path/to/map.vmf` — fit and link that file and print centerline distance to the nearest wall. It does not lay a mainline.
 - `tools/render_terrain.py` — pictures of a finished VMF's ground. Use it to look at a map without opening Hammer. `python3 tools/render_terrain.py map.vmf --out renders/`

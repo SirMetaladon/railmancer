@@ -984,9 +984,12 @@ _TERRAIN_BRUSH_KINDS = ("wall", "floor", "ceiling", "displacement", "viscluster"
 # fresh file", which is also what an empty import path selects.
 base_map = None
 # When set, assemble writes a fresh VMF and resolve_visgroup uses these
-# ids. The signals tool fills this from the input map, then drops the
-# base map so the input text is not spliced.
+# ids. The signals and mileposts tools fill this from the input map, then
+# drop the base map so the input text is not spliced.
 _blank_vis_ids = None
+# Which blank visgroup tree to write. None means the signals tree, so a
+# signals-only blank file stays the same when this is unset.
+_blank_tree = None
 
 
 class _BaseMap:
@@ -1013,9 +1016,10 @@ class _BaseMap:
 
 def clear_base_map():
 
-    global base_map, _blank_vis_ids
+    global base_map, _blank_vis_ids, _blank_tree
     base_map = None
     _blank_vis_ids = None
+    _blank_tree = None
 
 
 def resolve_visgroup(stored):
@@ -1177,6 +1181,24 @@ def _signals_only_visgroup_tree(id_of):
             indent="            ",
             color="80 200 80",
         )
+    return _visgroup_block(
+        "Railmancer",
+        id_of[VISGROUP_RAILMANCER],
+        children=children,
+        indent="        ",
+    )
+
+
+def _mileposts_only_visgroup_tree(id_of):
+
+    # Markers holds the collapsed posts, their signs, and the info_null
+    # mile markers. Empty Railmancer children would be purged by Hammer.
+    children = _visgroup_block(
+        "Markers",
+        id_of[VISGROUP_MARKERS],
+        indent="            ",
+        color="255 180 40",
+    )
     return _visgroup_block(
         "Railmancer",
         id_of[VISGROUP_RAILMANCER],
@@ -1734,6 +1756,23 @@ def _paste_visgroup_id(text, name, next_id):
     return chosen, next_id + 1
 
 
+def _milepost_entity(ent):
+    """True for a collapsed milepost, its signs, or an info_null mile marker."""
+
+    if not isinstance(ent, dict):
+        return False
+    vis = str(ent.get("visgroup") or "")
+    if vis == VISGROUP_MARKERS:
+        return True
+    kind = ent.get("classname")
+    name = str(ent.get("targetname") or "")
+    if kind == "info_null" and name.startswith("mp_"):
+        return True
+    if kind == "tp3_sign_world":
+        return True
+    return name.startswith("post_")
+
+
 def prepare_blank_signal_vmf():
     """Keep the generated signals and write them as a fresh VMF.
 
@@ -1744,7 +1783,7 @@ def prepare_blank_signal_vmf():
     input's highest visgroup id so a paste does not land on another group.
     """
 
-    global _blank_vis_ids, base_map
+    global _blank_vis_ids, _blank_tree, base_map
 
     text = base_map.text if base_map is not None else ""
     next_id = (base_map.max_visgroupid + 1) if base_map is not None else 1
@@ -1765,6 +1804,39 @@ def prepare_blank_signal_vmf():
     Brush_Entites.clear()
     Sector_Group_IDs.clear()
     _blank_vis_ids = ids
+    _blank_tree = _signals_only_visgroup_tree
+    # Drop the input document so the write is a fresh file. The ids above
+    # stay until the next clear_base_map.
+    base_map = None
+
+
+def prepare_blank_milepost_vmf():
+    """Keep the finished mileposts and write them as a fresh VMF.
+
+    Placement and the stand collapse have already run. Track stays out of
+    the blank file. Visgroup ids match the input when that map already has
+    ``Markers``; otherwise they sit above the input's highest visgroup id
+    so a paste does not land on another group.
+    """
+
+    global _blank_vis_ids, _blank_tree, base_map
+
+    text = base_map.text if base_map is not None else ""
+    next_id = (base_map.max_visgroupid + 1) if base_map is not None else 1
+    ids = _fresh_vis_ids()
+    rail_id, next_id = _paste_visgroup_id(text, "Railmancer", next_id)
+    markers_id, next_id = _paste_visgroup_id(text, "Markers", next_id)
+    ids[VISGROUP_RAILMANCER] = rail_id
+    ids[VISGROUP_MARKERS] = markers_id
+
+    kept = [ent for ent in get_entities() if _milepost_entity(ent)]
+    Entities[:] = kept
+    Brushes.clear()
+    Brush_Group_Keys.clear()
+    Brush_Entites.clear()
+    Sector_Group_IDs.clear()
+    _blank_vis_ids = ids
+    _blank_tree = _mileposts_only_visgroup_tree
     # Drop the input document so the write is a fresh file. The ids above
     # stay until the next clear_base_map.
     base_map = None
@@ -1902,7 +1974,8 @@ __VISGROUPS__    }
     }"""
 
     if _blank_vis_ids is not None:
-        vis_tree = _signals_only_visgroup_tree(_blank_vis_ids)
+        tree = _blank_tree or _signals_only_visgroup_tree
+        vis_tree = tree(_blank_vis_ids)
     else:
         vis_tree = _format_visgroup_tree(_fresh_vis_ids(), include_original=False)
     Start = Start.replace(

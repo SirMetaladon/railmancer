@@ -59,7 +59,7 @@ Run the tests for the modules you touched, then this full suite once. Pipe a lon
 - `trackends.py` — caps open track ends with a matching end piece and bumper.
 - `profile.py` — optional profiler. Leave the calls in `railmancer.py` commented out.
 
-Standalone: `switchstands.py`, `signals.py`, `check_track_vmf.py`, `check_wall_clearance.py`, `tools/render_terrain.py`, `tools/scan_trakpak3.py`, `tools/consolidate_vmf_straights.py`.
+Standalone: `switchstands.py`, `signals.py`, `mileposts.py`, `check_track_vmf.py`, `check_wall_clearance.py`, `tools/render_terrain.py`, `tools/scan_trakpak3.py`, `tools/consolidate_vmf_straights.py`.
 
 ## Cost
 
