@@ -72,6 +72,7 @@ MAST_LATERAL = 192.0
 DWARF_LATERAL = 96.0
 DWARF_VERTICAL = 10.0
 CLEARANCE_MARGIN = 15.0
+CLEARANCE_HEIGHT = 256.0
 SEARCH_STEP = 64.0
 SEARCH_BUDGET = 1536.0
 SPLIT_BLOCK_MILES = 0.6
@@ -225,6 +226,14 @@ def dwarf_vertical():
 def clearance_margin():
 
     return _setting("cror_signal_clearance_margin_of_error", CLEARANCE_MARGIN)
+
+
+def clearance_height():
+
+    return _setting(
+        "cror_signal_clearance_maximum_height_difference_from_the_station_track",
+        CLEARANCE_HEIGHT,
+    )
 
 
 def search_step():
@@ -3305,19 +3314,34 @@ def _ground_z(rail_z):
     return float(rail_z) + offset
 
 
+def _point_xyz(point):
+
+    zed = float(point[2]) if len(point) > 2 else 0.0
+    return (float(point[0]), float(point[1]), zed)
+
+
+def _station_z(station):
+
+    if station is not None and len(station) > 2:
+        return float(station[2])
+    return 0.0
+
+
 def _clearance_points(segments):
 
-    # Scan-in and trackhammer samples are the centerline points. Tests that
-    # pass a segment list without encoding still get those segment points.
+    # Fallback samples when the shared track tree is missing. Keep Z so a
+    # stacked rail is not treated as rail beside the spot. Tests that pass
+    # a segment list without encoding still get those segment points.
     points = []
     seen = set()
 
     def add(point):
-        key = (round(float(point[0]), 3), round(float(point[1]), 3))
+        xyz = _point_xyz(point)
+        key = (round(xyz[0], 3), round(xyz[1], 3), round(xyz[2], 3))
         if key in seen:
             return
         seen.add(key)
-        points.append((float(point[0]), float(point[1])))
+        points.append(xyz)
 
     for segment in segments or []:
         for point in segment:
@@ -3326,28 +3350,41 @@ def _clearance_points(segments):
         for point in lines.sampled_points or []:
             if point and abs(float(point[0])) < 99999:
                 add(point)
-    for point in _PLACED_SIGNAL_POINTS:
-        add(point)
     return points
 
 
-def _spot_clear(xy, radius, points, segments=None):
+def _spot_clear(xy, radius, station, points=None):
 
-    # Invalid when a track point, an earlier signal, or the rail between
-    # those points lies within the lateral offset minus the margin.
+    # Invalid when a same-level track point, or an earlier signal, lies
+    # within the lateral offset minus the margin. Track far above or below
+    # the station does not count. The shared XY tree supplies nearby samples
+    # with Z; a missing tree falls back to the point list.
     limit = float(radius) - clearance_margin()
+    station_z = _station_z(station)
+    height = clearance_height()
     best = None
-    for point in points:
-        dist = math.hypot(float(xy[0]) - point[0], float(xy[1]) - point[1])
+
+    def consider(dist):
+        nonlocal best
         best = dist if best is None else min(best, dist)
-        if dist < limit - 1e-6:
+        return dist < limit - 1e-6
+
+    tree = lines.track_tree()
+    if tree is not None:
+        nearby = lines.track_points_near(xy, limit)
+    else:
+        nearby = points or []
+    for point in nearby:
+        xyz = _point_xyz(point)
+        if abs(xyz[2] - station_z) > height + 1e-6:
+            continue
+        dist = math.hypot(float(xy[0]) - xyz[0], float(xy[1]) - xyz[1])
+        if consider(dist):
             return False, dist
-    for segment in segments or []:
-        for left, right in zip(segment, segment[1:]):
-            dist = _xy_seg_dist(xy, left, right)
-            best = dist if best is None else min(best, dist)
-            if dist < limit - 1e-6:
-                return False, dist
+    for point in _PLACED_SIGNAL_POINTS:
+        dist = math.hypot(float(xy[0]) - float(point[0]), float(xy[1]) - float(point[1]))
+        if consider(dist):
+            return False, dist
     return True, 0.0 if best is None else best
 
 
@@ -3429,6 +3466,7 @@ def _search_distances(start, spline):
 
 def _try_side(spline, face, distance, side, lateral, points, segments=None):
 
+    del segments
     station, tangent = _station_pose(spline, distance, face)
     aim, normal = _aim_normal(tangent, face, side)
     raw = (
@@ -3436,7 +3474,7 @@ def _try_side(spline, face, distance, side, lateral, points, segments=None):
         station[1] + normal[1] * lateral,
     )
     snapped = (_snap_component(raw[0]), _snap_component(raw[1]))
-    ok, clearance = _spot_clear(snapped, lateral, points, segments)
+    ok, clearance = _spot_clear(snapped, lateral, station, points)
     return ok, snapped, aim, station, clearance
 
 
@@ -3899,7 +3937,7 @@ def _choose_mast_spot(guide, face, segments, miss=None, placed=None, owners=None
 
     del miss, placed, owners
     _PLACED_SIGNAL_POINTS.clear()
-    points = _clearance_points(segments)
+    points = None if lines.track_tree() is not None else _clearance_points(segments)
     spot = _choose_signal_spot(guide, face, plain_joint_distance(), points, segments)
     if spot.get("kind") != "mast":
         return None
@@ -3972,7 +4010,7 @@ def _choose_dwarf_spot(
 
     del head_count, miss, placed, owners
     _PLACED_SIGNAL_POINTS.clear()
-    points = _clearance_points(segments)
+    points = None if lines.track_tree() is not None else _clearance_points(segments)
     spot = _choose_signal_spot(guide, face, plain_joint_distance(), points, segments)
     if spot.get("kind") != "dwarf" or spot.get("error"):
         return None
@@ -4136,7 +4174,7 @@ def _place_interlocking_group(group, segments, owners=None, warnings=None, piece
     sample["guide"] = spline
     for head in group:
         head["guide"] = spline
-    points = _clearance_points(segments)
+    points = None if lines.track_tree() is not None else _clearance_points(segments)
     spot = _choose_signal_spot(spline, face, start, points, segments)
     station = spot.get("station")
     if station is not None and len(station) > 2:

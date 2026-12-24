@@ -53,7 +53,7 @@ Signals stand outside the interlocking, on the approach.
 **Search, the same for masts and dwarfs:**
 
 1. Start at the start distance. Step sideways from the centerline, perpendicular to the local tangent, onto the engineer's right. The mast offset is 192; the dwarf offset is 96.
-2. The spot is valid when no track point from the scan-in or from trackhammer lies within the lateral offset minus `cror_signal_clearance_margin_of_error` (15) of it: 177 for a mast, 81 for a dwarf.
+2. The spot is valid when no track point from the scan-in or from trackhammer lies within the lateral offset minus `cror_signal_clearance_margin_of_error` (15) of it: 177 for a mast, 81 for a dwarf. A track point counts only when its height is within `cror_signal_clearance_maximum_height_difference_from_the_station_track` (256) of the station the signal belongs to. The check uses the shared track KD-tree and the sampled points, not the rail between those points.
 3. If the spot is invalid, move 64 further away from the interlocking along the spline and try again.
 4. Keep going until a valid spot is found or the distance reaches the start distance plus `cror_signal_search_distance_forward_along_track_before_giving_up` (1536).
 
@@ -67,7 +67,7 @@ Signals stand outside the interlocking, on the approach.
 
 A full-size mast on the left beats a dwarf on the right. XY snaps to the 16 grid.
 
-**Keeping signals apart.** Each placed mast or dwarf adds a track-style point at its spot. That point counts as a track point for the validity check above, so a later signal never lands on an earlier one. The same point feeds the terrain, which brings the ground up to support the signal where it stands away from the track.
+**Keeping signals apart.** Each placed mast or dwarf adds a track-style point at its spot. That point counts as a track point for the validity check above, on plan distance, so a later signal never lands on an earlier one. The same point feeds the terrain, which brings the ground up to support the signal where it stands away from the track.
 
 ## Models
 

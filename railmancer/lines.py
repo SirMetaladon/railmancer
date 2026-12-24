@@ -317,6 +317,16 @@ def tracks_near(xy, radius):
     return found
 
 
+def track_points_near(xy, radius):
+
+    # 3D samples whose plan position falls in the radius. Z stays with the
+    # sample so a later check can tell stacked rail from rail beside the spot.
+    if _track_tree is None:
+        return []
+    hits = _track_tree.query_ball_point((float(xy[0]), float(xy[1])), float(radius))
+    return [_track_points[int(hit)] for hit in hits]
+
+
 def distance_to_track(pos):
 
     # 3D distance to the nearest track sample. The shared tree is XY, so the

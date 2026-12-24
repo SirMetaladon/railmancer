@@ -284,6 +284,9 @@ class GradeHeightTests(unittest.TestCase):
 
         self._cfg = dict(cfg.CFG) if isinstance(cfg.CFG, dict) else {}
         cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
+        lines.reset_track_index()
+        lines.Beziers = []
+        lines.sampled_points = []
 
     def tearDown(self):
 
@@ -293,7 +296,9 @@ class GradeHeightTests(unittest.TestCase):
 
         # Guide climbs 400 over 800. The first station is 64 along, so the
         # rail there is 32 above the entrance. The old code kept rail_z 0.
-        guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 400.0)]
+        guide = [
+            (800.0 * index / 12.0, 0.0, 400.0 * index / 12.0) for index in range(13)
+        ]
         group = [_head(guide, rail_z=0.0)]
         _place_interlocking_group(group, [guide])
         head = group[0]
@@ -307,13 +312,21 @@ class GradeHeightTests(unittest.TestCase):
 
     def test_dwarf_height_follows_the_station_on_the_grade(self):
 
-        guide = [(0.0, 0.0, 0.0), (800.0, 0.0, 400.0)]
+        guide = [
+            (800.0 * index / 12.0, 0.0, 400.0 * index / 12.0) for index in range(13)
+        ]
         # Close parallels foul every mast and every dwarf. Fallback dwarf
         # still stands at the start station, whose rail is above the entrance.
         segments = [
             guide,
-            [(0.0, 50.0, 0.0), (800.0, 50.0, 400.0)],
-            [(0.0, -50.0, 0.0), (800.0, -50.0, 400.0)],
+            [
+                (800.0 * index / 12.0, 50.0, 400.0 * index / 12.0)
+                for index in range(13)
+            ],
+            [
+                (800.0 * index / 12.0, -50.0, 400.0 * index / 12.0)
+                for index in range(13)
+            ],
         ]
         group = [_head(guide, rail_z=0.0)]
         warnings = []

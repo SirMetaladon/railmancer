@@ -511,7 +511,15 @@ Dwarf offset from the track centerline vertically. Default if missing: 10.
 
 15 Hammer units.
 
-A mast or dwarf spot is invalid when a track point, or an earlier signal point, lies within the lateral offset minus this margin. Default if missing: 15.
+A mast or dwarf spot is invalid when a track point close in height to the station, or an earlier signal point, lies within the lateral offset minus this margin. Default if missing: 15.
+
+### `cror_signal_clearance_maximum_height_difference_from_the_station_track`
+
+256 Hammer units.
+
+A nearby track point rejects a mast or dwarf spot only when its height is within this many units of the candidate's station, the rail the signal belongs to. Track stacked far above or below that station does not count. Earlier placed signals still reject on plan distance alone. Default if missing: 256.
+
+Same-level blockers sit within a few tens of units of the station. Stacked rails on a multi-level map sit more than a thousand units apart, and `trackhammer_height_clearance` is 1350. 256 is inside that gap: large enough for grade along the search, and small enough that a rail on another level does not foul the spot.
 
 ### `cror_signal_search_step_along_track`
 
