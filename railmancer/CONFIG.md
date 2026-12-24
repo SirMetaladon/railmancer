@@ -523,6 +523,16 @@ Cab-signal position on the railhead, this far along the approach spline from the
 
 Mast origin above the ground. The bracket and heads move with it, so a smaller value sinks the whole mast. Default if missing: 16.
 
+### `place_frog_markers_at_every_signal_placement_attempt`
+
+true.
+
+When this is true the signalling stage places one `models/props_2fort/frog.mdl` at every candidate the signal search evaluated, in 3D, at the same origin a mast or dwarf would have used there (`signalling.py`). That includes spots that failed clearance, the spot that was accepted, and the fallback dwarf on the engineer's right at the start distance. Interlocking entrance signals and long-block split signals both search, so both leave frogs. The frogs go in the Hammer visgroup `Signal Attempts` so they can be hidden. The compile log prints one line with the frog count and a timer. When this is false no frogs are placed and that log line is omitted.
+
+Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
+
+On: frogs mark every tried signal spot. Off: the map has the signals only. It does nothing while `abs_signalling_enabled` is false.
+
 ### `build_shed_height`
 
 1856 Hammer units.

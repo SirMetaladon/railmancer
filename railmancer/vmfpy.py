@@ -941,6 +941,10 @@ VISGROUP_SIGNALED = "34"
 SIGNALED_VISGROUP_NAME = "signaled"
 VISGROUP_MILEPOST_PATH = "35"
 MILEPOST_PATH_VISGROUP_NAME = "milepost path"
+# Frogs at every signal-placement candidate. The next signalling run drops
+# this group by name so a second pass does not stack a second set.
+VISGROUP_SIGNAL_ATTEMPTS = "36"
+SIGNAL_ATTEMPTS_VISGROUP_NAME = "Signal Attempts"
 _REUSE_VISGROUP_NAMES = (SIGNALED_VISGROUP_NAME, MILEPOST_PATH_VISGROUP_NAME)
 
 # (logical id, Hammer name, parent name or None). Order is the allocation
@@ -963,6 +967,7 @@ _VISGROUP_SPECS = (
     (VISGROUP_SIGNALS, "Signals", "Railmancer", "220 60 60"),
     (VISGROUP_SIGNALED, "signaled", "Railmancer", "80 180 80"),
     (VISGROUP_MILEPOST_PATH, "milepost path", "Railmancer", "255 180 40"),
+    (VISGROUP_SIGNAL_ATTEMPTS, "Signal Attempts", "Railmancer", "80 200 80"),
 )
 
 # Sector shells and displacements. Pathfinding cubes pass visgroup 24
@@ -1922,9 +1927,12 @@ def data_to_dispinfo(raw_displacement, heights, alphas, offsets=None):
 
 
 # Places a frog entity at the supplied location (and rotation if requested)
-def frog(pos, ang=[0, 0, 0]):
+def frog(pos, ang=[0, 0, 0], visgroup=None):
 
-    add_entity(blank_entity(pos, "models/props_2fort/frog.mdl", ang))
+    ent = blank_entity(pos, "models/props_2fort/frog.mdl", ang)
+    if visgroup:
+        ent["visgroup"] = visgroup
+    add_entity(ent)
 
 
 # Visibility function for other systems to see all the current entities.
