@@ -99,10 +99,55 @@ def _add_stage_note(frame, blurb, sec):
     frame["notes"].append({"blurbs": [blurb], "sec": sec})
 
 
-def _stage_closing(notes, elapsed, had_body):
-    # One closing style for every stage: a result line, then the stage time.
-    # The stage name is already on the start line, so the close does not
-    # repeat it. A bare duration is never left without that result word.
+# Closing phrase when a stage has no stopwatch blurb of its own.
+_STAGE_COMPLETE = {
+    "Reading config": "Config ready",
+    "Building the track library": "Track library ready",
+    "Importing the VMF": "Import complete",
+    "Preparing trackhammer": "Trackhammer ready",
+    "Generating the mainline": "Mainline ready",
+    "Consolidating straights": "Straights consolidated",
+    "Capping open track ends": "Open track ends capped",
+    "Encoding lines": "Lines encoded",
+    "Placing imported mileposts": "Imported mileposts placed",
+    "Placing switch stands": "Switch stands placed",
+    "ABS signalling": "ABS signalling complete",
+    "Inserting staged points": "Staged points inserted",
+    "Fitting sectors": "Sectors fitted",
+    "Filling scenery sectors": "Scenery sectors filled",
+    "Linking sectors": "Sectors linked",
+    "Measuring wall clearance": "Wall clearance measured",
+    "Assigning points to sectors": "Points assigned",
+    "Generating heightmaps": "Heightmaps ready",
+    "Merging edges": "Edges merged",
+    "Spreading floor and ceiling": "Floor and ceiling spread",
+    "Virgin terrain": "Surface ready",
+    "Contours": "Carve complete",
+    "Relaxing the heightmap": "Heightmap relaxed",
+    "Compiling sectors": "Sectors compiled",
+    "Scattering props": "Props scattered",
+    "Adding the light": "Light added",
+    "Building sheds": "Sheds built",
+    "Writing the VMF": "VMF written",
+    "Assembling the VMF": "VMF assembled",
+    "Allocating ids": "Ids allocated",
+    "Formatting": "Formatting complete",
+    "Splicing": "Splice complete",
+    "Writing the file": "File written",
+}
+
+
+def _stage_complete_phrase(label):
+
+    if label in _STAGE_COMPLETE:
+        return _STAGE_COMPLETE[label]
+    return f"{label} complete"
+
+
+def _stage_closing(label, notes, elapsed):
+    # Every stage closes with what finished and the stage time. A stopwatch
+    # blurb already names the result. Otherwise the stage's own complete
+    # phrase is used, so the close is never a bare Done.
     stamp = display_time(elapsed)
     blurbs = []
     for entry in notes:
@@ -110,32 +155,44 @@ def _stage_closing(notes, elapsed, had_body):
     blurb = " and ".join(blurbs)
     if blurb:
         return f"{blurb} ({stamp})"
-    if had_body or elapsed >= 0.5:
-        return f"Done ({stamp})"
-    return ""
+    return f"{_stage_complete_phrase(label)} ({stamp})"
 
 
 def _progress_label(label):
 
-    # A sub-step inside a stage reads as part of that stage, so a basin
-    # merge does not look like the run went back to Merging edges.
+    # Keep the owner's Doing line, and name a sub-step so it reads as part
+    # of the stage without repeating a shortened copy of the stage name.
     if not _stages:
         return label
     stage = _stages[-1]["label"]
-    if label.casefold() == stage.casefold():
+    label_key = label.casefold()
+    stage_key = stage.casefold()
+    if label_key == stage_key:
         return label
-    if label.casefold().startswith(stage.casefold() + ":"):
-        return label
+    stage_first = stage_key.split()[0] if stage_key else ""
+    stem = label_key[:-1] if label_key.endswith("e") else label_key
+    if " " not in label_key and (
+        stage_first.startswith(label_key) or stage_first.startswith(stem)
+    ):
+        return stage
+    if stage_key.startswith(label_key) or label_key in stage_key:
+        return stage
+    label_head = label_key.split()[0] if label_key else ""
+    if label_head and label_head == stage_first:
+        detail = label.split(None, 1)[1] if " " in label else label
+        detail = detail[:1].lower() + detail[1:]
+        return f"{stage}, {detail}"
     detail = label[:1].lower() + label[1:] if label else label
-    return f"{stage}: {detail}"
+    return f"{stage}, {detail}"
 
 
 def _heartbeat_tick(frame):
 
-    # Innermost stage only. A progress bar already shows the stage is alive.
+    # Innermost stage only. A progress bar, or detail lines already printing,
+    # already show the stage is alive.
     if not _stages or _stages[-1] is not frame:
         return
-    if frame.get("progress_live"):
+    if frame.get("progress_live") or frame.get("printed"):
         return
     after, _interval = _heartbeat_settings()
     elapsed = time.perf_counter() - frame["started"]
@@ -162,11 +219,9 @@ def _heartbeat_loop(frame, stop):
 def stage(label):
 
     # The label is up immediately so a long step is visible while it runs.
-    # The close is always its own line: the stopwatch blurb and the stage
-    # time, or Done and the time. Under half a second with nothing else to
-    # say, the label line is the whole record.
-    # A stage with no countable total still prints a heartbeat after the
-    # configured wait, so a long silent step does not look hung.
+    # Every stage then closes on its own line with what finished and the
+    # stage time. A stage with no countable total still prints a heartbeat
+    # after the configured wait, until that stage starts printing details.
     started = time.perf_counter()
     frame = {
         "notes": [],
@@ -194,13 +249,13 @@ def stage(label):
         sys.stdout = previous
         if _stages and _stages[-1] is frame:
             _stages.pop()
-        closing = _stage_closing(
-            frame["notes"],
-            time.perf_counter() - started,
-            frame["printed"],
+        _emit(
+            _stage_closing(
+                label,
+                frame["notes"],
+                time.perf_counter() - started,
+            )
         )
-        if closing:
-            _emit(closing)
 
 
 class _Progress:

@@ -115,20 +115,24 @@ class LogOutputTests(unittest.TestCase):
             "Track path complete (00:00:01.00)\n",
         )
 
-    def test_fast_silent_stage_is_one_line(self):
+    def test_fast_silent_stage_still_closes(self):
 
         with tools.stage("Placing switch stands"):
             self.clock.advance(0.25)
-        self.assertEqual(self.buf.getvalue(), "Placing switch stands...\n")
+        self.assertEqual(
+            self.buf.getvalue(),
+            "Placing switch stands...\nSwitch stands placed (00:00:00.25)\n",
+        )
 
-    def test_slow_silent_stage_closes_with_done(self):
+    def test_silent_stage_closes_with_what_finished(self):
 
         with tools.stage("Placing switch stands"):
             self.clock.advance(0.95)
         self.assertEqual(
             self.buf.getvalue(),
-            "Placing switch stands...\nDone (00:00:00.95)\n",
+            "Placing switch stands...\nSwitch stands placed (00:00:00.95)\n",
         )
+        self.assertNotIn("Done (", self.buf.getvalue())
 
     def test_stopwatch_outside_a_stage_still_prints(self):
 
@@ -150,7 +154,8 @@ class LogOutputTests(unittest.TestCase):
             self.buf.getvalue(),
             "Writing the VMF...\n"
             "Allocating ids...\n"
-            "Done (00:00:00.60)\n",
+            "Ids allocated (00:00:00.00)\n"
+            "VMF written (00:00:00.60)\n",
         )
 
     def test_progress_count_stays_and_the_time_is_not_repeated(self):
@@ -166,7 +171,8 @@ class LogOutputTests(unittest.TestCase):
             tools.stopwatch_click("submodule", "Brushes ready, no heightmap")
         text = self.buf.getvalue()
         self.assertIn("Compiling sectors...", text)
-        self.assertIn("Doing Compiling sectors: compile [2/2]", text)
+        self.assertIn("Doing Compiling sectors [2/2]", text)
+        self.assertNotIn("compile [", text)
         self.assertIn("seconds so far", text)
         self.assertIn("Brushes ready, no heightmap (00:00:07.00)", text)
         self.assertNotIn("...done", text)
@@ -200,7 +206,7 @@ class LogOutputTests(unittest.TestCase):
             bar(2)
             bar.finish()
         self.assertIn(
-            "Doing Virgin terrain: merging edges [2/2], 5.00 seconds so far",
+            "Doing Virgin terrain, merging edges [2/2], 5.00 seconds so far",
             self.buf.getvalue(),
         )
 
@@ -210,7 +216,10 @@ class LogOutputTests(unittest.TestCase):
             with tools.stage("Encoding lines"):
                 raise RuntimeError("nope")
         self.assertIs(sys.stdout, self.buf)
-        self.assertEqual(self.buf.getvalue(), "Encoding lines...\n")
+        self.assertEqual(
+            self.buf.getvalue(),
+            "Encoding lines...\nLines encoded (00:00:00.00)\n",
+        )
 
     def test_display_time_is_hours_minutes_seconds(self):
 
@@ -240,3 +249,12 @@ class LogOutputTests(unittest.TestCase):
             "Doing ABS signalling, 5.10 seconds so far",
             self.buf.getvalue(),
         )
+
+    def test_heartbeat_stops_once_stage_details_print(self):
+
+        with tools.stage("Virgin terrain"):
+            frame = tools._stages[-1]
+            print("Basin seeds: 3 wet cells, cell 136.")
+            self.clock.advance(15)
+            tools._heartbeat_tick(frame)
+        self.assertNotIn("seconds so far", self.buf.getvalue())
