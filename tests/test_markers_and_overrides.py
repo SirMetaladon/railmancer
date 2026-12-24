@@ -7,10 +7,13 @@ back at the centerline. A milepost is the prop, 36 above the rail, plus
 four signs in one Hammer group.
 """
 
+import copy
 import io
+import json
 import os
 import random
 import sys
+import tempfile
 import types
 import unittest
 from contextlib import redirect_stdout
@@ -86,16 +89,37 @@ class MarkerTests(unittest.TestCase):
 
     def test_config_defaults(self):
 
-        self.assertEqual(cfg.get("marker_interval_miles"), 0.2)
-        self.assertEqual(cfg.get("milepost_interval_miles"), 1.0)
-        self.assertEqual(cfg.get("marker_z_offset"), 64)
-        self.assertEqual(cfg.get("side_offset"), 100)
-        self.assertEqual(cfg.get("start_milepost"), 0)
-        self.assertEqual(cfg.get("milepost_path_stub_miles"), 0.2)
-        self.assertEqual(
-            cfg.get("milepost_model"),
-            "models/trakpak3_us/signage/milepost/milestone1.mdl",
-        )
+        previous = copy.deepcopy(cfg.CFG)
+        directory = tempfile.mkdtemp()
+        path = os.path.join(directory, "config.json")
+        with open(os.path.join(ROOT, "railmancer", "config.json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+        for key in (
+            "marker_interval_miles",
+            "milepost_interval_miles",
+            "marker_z_offset",
+            "side_offset",
+            "start_milepost",
+            "milepost_path_stub_miles",
+            "milepost_model",
+        ):
+            data.pop(key, None)
+        try:
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+            cfg.initialize(path)
+            self.assertEqual(cfg.get("marker_interval_miles"), 0.2)
+            self.assertEqual(cfg.get("milepost_interval_miles"), 1.0)
+            self.assertEqual(cfg.get("marker_z_offset"), 64)
+            self.assertEqual(cfg.get("side_offset"), 100)
+            self.assertEqual(cfg.get("start_milepost"), 0)
+            self.assertEqual(cfg.get("milepost_path_stub_miles"), 0.2)
+            self.assertEqual(
+                cfg.get("milepost_model"),
+                "models/trakpak3_us/signage/milepost/milestone1.mdl",
+            )
+        finally:
+            cfg.CFG = previous
         self.assertEqual(markers.marker_name(0.2), "mp_0_2")
         self.assertEqual(markers.marker_name(1), "mp_1_0")
         self.assertEqual(markers.marker_name(12.4, "post"), "post_12_4")
@@ -187,11 +211,19 @@ class MarkerTests(unittest.TestCase):
         # +Y is tracks_over_right at heading 0. A rail there makes +Y the
         # crowded side, so the stand pass keeps -Y.
         self._samples(192)
-        markers.place(
-            steps,
-            warps=[{"mile": 1.0, "name": "warp_summit"}, {"mile": 9, "name": "warp_past"}],
-            marker_interval=100,
-        )
+        previous_interval = cfg.CFG.get("milepost_interval_miles")
+        cfg.CFG["milepost_interval_miles"] = 1.0
+        try:
+            markers.place(
+                steps,
+                warps=[{"mile": 1.0, "name": "warp_summit"}, {"mile": 9, "name": "warp_past"}],
+                marker_interval=100,
+            )
+        finally:
+            if previous_interval is None:
+                cfg.CFG.pop("milepost_interval_miles", None)
+            else:
+                cfg.CFG["milepost_interval_miles"] = previous_interval
         sectors.collapse_quantum_switchstands()
         self.assertFalse(any(isinstance(ent, list) for ent in vmfpy.Entities))
 
