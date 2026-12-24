@@ -583,7 +583,7 @@ def synthesize_entities(Entities):
                 "angles" "{Ent["ang"][0]} {Ent["ang"][1]} {Ent["ang"][2]}"
                 "model" "{Ent.get("mdl", "")}"
                 "skin" "{Ent.get("skin", 0)}"
-                "bodygroups" "{Ent.get("bodygroups", "")}"
+                "bodygroups" "{Ent.get("bodygroups", "0")}"
                 "sysname" "{Ent.get("sysname", "")}"
                 "sigtype" "{Ent.get("sigtype", "")}"
                 "block" "{Ent.get("block", "")}"{NextSignal}{Extra}
@@ -614,7 +614,7 @@ def synthesize_entities(Entities):
                 "angles" "{Ent["ang"][0]} {Ent["ang"][1]} {Ent["ang"][2]}"
                 "model" "{Ent.get("mdl", "")}"
                 "skin" "{Ent.get("skin", 0)}"
-                "bodygroups" "{Ent.get("bodygroups", "1")}"
+                "bodygroups" "{Ent.get("bodygroups", "0")}"
                 editor
                 {{
                     "color" "220 60 60"
