@@ -1,219 +1,133 @@
 # Signalling specification
 
-This is Railmancer's signalling specification. Distances are Hammer units (Source inches). Live numbers below are the values in `railmancer/signalling.py` and `railmancer/config.json`. What each config key does, including clamps, is in [`CONFIG.md`](CONFIG.md).
+Railmancer's signalling rules. Distances are Hammer units. `signal_system` picks the ruleset; CROR (`"snagroar"`) is the system in use. `abs_signalling_enabled` turns the stage on.
 
-Rules compiled from Metaladon's confirmations, Dec 14–20, 2026. Topology, signal blocks, interlockings, feelers, placement, nodes, and lua writing are shared. `signal_system` chooses the heads, paths, and ruleset.
+Updated Dec 23, 2026 for the CROR rework.
 
-`abs_signalling_enabled` turns the stage on. The map run leaves that call commented out until it is wanted. Off: no signals, signal blocks, or lua.
+## Words
 
-## Terminology
+**Approach.** The direction a train travels toward the signal it reads.
 
-**Approach side.** The side of a signal from which an approaching train can read it.
+**Engineer's right.** The right side of the track as that approaching train sees it.
 
-**Trailing side** (also **past** the signal). The side beyond the signal that a train enters after passing it.
+**Toe.** The single-track end of a switch, where the points are. The other end has two **legs**.
 
-**Toe.** The single-track end of a switch. The other end has two legs: the main leg and the diverging leg.
+**Entrance.** A place where a train enters an interlocking: an end of a signaled switch, or a plain joint between signaled and dark track.
 
-**Entrance.** A place where a train can enter an interlocking or a signal block. Signals guard entrances.
+**Interlocking.** Connected signaled switches are one interlocking. A plain signaled/unsignaled joint on its own is a zero-length interlocking. Nothing is placed inside.
 
-**Interlocking.** A junction area whose entrances are all signaled, with no heads, nodes, or feelers inside. Connected signaled switches form one interlocking. A plain signaled/unsignaled joint that stands alone is a zero-length interlocking.
+**Signal block.** A `tp3_signal_block` occupancy volume. A feeler is a signal block on dark track.
 
-**Signal block.** A TrakPak3 occupancy-detection volume: a `tp3_signal_block` entity and its hull. Feelers are signal blocks on dark track. In this document, an unqualified "block" in a signalling sentence means a signal block. Config keys such as `min_block_length` and `block_backoff` keep their names.
-
-**Trackhammer block.** A route-search track chunk and rollback unit used while the mainline is laid. Trackhammer blocks are not occupancy hulls. Signalling does not read them.
-
-**Node.** A railhead sample on a signal-block path. Lua stores the node list and the chains that join those nodes.
-
-Entity links use **is connected to** or **copies from**. A BOSS master is connected to its signal block and to the next signal. A CROR master is connected to `slave_1` and `slave_2`. A slave copies its aspect from the master.
-
-## Live constants
-
-| Name | Value | Where |
-| --- | --- | --- |
-| `feeler_length` | 2000 | `config.json`. Walk onto dark track after the mast standoff. 0 skips the feeler signal block. |
-| `block_backoff` | 256 | `config.json`. Floor of the detection standoff at each signal-block or feeler end. |
-| `min_block_length` | 1024 | `config.json`. Detection track a remaining signal block must keep after both backoffs. |
-| Merge span | 1536 | `min_block_length + 2 * block_backoff` = 1024 + 256 + 256. A shorter signaled stretch between two sites is one interlocking. |
-| `node_chord_deviation` | 32 | `config.json`. Chord may leave the rail by this much. Clamped 1 to 4096. |
-| `MAST_CLEAR` | 128 | Mast offset from the local tangent, including diagonals. |
-| `MAST_SCAN` | 512 | How far the mast and dwarf search walks the approach. |
-| `MAST_STEP` | 16 | Station step along that walk. |
-| `MAST_OUT` | 64 | First station, just inside the approach. |
-| `DWARF_CLEAR` | 64 | Every dwarf head, not the group center, must clear this. |
-| Dwarf offsets | 96, then 80, then 64 | Tried at each station, right side first, stepping inward before walking on. |
-| `HULL_HALF_WIDTH` | 48 | Half of `hull_lw` 96. `node_chord_deviation` 32 sits inside this. |
-| `HULL_CLEAR` | 64 | `HULL_HALF_WIDTH + 16`. Nodes stop this far short of a mast. |
-| Exit standoff | `max(block_backoff, mast_dist + 64)` | Unfouled mast at 64 keeps the 256 backoff. A mast pushed past 192 pulls nodes with it. |
-| `CS_DISTANCE` | 1024 | Cab-signal location along the approach, at railhead. |
-| `RAILHEAD_BELOW_ORIGIN` | 8 | Node z and cab z are prop origin minus 8. |
-| `HEAD_TOP_Z` | 152 | Top head above railhead. |
-| `RUNG_DROP` | 56 | Next lower head. |
-| `HEAD_AHEAD` | 16 | Head offset from the mast. Also the dwarf head spacing. |
-| `MAST_DROP` | 16 | Mast prop sits this far below railhead. |
-| `ALIGN_DEG` | 2 | A route within this of straight is the main. |
-| `DWARF_TOP` / `DWARF_HEIGHT` / `DWARF_ALONG` | 16 / 24 / 16 | Plinth top below railhead, plinth height, along-track size. |
-| XY snap | 16 | Nodes and mast XY. Node Z follows grade. |
+**Node.** A railhead point on a signal-block path, stored in lua.
 
 ## Signaled track
 
-Auto-generated track is signaled by default. Trackhammer writes those props into a Hammer visgroup named `signaled`, and creates that group when the input map does not already have one. A generated parallel marked unsignaled stays in New Track and stays out of `signaled`. Handmade track is signaled when it sits in `signaled`. A visgroup named `interlocking` is signaled too, and each connected set of those pieces is one interlocking. Railmancer does not create `interlocking`. Hidden track is already left out of the import.
+Generated mainline track is signaled and goes in the `signaled` visgroup. Handmade track is signaled when it is in `signaled` or `interlocking`. Each connected set in `interlocking` is one interlocking.
 
-`route_builder` and the run list take `"signaling": (left, right)`: how many tracks out from the core get signals. `(1, 0)` on a `(2, 0)` run signals the core and the first left track. `(-1, 1)` signals only the first track to the right. Leave the key out and every track in the run is signaled. A generated parallel can stay in New Track and still be marked unsignaled, and that mark keeps it out of the `signaled` visgroup.
+`route_builder` takes `"signaling": (left, right)`, the number of tracks out from the core that get signals. Left out, every track in the run is signaled.
 
-Cascadia rule:
+Cascadia: long passing sidings are signaled. Third tracks, stubs, and spurs are dark, but their turnout stays signaled. A switch between two dark stubs stays unsignaled. Stock switch direction stays as laid.
 
-- Long passing sidings beside the main line are signaled.
-- Third tracks, stubs, and spurs are dark. The turnout itself stays signaled.
-- A switch between two side-by-side dark stubs stays unsignaled.
+## Signal blocks and interlockings
 
-A switch is signaled when its prop is signaled. Two or more signaled legs still get the full mast set when one leg leaves the network. Stock switch direction stays as laid. Metaladon chooses that direction, for example by choosing the switch model.
+Signals protect every place a switch forks. Signaled track between sites is one signal block until a switch, a signaled/unsignaled joint, or a long-block split cuts it.
 
-## Signal blocks
+Every entrance gets a signal. A plain end with no track beyond it gets no signal. A plain joint gets two signals, one each way, each facing its approaching train.
 
-Signal blocks protect every separable area: anything a switch forks. Signaled plain track between sites is one signal block until a switch or a signaled/unsignaled joint cuts it.
+Each route leaving signaled track gets a feeler of `signal_feeler_length_onto_dark_track_beyond_mast` (2000) past the signal, one per reachable path.
 
-A signaled stretch stays its own signal block only when it keeps at least `min_block_length` (1024) of detection track after `block_backoff` at each end. The merge span is 1536. A shorter stretch merges into one interlocking. Nodes stay off the absorbed join.
+## One track spline
 
-Each signal block is a `tp3_signal_block` named `block_sq_N`, hull 96 wide and 192 tall, `scaninterval` 100, `blockmode` 0. Feelers use the same entity and continue the numbering.
+Everything placed beside or along the track uses one base spline: the track centerline, measured by distance along the rail. It gives a point and tangent at a distance, and a point offset perpendicular to that tangent on a chosen side. Signal spots, cab-signal positions, and nodes all use it.
 
-Trackhammer blocks are a separate search structure. They do not become signal blocks.
+## Where signals stand
 
-## Interlockings and entrances
+Signals stand outside the interlocking, on the approach.
 
-Every junction gets signals guarding all entrances:
+**Start distance, measured along the spline:**
 
-- signaled switches
-- feeler / signal-territory boundaries (plain signaled/unsignaled joints)
-- connected signaled switches, which form one interlocking
+- Entrance on the legs side of a switch: 2048 from the toe, so legs of different lengths get similar placement and the signal clears the fouling point.
+- Entrance on the toe side of a switch: 768 from the toe.
+- Plain joint: 64 from the joint, on each side.
 
-An entrance is a switch or joint end where track outside the interlocking connects, or where nothing connects. Heads, nodes, and feelers stay outside the interlocking. There is no special-case turnout exception. The crossover exception that treated a switch toe as an entrance when that toe only met another switch's diverging leg was removed in PR #49.
+**Search, the same for masts and dwarfs:**
 
-A plain joint that stands alone is a zero-length interlocking. It gets two signals, one each way, using the shared standoff. Each starts `MAST_OUT` (64) from the joint on its own side. Unfouled, the pair stands 128 apart. Each signal faces its approaching train, so the approach side of each signal looks back along that train's path.
+1. Start at the start distance. Step sideways from the centerline, perpendicular to the local tangent, onto the engineer's right. The mast offset is 192; the dwarf offset is 96.
+2. The spot is valid when no track point from the scan-in or from trackhammer lies within the lateral offset minus `cror_signal_clearance_margin_of_error` (15) of it: 177 for a mast, 81 for a dwarf.
+3. If the spot is invalid, move 64 further away from the interlocking along the spline and try again.
+4. Keep going until a valid spot is found or the distance reaches the start distance plus `cror_signal_search_distance_forward_along_track_before_giving_up` (1536).
 
-A short dark stretch between two signaled signal blocks keeps the current behavior (confirmed Dec 19): the two joint signals on the dark track face each other across that dark.
+**Order:**
 
-A plain end of track with no dark track beyond has no signal.
+1. Masts on the engineer's right.
+2. Masts on the engineer's left.
+3. Dwarfs on the engineer's right.
+4. Dwarfs on the engineer's left.
+5. If none is valid, place a dwarf on the engineer's right at the start distance and log an error.
 
-## Feelers
+A full-size mast on the left beats a dwarf on the right. XY snaps to the 16 grid.
 
-Each route leaving the signaled network gets a 2000-unit feeler signal block, one per reachable path. The 2000 is track beyond the mast standoff. The walk stays out of signaled switches. Unsignaled switches still take nodes: arriving on a leg continues out through the toe; arriving at the toe opens both legs, with skip edges between the branches. Lunar (BOSS) or Restricted / lunar on the bottom head (CROR / `snagroar`) is the aspect into a feeler.
+**Keeping signals apart.** Each placed mast or dwarf adds a track-style point at its spot. That point counts as a track point for the validity check above, so a later signal never lands on an earlier one. The same point feeds the terrain, which brings the ground up to support the signal where it stands away from the track.
 
-## Placement and clearances
+## Models
 
-Signals stand on the near side of the switch, on the approach side of the train that will read them.
+From Metaladon's VMF, with Z 0 as the ground. The mast origin sits at Z 16; `cror_mast_vertical_offset_from_ground` (16) sets it for the whole mast, so it can be sunk into the ground.
 
-Always prefer the engineer's right side. The search walks the entire right side, near to far, out to 512, before it considers the left. A pushed-back right spot beats a nearer left spot. This fully supersedes the older Dec 3–4 "outside of the diverge" rule (confirmed Dec 19).
-
-Masts stand 128 from the track centerline. Distance is perpendicular to the local tangent, including diagonals. XY snaps to the 16-unit grid; a station is kept only when the snapped mast still clears 128. Own-rail clearance is that tangent offset, so a chord's sagitta cannot reject the mast. Other centerlines use the same 128.
-
-If no mast spot clears 128, the search tries a dwarf. At each station it tries offsets 96, then 80, then 64. Every dwarf head must clear 64. Dwarf heads sit side by side, spaced 16, on a concrete plinth.
-
-If neither a mast (>= 128) nor a dwarf (>= 64) clears, the run warns with the entrance, station, and nearest clearance, places the best spot found, and keeps the head (PR #51). A tie keeps the mast, which is tried first.
-
-BOSS heads on one mast: top head is the mainline; lower heads drop 56 and stagger left or right for diverging routes. A route within 2 degrees of straight is the main.
-
-## Nodes and standoff
-
-Nodes sit on the centerline at railhead (`origin_z - 8`) and follow grade. XY snaps to 16. Z is the grade, rounded, not the 16-grid.
-
-Spacing is chord deviation: keep a node when the straight chord would leave the rail by more than `node_chord_deviation` (32). A nearly collinear node closer than 128 to both neighbors can drop when the chord across it still stays inside 32. A straight keeps its ends. Every chain has at least two nodes.
-
-Nodes never go inside interlockings. Nodes never pass a mast. Pushing a mast back pushes its signal block or feeler signal block back by `mast_dist + 64` when that is longer than `block_backoff`.
-
-The cab-signal positioner sits at railhead, 1024 units from the signal-block end, along the approach.
-
-Signal-block display brushes stay hidden by default. The written map carries the `tp3_signal_block` entity and its hull keys. This stage adds no visible hull solid. Dwarf plinths are the brushes it does add, in the Signals visgroup.
-
-## Data output
-
-The lua files are named for the output VMF stem. TrakPak3 loads `lua/trakpak3/.../<map>` for the compiled map. `abs_data_dir` can send them somewhere else; empty keeps them beside the VMF.
-
-| File | Path |
+| Signal | Parts, bottom to top |
 | --- | --- |
-| Nodes | `lua/trakpak3/nodes/<map>.lua` |
-| Paths | `lua/trakpak3/pathconfig/<map>.lua` |
-| Ruleset | `lua/trakpak3/signalsystems/<map>/<sysname>.lua` |
+| 3 heads | `mast_type2_24ft` Z 16, `bracket_1_triple` Z 320, master `searchlight` Z 328 (`cl_high_l3`), `slave_1` Z 272, `slave_2` Z 216 |
+| 2 heads | `mast_type2_24ft` Z 16, `bracket_1_double` Z 320, master Z 328, `slave_1` Z 272 |
+| 1 head | `mast_type2_24ft` Z 16, `bracket_1_single` Z 320, master Z 328 |
+| Dwarf | `searchlight/dwarf_searchlight_2x` Z 8, a `tp3_signal_master` |
 
-The nodes file uses tab indentation. Generated signal entities sit in the Signals visgroup. The next import drops that group so a second run replaces them.
+All models are under `models/trakpak3_us/signals/`. Heads sit 16 forward of the mast. Heads are 56 apart. Searchlights carry no bodygroups.
 
-Every master is written with `ctc_state "2"` (Allow), `automatic "1"`, `interlock "0"`.
+## Cab-signal positions
 
-## Signal systems
+Each head has a cab-signal position on the railhead, `cror_cab_signal_distance_along_approach` (1024) along the approach on the spline.
 
-`signal_system` in `config.json` (PR #56) picks the ruleset. Track graph, signal blocks, feelers, placement, masts, and lua writing stay shared.
+## Splitting long blocks
 
-| Value | Aliases | Ruleset file |
-| --- | --- | --- |
-| `"boss"` (default) | `"abs"` | `boss.lua` |
-| `"snagroar"` | `"cror"` | `snagroar.lua` |
+The number of pieces is chosen first: the fewest pieces that keeps each piece at or under `cror_longest_single_block_before_splitting_miles` (0.6). 0.6 is a guide, not a limit. A 1.4 mile block becomes 3 pieces of about 0.467 mile.
 
-A missing or unknown value is `"boss"`.
+Each cut starts at its even split point and may move up to `cror_split_signal_search_distance_either_side_of_even_split_miles` (0.1) either way along the track. Within that range it goes to the spot with the least change in heading, and the block is cut there. Each cut gets a pair of signals, one for each direction.
 
-### BOSS (`"boss"`) — Block Occupancy Signaling System
+Head counts, counting signals from the interlockings at the ends of the original block:
 
-Metaladon's homebrew occupancy-first system. Default.
+- Next to an interlocking: 3 heads.
+- One signal away: 2 heads.
+- Two or more signals away: 1 head.
 
-- Every head is its own `tp3_signal_master`. No slaves.
-- One head per route on the mast (confirmed Dec 19). Top head is the mainline. Lower heads stagger left or right for diverging routes.
-- Empty `switchlist`. Switch positions are ignored. Every head on the mast stays lit for its own signal block or feeler.
-- The next signal is the one head at the far end of that signal block that faces back into it. The master is connected to that head.
-- Mast model `rx.mdl`, sigtype `rx`. Dwarfs use `dwarf_rx.mdl`, sigtype `dwarf_rx`, and must light for every aspect. `dwarf_rx` splits color across two lenses so yellow, flashing yellow, green, and lunar light the second lens.
+## Nodes
 
-Aspects, in order:
+Nodes sit on the centerline at railhead, 8 below the track origin, and follow grade. XY snaps to 16.
 
-| Aspect | When |
-| --- | --- |
-| Red | Signal block ahead is occupied |
-| Lunar | Route leads off the signaled network. The head stays. |
-| Yellow | Next signal block is red or lunar |
-| Flashing yellow | Signal block after next is red or lunar (next aspect is yellow) |
-| Green | Clear |
+A node is kept when the straight chord would leave the rail by more than `signal_node_maximum_chord_deviation_from_rail` (32). Every chain has at least two nodes. Nodes stay outside interlockings and stop at the signal.
 
-The lever is not an input.
+Block display brushes stay hidden.
 
-### CROR (`"snagroar"`) — TrakPak3 CROR-style speed signalling
+## Output
 
-Emits `snagroar.lua` with 16 rules, `278 Clear` through `292 Stop`:
+Lua files are named for the output VMF:
 
-`278 Clear`, `279 Advance Approach`, `280 Approach Limited`, `281 Approach Medium`, `282 Approach Slow`, `283 Approach`, `284 Limited Clear`, `285 Limited Approach`, `286 Medium Clear`, `287 Medium Approach`, `288 Slow Clear`, `289 Slow Approach`, `290a Restricting`, `290b Grade Signal`, `291 Stop And Proceed`, `292 Stop`.
+- `lua/trakpak3/nodes/<map>.lua`
+- `lua/trakpak3/pathconfig/<map>.lua`
+- `lua/trakpak3/signalsystems/<map>/<sysname>.lua`
 
-Every mast always stacks 3 heads with zero side stagger: top `tp3_signal_master` sigtype `cl_high_l3`, then `slave_1` and `slave_2` as `tp3_signal_slave`. The master is connected to those two slaves. Each slave copies its aspect from the master. One `bracket_1_triple` prop sits on the mast center at `z_mast + 160`. Each head sits `HEAD_AHEAD` (16) forward along the facing vector `(cos(yaw), sin(yaw))`, at `z_mast + 168`, `z_mast + 112`, and `z_mast + 56`.
+Signal entities go in the Signals visgroup. The next import drops that group, so a rerun replaces them.
 
-Paths carry switchlists (`false` main, `true` diverging) and speeds:
+Every master is written with `ctc_state "2"`, `automatic "1"`, `interlock "0"`.
 
-| Speed | Value | Route |
-| --- | --- | --- |
-| Full | 5 | Main |
-| Medium | 3 | Diverging |
-| Restricted | 1 | Into dark track. Lunar shows on the bottom head. |
+## CROR
 
-Plain-joint intermediates are tagged `abs` (permissive Stop and Proceed). Interlocking homes stay untagged (absolute Stop).
+Writes `snagroar.lua`, 16 rules from `278 Clear` to `292 Stop`.
 
-Dwarf fallback is a single `dwarf_rygl` master, sigtype `cl_dwarf_l`, tagged `slow`.
+A multi-head mast has a top `tp3_signal_master` connected to its slaves. Each slave copies its aspect from the master. The dwarf is one `tp3_signal_master`.
 
-CTC: `tp3_signal_master` remaps Hammer CTC before the ruleset runs. Hold `0` stays `0`. Allow `2` becomes `1`. Force `3` becomes `2`. Railmancer writes `ctc_state "2"` (Allow). The generated ruleset therefore uses `CTC == 2` for Force (`290a Restricting`) and `CTC == 0` for Hold (`292 Stop`).
+Paths carry switch lists and speeds: full 5 on the main, medium 3 on a diverging route, restricted 1 into dark track, where lunar shows on the bottom head.
 
-## Removed or rejected
+CROR signals connect to the next signal along the route and read the switch alignment beyond it, so a signal can show the route lined at the next signal, such as a diverging route into a yard.
 
-Do not re-introduce these.
+Plain-joint intermediates are tagged `abs` (Stop and Proceed). Interlocking homes are untagged (absolute Stop).
 
-| Date | Item |
-| --- | --- |
-| Dec 20 | Auto-throw a switch whose main leg leads into unsignaled territory. Metaladon wants to control the stock switch direction directly, for example by choosing the switch model. Predictable beats clever. |
-| Dec 14 | Yard look-ahead / distant signals |
-| Dec 14 | Crossover exception that treated a switch toe as an entrance when that toe only met another switch's diverging leg |
-| Dec 11 / Dec 14 | Separate 128-unit plain-joint gap / `joint_gap` |
-| Dec 14 | `reverse_face` / `mast_inset` |
-| Dec 7 | Leaving connected switches unsignaled |
-| Dec 4 | Radius/3 node spacing |
-| Nov 23 | Old Trackhammer block/layers mode |
-| Dec 14 | Slaves in BOSS (`"boss"`) mode |
-
-## Open items / Code differs
-
-As of Dec 20:
-
-- **Code differs.** Live `signalling.py` still auto-throws. `_layout_switches` marks the lever thrown when the signaled legs are the toe and the diverging leg, and `_throw_levers` writes `targetstate "1"`. Small follow-up: remove that auto-throw so stock switch direction stays as laid.
-- Possible mainline cantilever fallback under `"snagroar"` if mainline tracks fall back to dwarfs. A CROR dwarf is one `dwarf_rygl` and cannot show the three-lamp speed aspects.
-- Absorbed short plain joints: after a short signaled stretch merges, check the remaining lone lunar into the dark.
-- Extra dwarf check on older maps, for heads placed before the PR #51 warn-and-keep rule.
+CTC in the ruleset: `CTC == 2` is Force, `CTC == 0` is Hold.

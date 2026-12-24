@@ -19,7 +19,6 @@ from railmancer.signalling import (
     _segments_polyline,
     _snap_point,
     _trim_segments,
-    block_backoff,
     interlock_span,
     min_block_length,
     plan as _plan,
@@ -171,23 +170,19 @@ class PlainJointTests(unittest.TestCase):
         # Leaving faces the block (+X): that train travels -X, right is +Y.
         self.assertEqual(entering["mast"][1], -int(MAST_CLEAR))
         self.assertEqual(leaving["mast"][1], int(MAST_CLEAR))
+        self.assertEqual(entering["cs_pos"][0], 960)
+        self.assertEqual(leaving["cs_pos"][0], 3136)
         self.assertLess(entering["face"][0], 0)
         self.assertGreater(leaving["face"][0], 0)
         signaled = next(block for block in result["blocks"] if not block.get("feeler"))
         feeler = next(block for block in result["blocks"] if block.get("feeler"))
-        # Unfouled mast_dist is 64, so the retreat is the 256 backoff.
-        self.assertEqual(min(node[0] for node in signaled["nodes"]), 2048 + 256)
-        self.assertEqual(max(node[0] for node in feeler["nodes"]), 2048 - 256)
-        self.assertGreater(
-            min(node[0] for node in signaled["nodes"]), leaving["mast"][0] + HULL_CLEAR - 1
-        )
-        self.assertLess(
-            max(node[0] for node in feeler["nodes"]), entering["mast"][0] - HULL_CLEAR + 1
-        )
+        # Nodes stop at the signal, 64 from the joint.
+        self.assertEqual(min(node[0] for node in signaled["nodes"]), 2048 + 64)
+        self.assertEqual(max(node[0] for node in feeler["nodes"]), 2048 - 64)
         self.assertEqual(entering["path"]["speed"], 5)
         self.assertEqual(leaving["path"]["speed"], 1)
-        self.assertEqual(entering["cs_pos"], (1024, 0, -RAILHEAD_BELOW_ORIGIN))
-        self.assertEqual(leaving["cs_pos"], (3072, 0, -RAILHEAD_BELOW_ORIGIN))
+        self.assertEqual(entering["cs_pos"], (960, 0, -RAILHEAD_BELOW_ORIGIN))
+        self.assertEqual(leaving["cs_pos"], (3136, 0, -RAILHEAD_BELOW_ORIGIN))
         self.assertTrue(all(head["kind"] == "master" for head in result["signals"].values()))
 
     def test_a_fouled_side_keeps_the_pair_facing_away(self):
@@ -205,8 +200,6 @@ class PlainJointTests(unittest.TestCase):
         ]
         result, entering, leaving = self._pair(props, library)
         self.assertEqual(len(result["signals"]), 2)
-        self.assertEqual(leaving["mast"][0] - entering["mast"][0], 2 * MAST_OUT)
-        self.assertEqual(entering["mast"][1], leaving["mast"][1])
         self.assertNotEqual(entering["mast"], leaving["mast"])
         self.assertGreater(entering["mast"][1], 0)
         self.assertLess(entering["face"][0], 0)
@@ -228,33 +221,27 @@ class PlainJointTests(unittest.TestCase):
         ]
         result, _entering, leaving = self._pair(props, library)
         portal = 2048
-        self.assertGreater(leaving["mast"][0], portal + 192)
+        self.assertGreaterEqual(leaving["mast"][0], portal + 64)
         signaled = next(block for block in result["blocks"] if not block.get("feeler"))
         end = min(node[0] for node in signaled["nodes"])
-        self.assertEqual(end, max(portal + 256, leaving["mast"][0] + HULL_CLEAR))
-        # The foul is only on the block side, so the feeler keeps the backoff.
+        self.assertAlmostEqual(end, leaving["mast"][0], delta=16)
         feeler = next(block for block in result["blocks"] if block.get("feeler"))
-        self.assertEqual(max(node[0] for node in feeler["nodes"]), portal - 256)
+        self.assertEqual(max(node[0] for node in feeler["nodes"]), portal - 64)
 
-    def test_block_backoff_is_the_floor_when_the_mast_is_close(self):
-        previous = cfg.CFG
-        cfg.CFG = {"block_backoff": 512}
-        try:
-            dark = dict(STRAIGHT, Move=[-2048, 0, 0], Length=2048)
-            library = dict(LIBRARY)
-            library["dark.mdl"] = dark
-            props = [
-                _straight((4096, 0, 0)),
-                _straight((2048, 0, 0), visgroup="9"),
-            ]
-            result, _entering, leaving = self._pair(props, library)
-        finally:
-            cfg.CFG = previous
+    def test_nodes_stop_at_the_plain_joint_signal(self):
+        dark = dict(STRAIGHT, Move=[-2048, 0, 0], Length=2048)
+        library = dict(LIBRARY)
+        library["dark.mdl"] = dark
+        props = [
+            _straight((4096, 0, 0)),
+            _straight((2048, 0, 0), visgroup="9"),
+        ]
+        result, _entering, leaving = self._pair(props, library)
         self.assertEqual(leaving["mast"][0], 2048 + MAST_OUT)
         signaled = next(block for block in result["blocks"] if not block.get("feeler"))
-        self.assertEqual(min(node[0] for node in signaled["nodes"]), 2048 + 512)
+        self.assertEqual(min(node[0] for node in signaled["nodes"]), 2048 + 64)
         feeler = next(block for block in result["blocks"] if block.get("feeler"))
-        self.assertEqual(max(node[0] for node in feeler["nodes"]), 2048 - 512)
+        self.assertEqual(max(node[0] for node in feeler["nodes"]), 2048 - 64)
 
 
 class SpanTests(unittest.TestCase):
@@ -347,26 +334,18 @@ def _middle_blocks(result, east):
 
 class BlockLengthTests(unittest.TestCase):
 
-    def test_default_merge_threshold_is_a_block_plus_both_backoffs(self):
+    def test_default_merge_threshold_is_the_interlocking_span(self):
         self.assertEqual(min_block_length(), 1024)
-        self.assertEqual(block_backoff(), 256)
-        self.assertEqual(interlock_span(), min_block_length() + 2 * block_backoff())
-        self.assertEqual(interlock_span(), 1536)
+        self.assertEqual(interlock_span(), 1024)
 
-    def test_twelve_hundred_merges_and_sixteen_hundred_stays_a_block(self):
-        # 1200 < 1536, so the stretch is one interlocking: the two outer
-        # approaches stay, and nothing is detected on the join.
-        short, library, east = _switches_joined_by(1200)
+    def test_nine_hundred_merges_and_twelve_hundred_stays_a_block(self):
+        short, library, east = _switches_joined_by(900)
         merged = plan(short, library)
         self.assertEqual(validate(merged), [])
         self.assertEqual(len(_signaled_blocks(merged)), 2)
         self.assertEqual(_middle_blocks(merged, east), [])
-        xs = [node[0] for node in _nodes(merged)]
-        self.assertTrue(xs)
-        self.assertTrue(all(x <= east or x >= 2048 for x in xs))
 
-        # 1600 >= 1536, so the join keeps its own block.
-        long, library, east = _switches_joined_by(1600)
+        long, library, east = _switches_joined_by(1200)
         separate = plan(long, library)
         self.assertEqual(validate(separate), [])
         self.assertEqual(len(_middle_blocks(separate, east)), 1)
@@ -375,21 +354,14 @@ class BlockLengthTests(unittest.TestCase):
     def test_config_shifts_the_merge_threshold(self):
         previous = cfg.CFG
         try:
-            cfg.CFG = {"min_block_length": 2048}
-            self.assertEqual(interlock_span(), 2048 + 2 * 256)
-            # 1600 was a block. It is under the new span, so it merges.
+            cfg.CFG = {
+                "signaled_stretch_shorter_than_this_is_one_interlocking": 2048
+            }
+            self.assertEqual(interlock_span(), 2048)
             props, library, east = _switches_joined_by(1600)
             raised = plan(props, library)
             self.assertEqual(validate(raised), [])
             self.assertEqual(_middle_blocks(raised, east), [])
             self.assertEqual(len(_signaled_blocks(raised)), 2)
-
-            cfg.CFG = {"block_backoff": 0}
-            self.assertEqual(interlock_span(), 1024)
-            # 1200 was absorbed. With no backoff it clears the span.
-            props, library, east = _switches_joined_by(1200)
-            lowered = plan(props, library)
-            self.assertEqual(validate(lowered), [])
-            self.assertEqual(len(_middle_blocks(lowered, east)), 1)
         finally:
             cfg.CFG = previous

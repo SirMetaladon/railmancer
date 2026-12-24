@@ -16,10 +16,7 @@ import numpy as np
 from railmancer import cfg, lines, track
 from railmancer.signalling import (
     BRACKET_TRIPLE,
-    BRACKET_TRIPLE_Z,
     HEAD_AHEAD,
-    HEAD_STEP,
-    HEAD_TOP,
     SIGNAL_MODEL,
     SNAGROAR_DWARF_MODEL,
     SNAGROAR_DWARF_TYPE,
@@ -195,6 +192,7 @@ class RulesetTests(unittest.TestCase):
             "cl_high_l3",
             "cl_dwarf",
             "cl_dwarf_l",
+            "sl_dwarf_2x",
         ):
             self.assertIn(sigtype, system["sigtypes"])
         high = system["sigtypes"]["cl_high"]["278 Clear"]
@@ -203,6 +201,10 @@ class RulesetTests(unittest.TestCase):
         self.assertEqual(system["sigtypes"]["cl_high_l1"]["290a Restricting"]["bg1"], "3")
         self.assertEqual(system["sigtypes"]["cl_high_l2"]["290a Restricting"]["bg2"], "3")
         self.assertEqual(system["sigtypes"]["cl_high_l3"]["290a Restricting"]["bg3"], "3")
+        dwarf = system["sigtypes"]["sl_dwarf_2x"]
+        self.assertEqual(dwarf["292 Stop"]["bg1"], "1 1")
+        self.assertEqual(dwarf["278 Clear"]["bg1"], "1 6")
+        self.assertEqual(dwarf["290a Restricting"]["bg1"], "3 1")
         dwarf = system["sigtypes"]["cl_dwarf_l"]
         self.assertEqual(dwarf["292 Stop"]["bg1"], "1 1 1 1")
         self.assertEqual(dwarf["290a Restricting"]["bg1"], "3 3 3 3")
@@ -236,14 +238,11 @@ class HeadGroupingTests(unittest.TestCase):
         mast_z = float(mast[2])
         self.assertEqual(master["sigtype"], "cl_high_l3")
         self.assertEqual(master["head_offset"], (float(HEAD_AHEAD), 0.0))
-        self.assertEqual(master["pos"], (ahead[0], ahead[1], mast_z + 168))
-        self.assertEqual(master["pos"][2], rail_z + HEAD_TOP)
+        self.assertEqual(master["pos"], (ahead[0], ahead[1], mast_z + 312))
         self.assertEqual(len(master["slaves"]), 2)
-        self.assertEqual(master["slaves"][0]["pos"], (ahead[0], ahead[1], mast_z + 112))
-        self.assertEqual(master["slaves"][1]["pos"], (ahead[0], ahead[1], mast_z + 56))
-        self.assertEqual(master["slaves"][0]["pos"][2], rail_z + HEAD_TOP - HEAD_STEP)
-        self.assertEqual(master["slaves"][1]["pos"][2], rail_z + HEAD_TOP - 2 * HEAD_STEP)
-        self.assertEqual(master["bracket"], (mast[0], mast[1], mast_z + BRACKET_TRIPLE_Z))
+        self.assertEqual(master["slaves"][0]["pos"], (ahead[0], ahead[1], mast_z + 256))
+        self.assertEqual(master["slaves"][1]["pos"], (ahead[0], ahead[1], mast_z + 200))
+        self.assertEqual(master["bracket"], (mast[0], mast[1], mast_z + 304))
         entity = next(
             item
             for item in _masters(result)
@@ -270,7 +269,7 @@ class HeadGroupingTests(unittest.TestCase):
             and item.get("group_key") == entity.get("group_key")
         ]
         self.assertEqual(len(brackets), 1)
-        self.assertEqual(brackets[0]["pos"], (mast[0], mast[1], mast_z + BRACKET_TRIPLE_Z))
+        self.assertEqual(brackets[0]["pos"], (mast[0], mast[1], mast_z + 304))
         slaves = [
             item
             for item in _slaves(result)
@@ -303,7 +302,7 @@ class HeadGroupingTests(unittest.TestCase):
         slaves = _slaves(result)
         self.assertEqual(len(slaves), 2 * len(result["signals"]))
         self.assertTrue(all(slave["mdl"] == SIGNAL_MODEL for slave in slaves))
-        self.assertTrue(all(slave["bodygroups"] == "1" for slave in slaves))
+        self.assertTrue(all(slave.get("bodygroups") == "" for slave in slaves))
 
     def test_three_head_mast_links_two_slaves(self):
 
@@ -335,24 +334,21 @@ class HeadGroupingTests(unittest.TestCase):
         self.assertEqual([slave["name"] for slave in master["slaves"]], ["top_s1", "top_s2"])
         self.assertEqual(len(master["paths"]), 3)
         mast_z = float(master["mast"][2])
-        self.assertEqual(master["pos"], (HEAD_AHEAD, 0.0, mast_z + 168))
-        self.assertEqual(master["slaves"][0]["pos"], (HEAD_AHEAD, 0.0, mast_z + 112))
-        self.assertEqual(master["slaves"][1]["pos"], (HEAD_AHEAD, 0.0, mast_z + 56))
-        self.assertEqual(master["pos"][2], HEAD_TOP)
-        self.assertEqual(master["slaves"][0]["pos"][2], HEAD_TOP - HEAD_STEP)
-        self.assertEqual(master["slaves"][1]["pos"][2], HEAD_TOP - 2 * HEAD_STEP)
-        self.assertEqual(master["bracket"], (0.0, 0.0, mast_z + BRACKET_TRIPLE_Z))
+        self.assertEqual(master["pos"], (HEAD_AHEAD, 0.0, mast_z + 312))
+        self.assertEqual(master["slaves"][0]["pos"], (HEAD_AHEAD, 0.0, mast_z + 256))
+        self.assertEqual(master["slaves"][1]["pos"], (HEAD_AHEAD, 0.0, mast_z + 200))
+        self.assertEqual(master["bracket"], (0.0, 0.0, mast_z + 304))
 
     def _stack_head(self, yaw, mast, rail_z, name="ref"):
 
         return {
             "name": name,
             "mast_key": (1, 0, 0),
-            "pos": (mast[0], mast[1], rail_z + HEAD_TOP),
+            "pos": (mast[0], mast[1], mast[2]),
             "yaw": yaw,
             "mast": mast,
             "rail_z": rail_z,
-            "bracket": (mast[0], mast[1], rail_z + HEAD_TOP - 8),
+            "bracket": (mast[0], mast[1], mast[2]),
             "ordinal": 1,
             "diverging": False,
             "path": {
@@ -368,36 +364,38 @@ class HeadGroupingTests(unittest.TestCase):
     def test_reference_yaw_places_heads_sixteen_forward(self):
 
         # Hammer reference: yaw -90, mast (0, 0, 12.5), heads at y=-16.
-        mast = (0.0, 0.0, 12.5)
-        grouped = _group_heads([self._stack_head(-90.0, mast, 28.5)], "snagroar")
+        mast = (0.0, 0.0, 16.0)
+        grouped = _group_heads([self._stack_head(-90.0, mast, 0.0)], "snagroar")
         master = grouped[0]
         self.assertEqual(master["mast"], mast)
-        self.assertEqual(master["bracket"], (0.0, 0.0, 172.5))
-        self.assertEqual(master["pos"], (0.0, -16.0, 180.5))
-        self.assertEqual(master["slaves"][0]["pos"], (0.0, -16.0, 124.5))
-        self.assertEqual(master["slaves"][1]["pos"], (0.0, -16.0, 68.5))
+        self.assertEqual(master["bracket"], (0.0, 0.0, 320.0))
+        self.assertEqual(master["pos"], (0.0, -16.0, 328.0))
+        self.assertEqual(master["slaves"][0]["pos"], (0.0, -16.0, 272.0))
+        self.assertEqual(master["slaves"][1]["pos"], (0.0, -16.0, 216.0))
         entities = []
         _append_interlocking_entities(entities, [], [master], ("mast", (1, 0, 0)), "snagroar")
         models = [item.get("mdl") for item in entities if item.get("classname") == "prop_static"]
         self.assertEqual(models.count(BRACKET_TRIPLE), 1)
         self.assertFalse(any(str(model).endswith("bracket_1_single.mdl") for model in models))
         bracket = next(item for item in entities if item.get("mdl") == BRACKET_TRIPLE)
-        self.assertEqual(bracket["pos"], (0.0, 0.0, 172.5))
+        self.assertEqual(bracket["pos"], (0.0, 0.0, 320.0))
         self.assertEqual(bracket["ang"], (0, -90.0, 0))
         emitted = {
             item["targetname"]: item
             for item in entities
             if item.get("classname") in ("tp3_signal_master", "tp3_signal_slave")
         }
-        self.assertEqual(emitted["ref"]["pos"], (0.0, -16.0, 180.5))
-        self.assertEqual(emitted["ref_s1"]["pos"], (0.0, -16.0, 124.5))
-        self.assertEqual(emitted["ref_s2"]["pos"], (0.0, -16.0, 68.5))
+        self.assertEqual(emitted["ref"]["pos"], (0.0, -16.0, 328.0))
+        self.assertEqual(emitted["ref_s1"]["pos"], (0.0, -16.0, 272.0))
+        self.assertEqual(emitted["ref_s2"]["pos"], (0.0, -16.0, 216.0))
+        self.assertEqual(emitted["ref"].get("bodygroups"), "")
 
     def test_rotated_yaw_offsets_heads_along_facing(self):
 
         yaw = 37.0
         mast = (64.0, -32.0, 12.5)
         grouped = _group_heads([self._stack_head(yaw, mast, 28.5, name="diag")], "snagroar")
+        mast = grouped[0]["mast"]
         master = grouped[0]
         ahead = (
             mast[0] + HEAD_AHEAD * math.cos(math.radians(yaw)),
@@ -405,12 +403,12 @@ class HeadGroupingTests(unittest.TestCase):
         )
         self.assertAlmostEqual(master["pos"][0], ahead[0])
         self.assertAlmostEqual(master["pos"][1], ahead[1])
-        self.assertEqual(master["pos"][2], mast[2] + 168)
-        for slave, lift in zip(master["slaves"], (112, 56)):
+        self.assertEqual(master["pos"][2], mast[2] + 312)
+        for slave, lift in zip(master["slaves"], (256, 200)):
             self.assertAlmostEqual(slave["pos"][0], ahead[0])
             self.assertAlmostEqual(slave["pos"][1], ahead[1])
             self.assertEqual(slave["pos"][2], mast[2] + lift)
-        self.assertEqual(master["bracket"], (mast[0], mast[1], mast[2] + BRACKET_TRIPLE_Z))
+        self.assertEqual(master["bracket"], (mast[0], mast[1], mast[2] + 304))
         entities = []
         _append_interlocking_entities(entities, [], [master], ("mast", (1, 0, 0)), "snagroar")
         master_ent = next(
@@ -577,7 +575,6 @@ class TagAndDwarfTests(unittest.TestCase):
         master = grouped[0]
         self.assertEqual(master["sigtype"], SNAGROAR_DWARF_TYPE)
         self.assertEqual(master["mdl"], SNAGROAR_DWARF_MODEL)
-        self.assertEqual(master["tags"], "slow")
         self.assertEqual(master["slaves"], [])
         self.assertEqual(len(master["paths"]), 2)
         self.assertEqual(master["pos"][1], 0.0)
@@ -585,8 +582,8 @@ class TagAndDwarfTests(unittest.TestCase):
     def test_fouled_toe_emits_one_dwarf_master(self):
 
         props = _layout()
-        props.append(_straight((2112, 80, 0), visgroup="9"))
-        props.append(_straight((2112, 176, 0), visgroup="9"))
+        props.append(_straight((4096, 192, 0), visgroup="9"))
+        props.append(_straight((4096, -192, 0), visgroup="9"))
         result = plan(props, LIBRARY, signaled_ids=set())
         self.assertEqual(validate(result), [])
         dwarfs = [head for head in result["signals"].values() if head.get("dwarf")]
@@ -594,7 +591,6 @@ class TagAndDwarfTests(unittest.TestCase):
         dwarf = dwarfs[0]
         self.assertEqual(dwarf["sigtype"], SNAGROAR_DWARF_TYPE)
         self.assertEqual(dwarf["mdl"], SNAGROAR_DWARF_MODEL)
-        self.assertEqual(dwarf["tags"], "slow")
         self.assertEqual(dwarf.get("slaves") or [], [])
         entities = [
             item
@@ -604,7 +600,7 @@ class TagAndDwarfTests(unittest.TestCase):
         self.assertEqual(len(entities), 1)
         self.assertEqual(entities[0]["mdl"], SNAGROAR_DWARF_MODEL)
         self.assertEqual(entities[0]["sigtype"], SNAGROAR_DWARF_TYPE)
-        self.assertEqual(entities[0]["tags"], "slow")
+        self.assertNotIn("tags", entities[0])
         self.assertFalse(
             any(
                 item.get("classname") == "tp3_signal_slave"

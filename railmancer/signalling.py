@@ -17,11 +17,9 @@ the import.
 One signal system covers every site: each signaled switch, and each joint
 where signaled track meets unsignaled track. Sites joined by signaled
 track shorter than ``interlock_span()`` are one interlocking, including a
-single switch. That length is ``min_block_length`` plus ``block_backoff``
-at each end, so a block that remains has at least ``min_block_length`` of
-detection track after the two standoffs. A plain joint that stands alone
-is a zero-length interlocking. Its two signals stand ``MAST_OUT`` from
-the joint and face away from each other. Nothing else is signaled. A
+single switch. A plain joint that stands alone is a zero-length
+interlocking. Its two signals stand the plain-joint distance from the
+joint and face away from each other. Nothing else is signaled. A
 plain end of track with no dark track beyond has no signal.
 
 In ``boss``, each head is its own master and keeps its own path. The
@@ -43,10 +41,10 @@ lunar, yellow, flashing yellow, green, flashing green.
 Nodes sit on the centerline at the railhead. The RSG mesh puts that
 railhead 8 units below the prop origin, so node z is the origin grade
 minus that constant. A straight keeps its ends. A curve is sampled so the
-chord stays within ``node_chord_deviation`` (default 32) of the rail. XY
-snaps to the 16-unit grid; Z is the grade, not that grid. The block hull
-is 96 wide, so 32 is still inside the scan. Cab-signal points use that
-same railhead, not the signal head.
+chord stays within ``signal_node_maximum_chord_deviation_from_rail``
+(default 32) of the rail. XY snaps to the 16-unit grid; Z is the grade,
+not that grid. The block hull is 96 wide, so 32 is still inside the scan.
+Cab-signal points use that same railhead, on the approach spline.
 """
 
 import json
@@ -58,45 +56,42 @@ from railmancer import cfg, joincheck, lines, settings, tools, track, vmfparse, 
 
 # Half of hull_lw (96). A chord inside this still covers the rail center.
 HULL_HALF_WIDTH = 48
-# One grid step past that hull. A node this far beyond the signal keeps a
-# snapped hull from poking out past the mast.
-HULL_CLEAR = HULL_HALF_WIDTH + 16
 NODE_CHORD_DEVIATION = 32
 FEELER_LENGTH = 2000
-BLOCK_BACKOFF = 256
-MAST_OUT = 64
 HEAD_AHEAD = 16
 CS_DISTANCE = 1024
-MAST_DROP = 16
-HEAD_TOP_Z = 152
-HEAD_TOP = HEAD_TOP_Z
-# Interlocking masts sit 128 off the local tangent and are never pushed
-# wider. The 16-grid can pull that spot inward, so a station is kept only
-# when the snapped mast still clears. Own-rail clearance is that tangent
-# offset, so a chord's sagitta cannot reject the mast. The guide is the
-# exit centerline, not a straight ray or a snapped feeler chord. Other
-# centerlines use the same 128 with a float epsilon. Dwarves are the
-# fallback (96, then 80, then 64); every head clears 64. Rungs drop by 56.
-MAST_CLEAR = 128.0
-DWARF_CLEAR = 64.0
-CLEAR_EPS = 1e-4
-MAST_SCAN = 512.0
-MAST_STEP = 16.0
 RUNG_DROP = 56.0
 HEAD_STEP = RUNG_DROP
 ALIGN_DEG = 2.0
-# Shortest detection track a block keeps after block_backoff at each end.
-# interlock_span() adds both of those standoffs and is the merge length.
 MIN_BLOCK_LENGTH = 1024.0
+LEGS_SIDE_DISTANCE = 2048.0
+TOE_SIDE_DISTANCE = 768.0
+PLAIN_JOINT_DISTANCE = 64.0
+MAST_LATERAL = 192.0
+DWARF_LATERAL = 96.0
+CLEARANCE_MARGIN = 15.0
+SEARCH_STEP = 64.0
+SEARCH_BUDGET = 1536.0
+SPLIT_BLOCK_MILES = 0.6
+SPLIT_SEARCH_MILES = 0.1
+MAST_VERTICAL_OFFSET = 16.0
+DWARF_VERTICAL_OFFSET = 8.0
+BRACKET_ABOVE_GROUND = 320.0
+HEAD_Z_FROM_GROUND = (328.0, 272.0, 216.0)
+GROUND_BELOW_TRACK = -35.0
+# Names the older tests still import. Placement uses the CROR distances.
+MAST_CLEAR = MAST_LATERAL
+DWARF_CLEAR = DWARF_LATERAL - CLEARANCE_MARGIN
+MAST_OUT = PLAIN_JOINT_DISTANCE
+HEAD_TOP_Z = HEAD_Z_FROM_GROUND[0]
+HEAD_TOP = HEAD_TOP_Z
+HEAD_STEP = 56.0
+HULL_CLEAR = 16
+DWARF_ALONG = 16.0
 # Flat RSG straights and turnouts put their highest rail vertex at local
 # z=-8. The prop origin is that far above the railhead.
 RAILHEAD_BELOW_ORIGIN = 8
 DWARF_MODEL = "models/trakpak3_us/signals/colorlight/dwarf_rx.mdl"
-DWARF_TOP = 16.0
-DWARF_HEIGHT = 24.0
-DWARF_ALONG = 16.0
-CONCRETE_FLOOR = "CONCRETE/CONCRETEFLOOR009A"
-NODRAW = "TOOLS/TOOLSNODRAW"
 
 SPEED_FULL = 5
 SPEED_MEDIUM = 3
@@ -110,17 +105,23 @@ ASPECT_LUNAR = "Lunar"
 ASPECT_RED = "Red"
 
 SIGNAL_MODEL = "models/trakpak3_us/signals/searchlight/searchlight.mdl"
-SNAGROAR_DWARF_MODEL = "models/trakpak3_us/signals/colorlight/dwarf_rygl.mdl"
-MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl"
+SNAGROAR_DWARF_MODEL = (
+    "models/trakpak3_us/signals/searchlight/dwarf_searchlight_2x.mdl"
+)
+MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_24ft.mdl"
 BRACKET_SINGLE = "models/trakpak3_us/signals/generic/bracket_1_single.mdl"
+BRACKET_DOUBLE = "models/trakpak3_us/signals/generic/bracket_1_double.mdl"
 BRACKET_TRIPLE = "models/trakpak3_us/signals/generic/bracket_1_triple.mdl"
-# Triple bracket origin above the mast. Top head is 8 above that.
-BRACKET_TRIPLE_Z = 160
+BRACKET_TRIPLE_Z = 304.0
 SYSTEM_NAME = "boss"
 SIGNAL_TYPE = "rx"
 DWARF_SIGNAL_TYPE = "dwarf_rx"
 SNAGROAR_NAME = "snagroar"
-SNAGROAR_DWARF_TYPE = "cl_dwarf_l"
+# One master drives both lamps of dwarf_searchlight_2x. Bodygroup 1 is the
+# bottom lamp and bodygroup 2 is the top lamp. The type is the two-head
+# CROR mapping with lunar on the bottom lamp.
+SNAGROAR_DWARF_TYPE = "sl_dwarf_2x"
+_PLACED_SIGNAL_POINTS = []
 _ACTIVE_SYSTEM = None
 # Color bodygroup, applied by Trakpak3 as SetBodygroup(1, n) because the
 # exploded bg string is 1-indexed. Order is the rx.mdl Color submodels.
@@ -169,32 +170,107 @@ def aspect(occupied, speed, next_aspect):
 
 def feeler_length():
 
-    return _setting("feeler_length", FEELER_LENGTH)
-
-
-def block_backoff():
-
-    return _setting("block_backoff", BLOCK_BACKOFF)
+    return _setting(
+        "signal_feeler_length_onto_dark_track_beyond_mast", FEELER_LENGTH
+    )
 
 
 def min_block_length():
 
-    return _setting("min_block_length", MIN_BLOCK_LENGTH)
+    return _setting(
+        "signaled_stretch_shorter_than_this_is_one_interlocking", MIN_BLOCK_LENGTH
+    )
 
 
 def interlock_span():
 
-    # A block between two sites loses block_backoff at each end before
-    # detection starts. A shorter stretch is one interlocking, so what
-    # remains is at least min_block_length of detection track.
-    return min_block_length() + 2.0 * block_backoff()
+    # A signaled stretch shorter than this is one interlocking.
+    return min_block_length()
+
+
+def legs_side_distance():
+
+    return _setting(
+        "cror_signal_distance_from_switch_toe_when_placed_on_legs_side",
+        LEGS_SIDE_DISTANCE,
+    )
+
+
+def toe_side_distance():
+
+    return _setting(
+        "cror_signal_distance_from_switch_toe_when_placed_on_toe_side",
+        TOE_SIDE_DISTANCE,
+    )
+
+
+def plain_joint_distance():
+
+    return _setting("cror_signal_distance_from_plain_joint", PLAIN_JOINT_DISTANCE)
+
+
+def mast_lateral():
+
+    return _setting(
+        "cror_signal_lateral_distance_from_track_centerline", MAST_LATERAL
+    )
+
+
+def dwarf_lateral():
+
+    return _setting(
+        "cror_dwarf_lateral_distance_from_track_centerline", DWARF_LATERAL
+    )
+
+
+def clearance_margin():
+
+    return _setting("cror_signal_clearance_margin_of_error", CLEARANCE_MARGIN)
+
+
+def search_step():
+
+    return max(_setting("cror_signal_search_step_along_track", SEARCH_STEP), 1.0)
+
+
+def search_budget():
+
+    return _setting(
+        "cror_signal_search_distance_forward_along_track_before_giving_up",
+        SEARCH_BUDGET,
+    )
+
+
+def cab_distance():
+
+    return _setting("cror_cab_signal_distance_along_approach", CS_DISTANCE)
+
+
+def mast_vertical_offset():
+
+    return _setting("cror_mast_vertical_offset_from_ground", MAST_VERTICAL_OFFSET)
+
+
+def split_block_miles():
+
+    return _setting(
+        "cror_longest_single_block_before_splitting_miles", SPLIT_BLOCK_MILES
+    )
+
+
+def split_search_miles():
+
+    return _setting(
+        "cror_split_signal_search_distance_either_side_of_even_split_miles",
+        SPLIT_SEARCH_MILES,
+    )
 
 
 def _exit_standoff(mast_dist):
 
-    # The mast search starts at 64. Unfouled, max(256, 128) restores the
-    # old standoff. A mast pushed past 192 pulls the nodes back with it.
-    return max(block_backoff(), float(mast_dist) + HULL_CLEAR)
+    # Nodes stop at the signal. The retreat is the mast's distance from
+    # the portal, along the rail.
+    return max(0.0, float(mast_dist))
 
 
 def _setting(key, default):
@@ -209,10 +285,11 @@ def _setting(key, default):
 
 def chord_limit():
 
-    if not isinstance(cfg.CFG, dict) or cfg.CFG.get("node_chord_deviation") is None:
+    key = "signal_node_maximum_chord_deviation_from_rail"
+    if not isinstance(cfg.CFG, dict) or cfg.CFG.get(key) is None:
         return float(NODE_CHORD_DEVIATION)
     try:
-        return max(1.0, float(cfg.CFG.get("node_chord_deviation")))
+        return max(1.0, float(cfg.CFG.get(key)))
     except (TypeError, ValueError):
         return float(NODE_CHORD_DEVIATION)
 
@@ -308,7 +385,6 @@ def apply(map_name, output_dir=None, props=None, library=None):
     )
     if text and vmfpy.base_map is not None:
         vmfpy.base_map.consumed_spans.extend(signal_member_spans(text))
-    _throw_levers(result["thrown_levers"])
     for entity in result["entities"]:
         vmfpy.add_entity(entity)
     for brush in result.get("brushes") or []:
@@ -402,7 +478,9 @@ def compile_network(pieces, signal_system=None):
 
 def _compile_network(pieces, system):
 
-    layout, thrown = _layout_switches(pieces)
+    global _PLACED_SIGNAL_POINTS
+    _PLACED_SIGNAL_POINTS = []
+    layout = _layout_switches(pieces)
     adj = _plain_adjacency(pieces)
     chains = _walk_chains(pieces, adj)
     switch_at = _switches_by_end(pieces, layout)
@@ -411,6 +489,7 @@ def _compile_network(pieces, system):
         block = _block_from_chain(pieces, chain, switch_at)
         if block:
             blocks.append(block)
+    blocks = _split_long_blocks(blocks)
     groups, internal = _build_interlockings(pieces, blocks)
     for group in groups:
         for index in group["switches"]:
@@ -430,6 +509,8 @@ def _compile_network(pieces, system):
     heads = []
     for group in groups:
         heads.extend(_signal_group(pieces, blocks, group, feelers))
+    heads.extend(_split_heads(blocks))
+    _assign_head_counts(blocks, heads)
     warnings = _nudge_masts(pieces, heads)
     _retreat_exits(pieces, heads, feelers)
     used_feelers = {
@@ -484,7 +565,7 @@ def _compile_network(pieces, system):
         "nodes": [_fmt(pos) for pos in node_list],
         "chains": chains_out,
         "switch_names": switch_names,
-        "thrown_levers": thrown,
+        "thrown_levers": set(),
         "warnings": warnings,
         "entities": entities,
         "brushes": brushes,
@@ -828,6 +909,19 @@ def _snagroar_high(restricting):
     return types
 
 
+def _snagroar_searchlight_dwarf():
+
+    # dwarf_searchlight_2x: bodygroup 1 is the bottom lamp, bodygroup 2 the
+    # top. Aspects follow a two-head CROR mast with lunar on the bottom.
+    types = {"test": True}
+    for name, body in _SNAGROAR_HIGH.items():
+        top, _mid, bottom = body
+        if name == "290a Restricting":
+            top, bottom = 1, 3
+        types[name] = _heads_appearance("%s %s" % (bottom, top), "0", "0")
+    return types
+
+
 def _snagroar_dwarf(restricting):
 
     types = {"test": True}
@@ -852,6 +946,7 @@ def _snagroar_system():
             "cl_high_l3": _snagroar_high((1, 1, 3)),
             "cl_dwarf": _snagroar_dwarf("2 2 2 2"),
             "cl_dwarf_l": _snagroar_dwarf("3 3 3 3"),
+            SNAGROAR_DWARF_TYPE: _snagroar_searchlight_dwarf(),
         },
         "tags": {
             "restricted": True,
@@ -1090,7 +1185,11 @@ def _head_entity(head):
         "ang": (0, yaw, 0),
         "mdl": head.get("mdl") or SIGNAL_MODEL,
         "skin": 0,
-        "bodygroups": "0 1",
+        "bodygroups": (
+            ""
+            if "searchlight" in str(head.get("mdl") or "")
+            else "0 1"
+        ),
         "sysname": head.get("sysname") or SYSTEM_NAME,
         "sigtype": head.get("sigtype")
         or (DWARF_SIGNAL_TYPE if head.get("dwarf") else SIGNAL_TYPE),
@@ -1124,32 +1223,10 @@ def _slave_entity(slave, group_key):
         "ang": (0, _angle(slave["yaw"]), 0),
         "mdl": SIGNAL_MODEL,
         "skin": 0,
-        "bodygroups": "1",
+        "bodygroups": "",
         "visgroup": vmfpy.VISGROUP_SIGNALS,
         "group_key": group_key,
     }
-
-
-def _throw_levers(names):
-
-    if not names:
-        return
-    for entity in vmfpy.Entities:
-        _mark_lever(entity, names)
-
-
-def _mark_lever(entity, names):
-
-    if isinstance(entity, list):
-        for item in entity:
-            _mark_lever(item, names)
-        return
-    if not isinstance(entity, dict):
-        return
-    if entity.get("classname") != "tp3_switch_lever_anim":
-        return
-    if entity.get("lever") in names:
-        entity["targetstate"] = "1"
 
 
 def _name_feelers(blocks, feelers):
@@ -1247,33 +1324,46 @@ def _snagroar_path(head):
     return path
 
 
+def _head_count_of(master):
+
+    count = int(master.get("head_count") or 3)
+    return min(max(count, 1), 3)
+
+
+def _bracket_model(count):
+
+    if count >= 3:
+        return BRACKET_TRIPLE
+    if count == 2:
+        return BRACKET_DOUBLE
+    return BRACKET_SINGLE
+
+
+def _sigtype_for_heads(count):
+
+    if count >= 3:
+        return "cl_high_l3"
+    if count == 2:
+        return "cl_high_l2"
+    return "cl_high_l1"
+
+
 def _center_snagroar_stack(master):
 
-    # Speed aspects need three lamps. Stack them with no left/right stagger.
-    # Each head sits HEAD_AHEAD forward so the lamp stands outside the mast.
-    # One triple bracket is centered on the mast, 160 above the mast origin.
-    if master.get("rail_z") is not None:
-        rail_z = float(master["rail_z"])
-    elif master.get("mast") is not None:
-        rail_z = float(master["mast"][2]) + MAST_DROP
-    else:
-        rail_z = float(master["pos"][2]) - HEAD_TOP
-    mast = master.get("mast") or (
-        master["pos"][0],
-        master["pos"][1],
-        rail_z - MAST_DROP,
-    )
+    # Heads sit HEAD_AHEAD forward. Heights are the VMF stack, shifted with
+    # the mast when cror_mast_vertical_offset_from_ground moves.
+    mast = master.get("mast") or master["pos"]
     yaw = master["yaw"]
     master["mast"] = mast
+    count = _head_count_of(master)
+    shift = float(mast[2]) - MAST_VERTICAL_OFFSET
     stack = []
     slaves = []
-    for slot in range(3):
-        rung = HEAD_TOP - slot * HEAD_STEP
-        z = rail_z + rung
+    for slot in range(count):
+        z = HEAD_Z_FROM_GROUND[slot] + shift
         pose = master if slot == 0 else {"yaw": yaw, "mast": mast}
         pose["slot"] = slot
         pose["head_offset"] = (float(HEAD_AHEAD), 0.0)
-        pose["rung"] = rung
         pose["yaw"] = yaw
         pose["mast"] = mast
         pose["pos"] = (mast[0], mast[1], z)
@@ -1286,8 +1376,10 @@ def _center_snagroar_stack(master):
         stack.append(pose)
     master["slaves"] = slaves
     master["stack"] = stack
-    master["sigtype"] = "cl_high_l3"
-    master["bracket"] = (mast[0], mast[1], mast[2] + BRACKET_TRIPLE_Z)
+    master["sigtype"] = _sigtype_for_heads(count)
+    master["head_count"] = count
+    master["bracket"] = (mast[0], mast[1], BRACKET_ABOVE_GROUND + shift)
+    master["bracket_model"] = _bracket_model(count)
     master["bracket_yaw"] = yaw
 
 
@@ -1323,14 +1415,20 @@ def _group_heads(heads, system):
         if dwarf:
             master["sigtype"] = SNAGROAR_DWARF_TYPE
             master["mdl"] = SNAGROAR_DWARF_MODEL
-            master["tags"] = "slow"
             master["slaves"] = []
             master["stack"] = []
             master["head_offset"] = (0.0, 0.0)
+            master["pos"] = (
+                master["mast"][0],
+                master["mast"][1],
+                master["mast"][2],
+            )
+            if master.get("intermediate"):
+                master["tags"] = "abs"
             _seat_head(master)
         else:
             master["mdl"] = SIGNAL_MODEL
-            if _plain_joint(master):
+            if _plain_joint(master) or master.get("intermediate"):
                 master["tags"] = "abs"
             _center_snagroar_stack(master)
         masters.append(master)
@@ -1753,13 +1851,11 @@ def _dark_at(pieces, key, seen):
 def _layout_switches(pieces):
     """Switches with two or three signaled legs get the full mast set.
 
-    One leg off the network is still that set. The lever starts thrown
-    when the main leg is the one that is off and the toe and diverging
-    leg are on.
+    One leg off the network is still that set. Stock switch direction
+    stays as laid.
     """
 
     layout = set()
-    thrown = set()
     for index, piece in enumerate(pieces):
         if not piece["switch"]:
             continue
@@ -1769,9 +1865,7 @@ def _layout_switches(pieces):
                 legs.add(leg)
         if len(legs) >= 2:
             layout.add(index)
-        if legs == {0, 2} and piece["lever"]:
-            thrown.add(piece["lever"])
-    return layout, thrown
+    return layout
 
 
 def _piece_lines(piece):
@@ -2653,9 +2747,20 @@ def _plant_heads(pieces, blocks, group, feelers):
         elif _dark_beyond(pieces, piece["ends"][leg]):
             # Feeler nodes are snapped chords. Offset a mast from those and
             # it reads short of the real curve, so both sides fail.
-            guide = _portal_guide(pieces, piece["ends"][leg], pos, face, MAST_SCAN)
+            guide = _portal_guide(
+                pieces,
+                piece["ends"][leg],
+                pos,
+                face,
+                legs_side_distance() + search_budget() + cab_distance(),
+            )
         else:
-            guide = [pos, _point_from(pos, face, MAST_SCAN)]
+            guide = [
+                pos,
+                _point_from(
+                    pos, face, legs_side_distance() + search_budget()
+                ),
+            ]
         described.append(
             {
                 "port": (index, leg),
@@ -2719,7 +2824,7 @@ def _plant_heads(pieces, blocks, group, feelers):
         esw, eleg = entrance["port"]
         for item, slot in placed:
             step = 0 if slot == 0 else abs(slot) - (0 if has_main else 1)
-            rung = HEAD_TOP_Z if slot == 0 else HEAD_TOP_Z - step * RUNG_DROP
+            rung = 0.0 if slot == 0 else -step * RUNG_DROP
             if slot == 0:
                 offset = (float(HEAD_AHEAD), 0.0)
             elif slot > 0:
@@ -2772,13 +2877,13 @@ def _plant_heads(pieces, blocks, group, feelers):
                     "mast": (
                         entrance["pos"][0],
                         entrance["pos"][1],
-                        rail_z - MAST_DROP,
+                        rail_z,
                     ),
                     "pos": (entrance["pos"][0], entrance["pos"][1], rail_z + rung),
                     "bracket": (
                         entrance["pos"][0],
                         entrance["pos"][1],
-                        rail_z + rung - 8,
+                        rail_z + rung,
                     ),
                     "bracket_yaw": yaw,
                     "yaw": yaw,
@@ -2803,7 +2908,11 @@ def _portal_guide(pieces, key, origin, face, reach=None):
 
     # The mast and the cab point share this polyline. It starts at the
     # portal and follows dark rail. It does not invent track past the end.
-    reach = float(CS_DISTANCE if reach is None else reach)
+    reach = float(
+        (legs_side_distance() + search_budget() + cab_distance())
+        if reach is None
+        else reach
+    )
     points = []
     seen = set()
     remain = reach
@@ -2853,11 +2962,13 @@ def _portal_guide(pieces, key, origin, face, reach=None):
         cursor = nxt
     origin = tuple(origin)
     if not points:
-        return [origin, _point_from(origin, face, float(MAST_SCAN))]
+        reach = legs_side_distance() + search_budget()
+        return [origin, _point_from(origin, face, reach)]
     if _dist(points[0], origin) > 1.5:
         points = [origin] + list(points)
     if len(points) < 2:
-        points = [points[0], _point_from(points[0], face, float(MAST_SCAN))]
+        reach = legs_side_distance() + search_budget()
+        points = [points[0], _point_from(points[0], face, reach)]
     return points
 
 
@@ -2952,8 +3063,8 @@ def _retreat_block_end(block, end_index, distance):
 def _plain_joint_heads(pieces, block, end_index, feelers):
 
     # A plain joint is a zero-length interlocking. One signal stands on the
-    # dark approach and one on the block. Each starts MAST_OUT from the
-    # joint and faces away, so the pair is 128 apart when neither is fouled.
+    # dark approach and one on the block. Each starts the plain-joint
+    # distance from the joint and faces its approaching train.
     end = block["ends"][end_index]
     inner = _exit_guide(block, end_index)
     joint = tuple(inner[0]) if inner else tuple(end["pos"])
@@ -2963,7 +3074,10 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
         if _unit(step) != (0.0, 0.0):
             into_block = _unit(step)
     if len(inner) < 2:
-        inner = [joint, _point_from(joint, into_block, MAST_SCAN)]
+        inner = [
+            joint,
+            _point_from(joint, into_block, plain_joint_distance() + search_budget()),
+        ]
     toward_dark = _neg(into_block)
     outer = _portal_guide(pieces, end["key"], joint, toward_dark)
     feeler = _feeler_from_end(pieces, {"pos": joint, "key": end["key"]}, feelers)
@@ -3000,15 +3114,15 @@ def _plain_joint_heads(pieces, block, end_index, feelers):
                 ),
                 "slot": 0,
                 "head_offset": (float(HEAD_AHEAD), 0.0),
-                "rung": HEAD_TOP_Z,
+                "rung": 0.0,
                 "face": face,
                 "guide": guide,
                 "exit_pos": pos,
                 "rail_z": rail_z,
                 "mast_key": (720000 + block["id"], end_index, 1 if leaving else 0),
-                "mast": (pos[0], pos[1], rail_z - MAST_DROP),
-                "pos": (pos[0], pos[1], rail_z + HEAD_TOP_Z),
-                "bracket": (pos[0], pos[1], rail_z + HEAD_TOP_Z - 8),
+                "mast": (pos[0], pos[1], rail_z),
+                "pos": (pos[0], pos[1], rail_z),
+                "bracket": (pos[0], pos[1], rail_z),
                 "yaw": 0.0,
                 "cs_pos": _rail_cs(pos),
                 "path": path,
@@ -3125,6 +3239,446 @@ def _pose_at(points, distance):
     return None
 
 
+def _ground_z(rail_z):
+
+    offset = GROUND_BELOW_TRACK
+    try:
+        from railmancer import terrain
+
+        offset = float(terrain.get().get("height_track_to_terrain", offset))
+    except Exception:
+        offset = GROUND_BELOW_TRACK
+    return float(rail_z) + offset
+
+
+def _clearance_points(segments):
+
+    # Scan-in and trackhammer samples are the centerline points. Tests that
+    # pass a segment list without encoding still get those segment points.
+    points = []
+    seen = set()
+
+    def add(point):
+        key = (round(float(point[0]), 3), round(float(point[1]), 3))
+        if key in seen:
+            return
+        seen.add(key)
+        points.append((float(point[0]), float(point[1])))
+
+    for segment in segments or []:
+        for point in segment:
+            add(point)
+    if not segments:
+        for point in lines.sampled_points or []:
+            if point and abs(float(point[0])) < 99999:
+                add(point)
+    for point in _PLACED_SIGNAL_POINTS:
+        add(point)
+    return points
+
+
+def _spot_clear(xy, radius, points, segments=None):
+
+    # Invalid when a track point, an earlier signal, or the rail between
+    # those points lies within the lateral offset minus the margin.
+    limit = float(radius) - clearance_margin()
+    best = None
+    for point in points:
+        dist = math.hypot(float(xy[0]) - point[0], float(xy[1]) - point[1])
+        best = dist if best is None else min(best, dist)
+        if dist < limit - 1e-6:
+            return False, dist
+    for segment in segments or []:
+        for left, right in zip(segment, segment[1:]):
+            dist = _xy_seg_dist(xy, left, right)
+            best = dist if best is None else min(best, dist)
+            if dist < limit - 1e-6:
+                return False, dist
+    return True, 0.0 if best is None else best
+
+
+def _oriented_leg(piece, leg):
+
+    points = list(_leg_polyline(piece, leg)[0])
+    toe = piece["positions"][0]
+    if points and _dist(points[0], toe) > _dist(points[-1], toe):
+        points = list(reversed(points))
+    return points
+
+
+def _join_poly(left, right):
+
+    out = list(left or [])
+    extra = list(right or [])
+    if out and extra and _dist(out[-1], extra[0]) < 1.5:
+        extra = extra[1:]
+    out.extend(extra)
+    return out
+
+
+def _approach_spline(pieces, head):
+
+    # One centerline, measured from the toe or the plain joint, walking
+    # away from the interlocking along the approach.
+    entrance = head.get("entrance")
+    guide = list(head.get("guide") or [])
+    if isinstance(entrance, tuple) and entrance and entrance[0] == "jn":
+        return guide, plain_joint_distance(), 0.0
+    if isinstance(entrance, tuple) and len(entrance) >= 2 and isinstance(entrance[0], int):
+        index, leg = entrance[0], entrance[1]
+        piece = pieces[index]
+        if piece.get("switch") and leg in (1, 2):
+            spline = _join_poly(_oriented_leg(piece, leg), guide)
+            lead = _polyline_length(_oriented_leg(piece, leg))
+            return spline, legs_side_distance(), lead
+        if piece.get("switch") and leg == 0:
+            return guide, toe_side_distance(), 0.0
+    return guide, plain_joint_distance(), 0.0
+
+
+def _station_pose(spline, distance, face):
+
+    if spline and len(spline) >= 2:
+        pose = _pose_at(spline, min(float(distance), _polyline_length(spline)))
+        if pose is not None:
+            return pose
+        last = spline[-1]
+        prev = spline[-2]
+        tangent = _unit((last[0] - prev[0], last[1] - prev[1])) or (_unit(face) or (1.0, 0.0))
+        return last, tangent
+    origin = spline[0] if spline else (0.0, 0.0, 0.0)
+    return _point_from(origin, face, distance), (_unit(face) or (1.0, 0.0))
+
+
+def _search_distances(start, spline):
+
+    length = _polyline_length(spline) if spline and len(spline) >= 2 else start
+    limit = min(float(start) + search_budget(), max(length, float(start)))
+    distance = float(start)
+    step = search_step()
+    seen = set()
+    while distance <= limit + 1e-6:
+        key = round(distance, 3)
+        if key not in seen:
+            seen.add(key)
+            yield distance
+        distance += step
+    if length + 1e-6 < start:
+        yield min(float(start), length)
+
+
+def _try_side(spline, face, distance, side, lateral, points, segments=None):
+
+    station, tangent = _station_pose(spline, distance, face)
+    aim, normal = _aim_normal(tangent, face, side)
+    raw = (
+        station[0] + normal[0] * lateral,
+        station[1] + normal[1] * lateral,
+    )
+    snapped = (_snap_component(raw[0]), _snap_component(raw[1]))
+    ok, clearance = _spot_clear(snapped, lateral, points, segments)
+    return ok, snapped, aim, station, clearance
+
+
+def _choose_signal_spot(spline, face, start, points, segments=None):
+
+    # Masts on the engineer's right, then left, then dwarfs right, then left.
+    order = (
+        ("mast", -1.0, mast_lateral()),
+        ("mast", 1.0, mast_lateral()),
+        ("dwarf", -1.0, dwarf_lateral()),
+        ("dwarf", 1.0, dwarf_lateral()),
+    )
+    best_miss = None
+    for kind, side, lateral in order:
+        for distance in _search_distances(start, spline):
+            ok, snapped, aim, station, clearance = _try_side(
+                spline, face, distance, side, lateral, points, segments
+            )
+            if ok:
+                return {
+                    "kind": kind,
+                    "xy": snapped,
+                    "aim": aim,
+                    "dist": distance,
+                    "station": station,
+                    "side": side,
+                }
+            if best_miss is None or clearance > best_miss:
+                best_miss = clearance
+    station, tangent = _station_pose(spline, start, face)
+    aim, normal = _aim_normal(tangent, face, -1.0)
+    raw = (
+        station[0] + normal[0] * dwarf_lateral(),
+        station[1] + normal[1] * dwarf_lateral(),
+    )
+    snapped = (_snap_component(raw[0]), _snap_component(raw[1]))
+    return {
+        "kind": "dwarf",
+        "xy": snapped,
+        "aim": aim,
+        "dist": float(start),
+        "station": station,
+        "side": -1.0,
+        "error": True,
+        "clearance": 0.0 if best_miss is None else best_miss,
+    }
+
+
+def _remember_signal_point(xy, rail_z):
+
+    point = (float(xy[0]), float(xy[1]), float(rail_z))
+    _PLACED_SIGNAL_POINTS.append((point[0], point[1]))
+    lines.stage_points([point])
+
+
+def _cab_on_spline(spline, signal_dist, face):
+
+    # The cab point sits on the approach, toward the approaching train.
+    target = float(signal_dist) + cab_distance()
+    pose = _station_pose(spline, target, face)
+    return _rail_cs(pose[0])
+
+
+def _split_long_blocks(blocks):
+
+    limit = tools.inches(split_block_miles())
+    if limit <= 1:
+        return blocks
+    out = []
+    for block in blocks:
+        out.extend(_split_one_block(block, limit))
+    return out
+
+
+def _heading_change(points, distance):
+
+    before = _pose_at(points, max(0.0, distance - 16.0))
+    after = _pose_at(points, min(_polyline_length(points), distance + 16.0))
+    if before is None or after is None:
+        return 0.0
+    left = before[1]
+    right = after[1]
+    dot = max(-1.0, min(1.0, left[0] * right[0] + left[1] * right[1]))
+    return math.degrees(math.acos(dot))
+
+
+def _best_cut(points, even, window):
+
+    length = _polyline_length(points)
+    lo = max(16.0, even - window)
+    hi = min(length - 16.0, even + window)
+    if hi < lo:
+        return min(max(even, 16.0), max(length - 16.0, 16.0))
+    best = even
+    best_change = None
+    distance = lo
+    while distance <= hi + 1e-6:
+        change = _heading_change(points, distance)
+        if best_change is None or change < best_change - 1e-9:
+            best_change = change
+            best = distance
+        elif abs(change - best_change) <= 1e-9 and abs(distance - even) < abs(best - even):
+            best = distance
+        distance += 16.0
+    return best
+
+
+def _slice_polyline(points, start, finish):
+
+    length = _polyline_length(points)
+    start = min(max(start, 0.0), length)
+    finish = min(max(finish, start), length)
+    trimmed, _used = _drop_prefix(points, start) if start > 1e-6 else (list(points), 0.0)
+    if finish < length - 1e-6:
+        keep = finish - start
+        trimmed, _used = _prefix(trimmed, keep)
+    if len(trimmed) < 2:
+        return list(points)
+    return trimmed
+
+
+def _block_from_polyline(source, points, start_end, finish_end):
+
+    nodes = _chain_nodes([(points, 0)], start_end.get("into") or (1.0, 0.0))
+    block = {
+        "nodes": nodes,
+        "polyline": list(points),
+        "segments": [(list(points), 0)],
+        "ends": [dict(start_end), dict(finish_end)],
+        "pieces": list(source.get("pieces") or []),
+        "split_from": source.get("split_from") or id(source),
+    }
+    block["ends"][0]["pos"] = nodes[0]
+    block["ends"][1]["pos"] = nodes[-1]
+    return block
+
+
+def _split_one_block(block, limit):
+
+    points = list(block.get("polyline") or [])
+    length = _polyline_length(points)
+    if length <= limit + 1e-6 or len(points) < 2:
+        return [block]
+    pieces = int(math.ceil(length / limit - 1e-9))
+    pieces = max(pieces, 2)
+    window = tools.inches(split_search_miles())
+    cuts = [0.0]
+    for index in range(1, pieces):
+        even = length * index / float(pieces)
+        cuts.append(_best_cut(points, even, window))
+    cuts.append(length)
+    cuts = sorted(cuts)
+    out = []
+    for index in range(len(cuts) - 1):
+        chunk = _slice_polyline(points, cuts[index], cuts[index + 1])
+        if index == 0:
+            start_end = dict(block["ends"][0])
+        else:
+            start_end = {
+                "pos": chunk[0],
+                "into": (1.0, 0.0),
+                "switch": None,
+                "layout": False,
+                "owner": None,
+                "key": ("split", id(block), index),
+                "split": True,
+            }
+        if index == len(cuts) - 2:
+            finish_end = dict(block["ends"][1])
+        else:
+            finish_end = {
+                "pos": chunk[-1],
+                "into": (1.0, 0.0),
+                "switch": None,
+                "layout": False,
+                "owner": None,
+                "key": ("split", id(block), index + 1),
+                "split": True,
+            }
+        out.append(_block_from_polyline(block, chunk, start_end, finish_end))
+    return out
+
+
+def _split_heads(blocks):
+
+    heads = []
+    ordinal = 0
+    for block in blocks:
+        for end_index, end in enumerate(block["ends"]):
+            if not end.get("split"):
+                continue
+            guide = _exit_guide(block, end_index)
+            face = _neg(end.get("into") or (1.0, 0.0))
+            if guide and len(guide) >= 2:
+                step = (guide[0][0] - guide[1][0], guide[0][1] - guide[1][1])
+                if _unit(step) != (0.0, 0.0):
+                    face = _unit(step)
+            pos = guide[0] if guide else end["pos"]
+            rail_z = float(pos[2])
+            ordinal += 1
+            heads.append(
+                {
+                    "kind": "master",
+                    "interlocking": False,
+                    "intermediate": True,
+                    "ordinal": ordinal,
+                    "entrance": ("sp", block["id"], end_index),
+                    "dest": ("block", block["id"]),
+                    "slot": 0,
+                    "head_offset": (float(HEAD_AHEAD), 0.0),
+                    "face": face,
+                    "guide": guide,
+                    "exit_pos": pos,
+                    "rail_z": rail_z,
+                    "mast_key": (730000 + block["id"], end_index, 0),
+                    "mast": (pos[0], pos[1], rail_z),
+                    "pos": (pos[0], pos[1], rail_z),
+                    "yaw": 0.0,
+                    "cs_pos": _rail_cs(pos),
+                    "path": {
+                        "speed": SPEED_FULL,
+                        "divergence": False,
+                        "switchlist": {},
+                        "block": block["name"],
+                    },
+                    "stand": (block["id"], end_index),
+                    "approach_block": block,
+                    "approach_end": end_index,
+                    "enter_end": end_index,
+                    "diverging": False,
+                    "name": "sig_sp_%s_%s" % (block["number"], end_index),
+                    "head_count": 1,
+                }
+            )
+    return heads
+
+
+def _assign_head_counts(blocks, heads):
+
+    # Next to an interlocking: 3. One signal away: 2. Further: 1.
+    by_block_end = {}
+    for head in heads:
+        stand = head.get("stand")
+        if isinstance(stand, tuple) and len(stand) == 2 and isinstance(stand[0], int):
+            by_block_end.setdefault(stand, []).append(head)
+        if head.get("interlocking") or _plain_joint(head):
+            head["head_count"] = 3
+        elif not head.get("intermediate"):
+            head["head_count"] = 3
+    named = {block["id"]: block for block in blocks if "id" in block}
+    for head in heads:
+        if not head.get("intermediate"):
+            continue
+        block = named.get(head["stand"][0])
+        if block is None:
+            head["head_count"] = 1
+            continue
+        # Count signals from the interlocking behind this approach.
+        away = _signals_from_interlocking(block, head["stand"][1], named, by_block_end)
+        if away <= 0:
+            head["head_count"] = 3
+        elif away == 1:
+            head["head_count"] = 2
+        else:
+            head["head_count"] = 1
+
+
+def _signals_from_interlocking(block, end_index, named, by_block_end):
+
+    # Walk backward through split joints until an interlocking or joint home.
+    seen = set()
+    current = block
+    current_end = end_index
+    away = 0
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        other = 1 - current_end
+        homes = [
+            head
+            for head in by_block_end.get((current["id"], other), [])
+            if head.get("interlocking") or _plain_joint(head)
+        ]
+        if homes or not current["ends"][other].get("split"):
+            return away + 1
+        away += 1
+        nxt = None
+        key = current["ends"][other].get("key")
+        for candidate in named.values():
+            if candidate is current:
+                continue
+            for ei, end in enumerate(candidate["ends"]):
+                if end.get("key") == key:
+                    nxt = (candidate, ei)
+                    break
+            if nxt:
+                break
+        if nxt is None:
+            return away
+        current, current_end = nxt
+    return away
+
+
 def _mast_stations(guide, face):
 
     # Stations follow the exit track. The first one is MAST_OUT along it
@@ -3223,6 +3777,17 @@ def _aim_normal(tangent, face, side):
 
 def _choose_mast_spot(guide, face, segments, miss=None, placed=None, owners=None):
 
+    del miss, placed, owners
+    _PLACED_SIGNAL_POINTS.clear()
+    points = _clearance_points(segments)
+    spot = _choose_signal_spot(guide, face, plain_joint_distance(), points, segments)
+    if spot.get("kind") != "mast":
+        return None
+    return spot["xy"], spot["aim"], spot["dist"]
+
+
+def _choose_mast_spot_legacy(guide, face, segments, miss=None, placed=None, owners=None):
+
     # Right side (side -1), near to far, before any left-side station.
     # A pushed-back right spot therefore beats a nearer left spot.
     # The offset stays 128. The 16-grid is what gets tested: on a diagonal
@@ -3280,6 +3845,19 @@ def _dwarf_head_xys(origin, aim, count):
 
 
 def _choose_dwarf_spot(
+    guide, face, segments, head_count=1, miss=None, placed=None, owners=None
+):
+
+    del head_count, miss, placed, owners
+    _PLACED_SIGNAL_POINTS.clear()
+    points = _clearance_points(segments)
+    spot = _choose_signal_spot(guide, face, plain_joint_distance(), points, segments)
+    if spot.get("kind") != "dwarf" or spot.get("error"):
+        return None
+    return spot["xy"], spot["aim"], spot["dist"]
+
+
+def _choose_dwarf_spot_legacy(
     guide, face, segments, head_count=1, miss=None, placed=None, owners=None
 ):
 
@@ -3356,26 +3934,21 @@ def _apply_dwarf(group, origin, face, rail_z):
 
     aim = _unit(face) or (1.0, 0.0)
     yaw = _angle(_yaw_facing(aim))
-    ordered = sorted(
-        group, key=lambda head: ((head.get("slot") or 0), head.get("ordinal") or 0)
-    )
-    laterals = _centered_laterals(len(ordered))
-    brush = _dwarf_bounds(origin, aim, rail_z, _dwarf_half(len(ordered)))
-    ox, oy = float(origin[0]), float(origin[1])
+    ox = _snap_component(origin[0])
+    oy = _snap_component(origin[1])
+    ground = _ground_z(rail_z)
+    dwarf_z = ground + DWARF_VERTICAL_OFFSET
     model = SNAGROAR_DWARF_MODEL if _is_snagroar() else DWARF_MODEL
-    for head, dy in zip(ordered, laterals):
+    for head in group:
         head["dwarf"] = True
         head["mdl"] = model
-        head["head_offset"] = (0.0, float(dy))
-        head["mast"] = (ox, oy, rail_z)
+        head["head_offset"] = (0.0, 0.0)
+        head["mast"] = (ox, oy, dwarf_z)
         head["yaw"] = yaw
         head["face"] = aim
-        head["pos"] = (ox, oy, rail_z)
+        head["pos"] = (ox, oy, dwarf_z)
         head["bracket"] = None
         _seat_head(head)
-        head["dwarf_brush"] = brush
-        cs = _point_from((ox, oy, rail_z), head["face"], CS_DISTANCE)
-        head["cs_pos"] = _rail_cs((cs[0], cs[1], rail_z))
 
 
 def _fail_clearance(entrance, station, clearance, heads, placed=False):
@@ -3403,92 +3976,71 @@ def _apply_mast(group, mast_xy, aim, dist, rail_z, guide):
     yaw = _angle(_yaw_facing(aim))
     mx = _snap_component(mast_xy[0])
     my = _snap_component(mast_xy[1])
+    ground = _ground_z(rail_z)
+    mast_z = ground + mast_vertical_offset()
+    signal_dist = None
     for head in group:
+        if signal_dist is None:
+            signal_dist = float(head.get("spline_dist") or dist)
         head["mast_dist"] = dist
         head["dwarf"] = False
         head["yaw"] = yaw
         head["face"] = aim
-        z = rail_z + float(head.get("rung") or HEAD_TOP_Z)
-        head["mast"] = (mx, my, rail_z - MAST_DROP)
-        head["pos"] = (mx, my, z)
-        head["bracket"] = (mx, my, z - 8)
-        dy = head["head_offset"][1]
-        extra = 0.0 if abs(dy) < 1e-6 else (90.0 if dy > 0 else -90.0)
-        head["bracket_yaw"] = _angle(yaw + extra)
+        head["mast"] = (mx, my, mast_z)
+        head["pos"] = (mx, my, mast_z)
+        head["bracket"] = (mx, my, mast_z)
+        head["bracket_yaw"] = yaw
         _seat_head(head)
-        head["cs_pos"] = _rail_cs(_cs_along(guide, (mx, my, rail_z), aim))
+        spline_dist = float(head.get("spline_dist") or dist)
+        head["cs_pos"] = _cab_on_spline(guide, spline_dist, aim)
     return mx, my
 
 
-def _place_interlocking_group(group, segments, owners=None, warnings=None):
+def _place_interlocking_group(
+    group, segments, owners=None, warnings=None, pieces=None
+):
 
+    del owners
     if warnings is None:
         warnings = []
     sample = group[0]
     face = sample.get("face") or (1.0, 0.0)
-    guide = sample.get("guide") or [sample.get("exit_pos") or sample["mast"]]
     rail_z = float(sample.get("rail_z") or 0.0)
     entrance = sample.get("entrance")
-    miss = {}
-    placed = {}
-    spot = _choose_mast_spot(guide, face, segments, miss, placed, owners)
-    if spot is not None:
-        mast_xy, aim, dist = spot
-        mx, my = _apply_mast(group, mast_xy, aim, dist, rail_z, guide)
-        ok, clearance = _clearance_of(
-            (mx, my),
-            segments,
-            guide,
-            placed["station"],
-            placed["normal"],
-            MAST_CLEAR,
-            owners,
-        )
-        if not ok:
-            warnings.append(
-                _fail_clearance(entrance, (mx, my), clearance, len(group), placed=True)
-            )
-        return
-    dwarf = _choose_dwarf_spot(
-        guide,
-        face,
-        segments,
-        head_count=len(group),
-        miss=miss,
-        placed=placed,
-        owners=owners,
-    )
-    if dwarf is None:
-        _plant_best_clearance(group, sample, face, guide, rail_z, miss)
-        station = miss.get("station")
-        if station is None:
-            station = sample.get("exit_pos") or sample.get("mast") or (0.0, 0.0)
-        warnings.append(
-            _fail_clearance(
-                entrance, station, miss.get("clearance", 0.0), len(group), placed=False
-            )
-        )
-        return
-    spot_xy, aim, dist = dwarf
-    _apply_dwarf(group, spot_xy, aim, rail_z)
+    if pieces is not None:
+        spline, start, lead = _approach_spline(pieces, sample)
+    else:
+        spline = list(sample.get("guide") or [sample.get("exit_pos") or sample["mast"]])
+        start = plain_joint_distance()
+        lead = 0.0
+    sample["guide"] = spline
     for head in group:
-        head["mast_dist"] = dist
-        ok, clearance = _clearance_of(
-            head["pos"],
-            segments,
-            guide,
-            placed["station"],
-            placed["normal"],
-            DWARF_CLEAR,
-            owners,
-        )
-        if not ok:
-            warnings.append(
-                _fail_clearance(
-                    entrance, head["pos"], clearance, len(group), placed=True
-                )
+        head["guide"] = spline
+    points = _clearance_points(segments)
+    spot = _choose_signal_spot(spline, face, start, points, segments)
+    portal_dist = max(0.0, float(spot["dist"]) - float(lead))
+    for head in group:
+        head["spline_dist"] = float(spot["dist"])
+    if spot["kind"] == "mast":
+        _apply_mast(group, spot["xy"], spot["aim"], portal_dist, rail_z, spline)
+    else:
+        _apply_dwarf(group, spot["xy"], spot["aim"], rail_z)
+        for head in group:
+            head["mast_dist"] = portal_dist
+            head["cs_pos"] = _cab_on_spline(spline, spot["dist"], spot["aim"])
+    _remember_signal_point(spot["xy"], rail_z)
+    if spot.get("error"):
+        warnings.append(
+            "interlocking entrance %s: no clear mast or dwarf; "
+            "placed a dwarf on the engineer's right at the start distance, "
+            "station (%.1f, %.1f), heads %d"
+            % (
+                entrance,
+                float(spot["station"][0]),
+                float(spot["station"][1]),
+                len(group),
             )
-            return
+        )
 
 
 def _plant_best_clearance(group, sample, face, guide, rail_z, miss):
@@ -3517,11 +4069,6 @@ def _append_interlocking_entities(entities, brushes, group, group_key, system=No
 
     sample = group[0]
     if sample.get("dwarf"):
-        brush = sample.get("dwarf_brush")
-        if brush is not None and brush not in brushes:
-            brush["group_key"] = group_key
-            brush["visgroup"] = vmfpy.VISGROUP_SIGNALS
-            brushes.append(brush)
         ordered = sorted(group, key=lambda head: head.get("ordinal", 0))
         model = SNAGROAR_DWARF_MODEL if _is_snagroar(system) else DWARF_MODEL
         for head in ordered:
@@ -3545,7 +4092,7 @@ def _append_interlocking_entities(entities, brushes, group, group_key, system=No
             entities.append(
                 {
                     "classname": "prop_static",
-                    "mdl": BRACKET_TRIPLE,
+                    "mdl": sample.get("bracket_model") or BRACKET_TRIPLE,
                     "pos": sample["bracket"],
                     "ang": (0, _angle(sample.get("bracket_yaw", sample["yaw"])), 0),
                     "skin": 0,
@@ -3579,10 +4126,10 @@ def _cs_along(guide, origin, aim):
 
     # The cab point is on the approach, ahead of the signal.
     if not guide or len(guide) < 2:
-        return _point_from(origin, aim, CS_DISTANCE)
-    pose = _pose_at(guide, min(float(CS_DISTANCE), _polyline_length(guide)))
+        return _point_from(origin, aim, cab_distance())
+    pose = _pose_at(guide, min(float(cab_distance()), _polyline_length(guide)))
     if pose is None:
-        return _point_from(origin, aim, CS_DISTANCE)
+        return _point_from(origin, aim, cab_distance())
     return pose[0]
 
 
@@ -3597,7 +4144,7 @@ def _nudge_masts(pieces, heads):
     for head in heads:
         grouped.setdefault(head["mast_key"], []).append(head)
     for group in grouped.values():
-        _place_interlocking_group(group, segments, owners, warnings)
+        _place_interlocking_group(group, segments, owners, warnings, pieces)
     return warnings
 
 
