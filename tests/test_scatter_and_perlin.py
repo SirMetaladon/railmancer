@@ -132,18 +132,20 @@ class ScatterTests(unittest.TestCase):
         data["kdtree"] = None
         return data
 
-    def _one_model(self, exclusion, clearance, weight=1):
+    def _one_model(self, exclusion, clearance=None, weight=1):
 
         models = terrain.biome()["models"]
         models.clear()
-        models["models/test/tree.mdl"] = {
+        model = {
             "weight": weight,
             "exclusion_radius": exclusion,
             "base_radius": 20,
-            "wall_clearance": clearance,
             "steepness": 999,
             "grouping": "tree",
         }
+        if clearance is not None:
+            model["wall_clearance"] = clearance
+        models["models/test/tree.mdl"] = model
 
     def _flat_heights(self):
 
@@ -156,18 +158,19 @@ class ScatterTests(unittest.TestCase):
     def test_full_wall_keeps_the_box_inside_and_props_keep_their_spacing(self):
 
         # East side is a real neighbor, so that edge is not a sky wall.
-        # The other three are. Clearance is the prop's own wall_clearance
-        # plus the 16-unit sky brush.
+        # The other three are. No wall_clearance is set, so clearance is
+        # exclusion_radius plus the 16-unit sky brush. base_radius stays 20
+        # so a fallback to the stump would let props sit closer than this.
         west = self._sector(0, 0)
         east = self._sector(1, 0)
         west["neighbors"][1] = east["id"]
         east["neighbors"][3] = west["id"]
-        self._one_model(exclusion=80, clearance=50)
+        self._one_model(exclusion=80)
         self._flat_heights()
         compile.scatter_placables()
         props = [prop for prop in self._props() if prop["sector_id"] == west["id"]]
         self.assertGreater(len(props), 5)
-        need = 50 + 16
+        need = 80 + 16
         positions = []
         for prop in props:
             x, y, _z = prop["pos"]
@@ -215,7 +218,7 @@ class ScatterTests(unittest.TestCase):
         self.terrain["density_edge_multiplier"] = 0
         self.terrain["density_edge_width"] = 0
         self.terrain["density_edge_cutoff"] = 0
-        self._one_model(exclusion=1, clearance=0)
+        self._one_model(exclusion=1)
         counts = []
         for seed in range(40):
             self.terrain["seed"] = seed
@@ -231,3 +234,31 @@ class ScatterTests(unittest.TestCase):
         self.assertGreater(mean, 1.1)
         self.assertLess(mean, 2.2)
         self.assertGreater(max(counts), 1)
+
+    def test_full_wall_rejects_inside_exclusion_radius_without_wall_clearance(self):
+
+        # Fallback path: no bounds, hull, bbox, or wall_clearance. The
+        # clearance is exclusion_radius, not the smaller base_radius.
+        sector = self._sector(0, 0)
+        model = {"exclusion_radius": 200, "base_radius": 40}
+        clearance = compile._horizontal_extent(model, self.terrain)
+        self.assertEqual(clearance, 200)
+        need = 200 + 16
+        mid = SIZE * 0.5
+        self.assertFalse(compile._clears_full_walls(need - 1, mid, sector, clearance))
+        self.assertFalse(compile._clears_full_walls(mid, need - 1, sector, clearance))
+        self.assertFalse(compile._clears_full_walls(SIZE - (need - 1), mid, sector, clearance))
+        self.assertFalse(compile._clears_full_walls(mid, SIZE - (need - 1), sector, clearance))
+        self.assertTrue(compile._clears_full_walls(need, mid, sector, clearance))
+        self.assertTrue(compile._clears_full_walls(mid, need, sector, clearance))
+        # A linked side is a partial wall. The same inset is not required.
+        sector["neighbors"][1] = "east-id"
+        self.assertTrue(compile._clears_full_walls(SIZE - 10, mid, sector, clearance))
+        # An explicit wall_clearance still wins over exclusion_radius.
+        self.assertEqual(
+            compile._horizontal_extent(
+                {"exclusion_radius": 200, "base_radius": 40, "wall_clearance": 50},
+                self.terrain,
+            ),
+            50,
+        )

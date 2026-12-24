@@ -611,9 +611,9 @@ The live biome. Models are the scatter library. Terrain is the ground.
 
 Scatter draws one model per kept point, weighted by `weight` (`compile.py:284`). A weight of 0 is never drawn. The three rock models below are in that state. The live weights are 15, 15, 15, and 10, so the first three pines are each 15/55 of the draws and the large pine is 10/55.
 
-`exclusion_radius` does two jobs. It is subtracted from the distance to the rail before `tree_hard_distance` and `tree_fade_distance` (`compile.py:223`), and it is the radius that keeps two props apart (`compile.py:306`).
+`exclusion_radius` does three jobs. It is subtracted from the distance to the rail before `tree_hard_distance` and `tree_fade_distance` (`compile.py:223`), it is the radius that keeps two props apart (`compile.py:306`), and it is how far the prop must sit from a full sky wall unless the model has its own `bounds` or `wall_clearance` (`compile.py:146`). None of these models have those, so `exclusion_radius` is the wall clearance. The check adds the 16-unit sky-wall thickness and only looks at sides with no linked neighbor. Partial walls are not checked. The terrain-level `wall_clearance` is not used.
 
-`base_radius` is the radius of the slope sample (`compile.py:236`). It is also how far the prop must sit from a full sky wall, unless the model has its own `bounds` or `wall_clearance` (`compile.py:146`). None of these models have those, so `base_radius` is the wall clearance. The terrain-level `wall_clearance` is not used.
+`base_radius` is the radius of the slope sample (`compile.py:236`).
 
 `steepness` is the steepest rise/run the prop will accept. `min_steep`, when set, is the gentlest. A slope outside that range rejects the prop (`compile.py:241`).
 
@@ -627,9 +627,9 @@ No model key is clamped in `cfg.py`.
 
 `weight` 15. Share of the draw, as above. Up: more of this pine, fewer of the others. Down: the reverse. 0 removes it.
 
-`exclusion_radius` 128 Hammer units. The prop must be more than `tree_hard_distance` past this radius from the rail, and no other prop may sit inside 128. Up: further from the rail and from other props. Down: closer, and a denser stand. With `tree_hard_distance` at 128 the clear distance from the centerline is 256.
+`exclusion_radius` 350 Hammer units. The prop must be more than `tree_hard_distance` past this radius from the rail, no other prop may sit inside 350, and the origin must sit at least 350 plus the 16-unit wall thickness inside a full sky wall. Up: further from the rail, from other props, and from map walls. Down: closer, and a denser stand. With `tree_hard_distance` at 128 the clear distance from the centerline is 478.
 
-`base_radius` 40 Hammer units. Slope is measured across this stump, and the stump must clear full sky walls by 40 plus the 16-unit wall thickness. Up: a wider slope test, so a small bump counts as steeper, and the prop sits further off a map wall. Down: a tighter test and props closer to walls.
+`base_radius` 40 Hammer units. Slope is measured across this stump. Up: a wider slope test, so a small bump counts as steeper. Down: a tighter test. Wall clearance uses `exclusion_radius`.
 
 `steepness` 2. Rise/run. About 63 degrees. Steeper ground rejects the pine. Up: pines on steeper banks. Down: pines only on flatter ground.
 
@@ -641,9 +641,9 @@ Same keys, read in the same places.
 
 `weight` 15. Same share as the first pine. Up and down move that share.
 
-`exclusion_radius` 150 Hammer units. 22 more than the first pine, so this model stands further off the rail and further from its neighbors.
+`exclusion_radius` 450 Hammer units. 100 more than the first pine, so this model stands further off the rail, further from its neighbors, and further from a full sky wall.
 
-`base_radius` 50 Hammer units. A wider stump and wall clearance than the first pine.
+`base_radius` 50 Hammer units. A wider stump than the first pine.
 
 `steepness` 2. Same cutoff as the first pine.
 
@@ -655,7 +655,7 @@ Same keys.
 
 `weight` 15. Same share as the first two pines.
 
-`exclusion_radius` 175 Hammer units. 25 more than the second pine.
+`exclusion_radius` 500 Hammer units. 50 more than the second pine.
 
 `base_radius` 60 Hammer units. A wider stump than the second pine.
 
@@ -669,7 +669,7 @@ Same keys.
 
 `weight` 10. The less common pine, 10 of the live 55. Up: more of the large pine. Down: rarer. 0 removes it.
 
-`exclusion_radius` 200 Hammer units. The widest of the four pines. With `tree_hard_distance` at 128 the clear distance from the centerline is 328.
+`exclusion_radius` 650 Hammer units. The widest of the four pines. With `tree_hard_distance` at 128 the clear distance from the centerline is 778. A full sky wall keeps this origin at least 666 units inside the sector edge.
 
 `base_radius` 70 Hammer units. The widest stump.
 
@@ -681,9 +681,9 @@ Same keys.
 
 `weight` 0. The picker never draws this model (`compile.py:287`). The rest of its keys are unused while the weight stays 0. Up: it enters the draw at that weight against the pines. The other rocks are also 0, so any positive weight is the whole rock share until those change too.
 
-`exclusion_radius` 500 Hammer units. Would keep a large gap around the rock and far from the rail. Does nothing at weight 0.
+`exclusion_radius` 500 Hammer units. Would keep a large gap around the rock, far from the rail, and far from a full sky wall. Does nothing at weight 0.
 
-`base_radius` 400 Hammer units. Would be a wide slope sample and a large wall clearance. Does nothing at weight 0.
+`base_radius` 400 Hammer units. Would be a wide slope sample. Does nothing at weight 0.
 
 `min_steep` 0.6. Rise/run. Ground flatter than this would reject the rock, so it would only sit on banks. Does nothing at weight 0. No clamp.
 
@@ -1455,7 +1455,7 @@ Up above `tree_hard_distance`: a band of thinning trees outside the hard clear d
 
 128 Hammer units.
 
-A prop is rejected when `distance_to_rail - exclusion_radius` is at or inside this (`compile.py:224`). With the pine radii 128, 150, and 175, the clear distances from the centerline are 256, 278, and 303.
+A prop is rejected when `distance_to_rail - exclusion_radius` is at or inside this (`compile.py:224`). With the pine radii 350, 450, and 500, the clear distances from the centerline are 478, 578, and 628.
 
 No clamp in `cfg.py`. Default if missing: 128.
 
@@ -1489,15 +1489,15 @@ Inside this distance of a full unlinked wall, density is 0 and no prop is placed
 
 No clamp in `cfg.py`.
 
-Up: a wider empty strip along outer walls, and the dense band starts further in. Down: props may sit closer to the wall, until `base_radius` plus the 16-unit wall stops them. This is not `wall_clearance`.
+Up: a wider empty strip along outer walls, and the dense band starts further in. Down: props may sit closer to the wall, until `exclusion_radius` plus the 16-unit wall stops them. This is not `wall_clearance`.
 
 ##### `wall_clearance`
 
 64 Hammer units. Not used with these models.
 
-`compile.py:146` uses a model's bounds, then the model's own `wall_clearance`, then `base_radius`, and only then this terrain value. Every model in this biome has `base_radius`, so the 64 is never read.
+`compile.py:146` uses a model's bounds, then the model's own `wall_clearance`, then `exclusion_radius`, and only then this terrain value. Every model in this biome has `exclusion_radius`, so the 64 is never read.
 
-Up or down changes nothing. The live wall clearance is each model's `base_radius`. A model with no `base_radius` would start using this number.
+Up or down changes nothing. The live wall clearance is each model's `exclusion_radius`. A model with no `exclusion_radius` would start using this number.
 
 ### `dev_null`
 
