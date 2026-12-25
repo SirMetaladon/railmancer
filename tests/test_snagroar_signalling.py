@@ -217,6 +217,12 @@ class RulesetTests(unittest.TestCase):
             self.assertIn(sigtype, system["sigtypes"])
         high = system["sigtypes"]["cl_high"]["278 Clear"]
         self.assertEqual((high["bg1"], high["bg2"], high["bg3"]), ("6", "1", "1"))
+        medium = system["sigtypes"]["cl_high"]["281 Approach Medium"]
+        self.assertEqual((medium["bg1"], medium["bg2"], medium["bg3"]), ("4", "6", "1"))
+        limited = system["sigtypes"]["cl_high"]["280 Approach Limited"]
+        self.assertEqual((limited["bg1"], limited["bg2"], limited["bg3"]), ("4", "7", "1"))
+        slow = system["sigtypes"]["cl_high"]["282 Approach Slow"]
+        self.assertEqual((slow["bg1"], slow["bg2"], slow["bg3"]), ("4", "4", "1"))
         self.assertEqual(system["sigtypes"]["cl_high"]["290a Restricting"]["bg1"], "2")
         self.assertEqual(system["sigtypes"]["cl_high_l1"]["290a Restricting"]["bg1"], "3")
         self.assertEqual(system["sigtypes"]["cl_high_l2"]["290a Restricting"]["bg2"], "3")
@@ -224,6 +230,9 @@ class RulesetTests(unittest.TestCase):
         dwarf = system["sigtypes"]["sl_dwarf_2x"]
         self.assertEqual(dwarf["292 Stop"]["bg1"], "1 1")
         self.assertEqual(dwarf["278 Clear"]["bg1"], "1 6")
+        self.assertEqual(dwarf["281 Approach Medium"]["bg1"], "6 4")
+        self.assertEqual(dwarf["280 Approach Limited"]["bg1"], "7 4")
+        self.assertEqual(dwarf["282 Approach Slow"]["bg1"], "4 4")
         self.assertEqual(dwarf["290a Restricting"]["bg1"], "3 1")
         dwarf = system["sigtypes"]["cl_dwarf_l"]
         self.assertEqual(dwarf["292 Stop"]["bg1"], "1 1 1 1")
@@ -258,11 +267,11 @@ class HeadGroupingTests(unittest.TestCase):
         mast_z = float(mast[2])
         self.assertEqual(master["sigtype"], "cl_high_l3")
         self.assertEqual(master["head_offset"], (float(HEAD_AHEAD), 0.0))
-        self.assertEqual(master["pos"], (ahead[0], ahead[1], mast_z + 312))
+        self.assertEqual(master["pos"], (ahead[0], ahead[1], mast_z + 240))
         self.assertEqual(len(master["slaves"]), 2)
-        self.assertEqual(master["slaves"][0]["pos"], (ahead[0], ahead[1], mast_z + 256))
-        self.assertEqual(master["slaves"][1]["pos"], (ahead[0], ahead[1], mast_z + 200))
-        self.assertEqual(master["bracket"], (mast[0], mast[1], mast_z + 304))
+        self.assertEqual(master["slaves"][0]["pos"], (ahead[0], ahead[1], mast_z + 184))
+        self.assertEqual(master["slaves"][1]["pos"], (ahead[0], ahead[1], mast_z + 128))
+        self.assertEqual(master["bracket"], (mast[0], mast[1], mast_z + 232))
         entity = next(
             item
             for item in _masters(result)
@@ -289,7 +298,7 @@ class HeadGroupingTests(unittest.TestCase):
             and item.get("group_key") == entity.get("group_key")
         ]
         self.assertEqual(len(brackets), 1)
-        self.assertEqual(brackets[0]["pos"], (mast[0], mast[1], mast_z + 304))
+        self.assertEqual(brackets[0]["pos"], (mast[0], mast[1], mast_z + 232))
         slaves = [
             item
             for item in _slaves(result)
@@ -354,10 +363,10 @@ class HeadGroupingTests(unittest.TestCase):
         self.assertEqual([slave["name"] for slave in master["slaves"]], ["top_s1", "top_s2"])
         self.assertEqual(len(master["paths"]), 3)
         mast_z = float(master["mast"][2])
-        self.assertEqual(master["pos"], (HEAD_AHEAD, 0.0, mast_z + 312))
-        self.assertEqual(master["slaves"][0]["pos"], (HEAD_AHEAD, 0.0, mast_z + 256))
-        self.assertEqual(master["slaves"][1]["pos"], (HEAD_AHEAD, 0.0, mast_z + 200))
-        self.assertEqual(master["bracket"], (0.0, 0.0, mast_z + 304))
+        self.assertEqual(master["pos"], (HEAD_AHEAD, 0.0, mast_z + 240))
+        self.assertEqual(master["slaves"][0]["pos"], (HEAD_AHEAD, 0.0, mast_z + 184))
+        self.assertEqual(master["slaves"][1]["pos"], (HEAD_AHEAD, 0.0, mast_z + 128))
+        self.assertEqual(master["bracket"], (0.0, 0.0, mast_z + 232))
 
     def _stack_head(self, yaw, mast, rail_z, name="ref"):
 
@@ -388,26 +397,33 @@ class HeadGroupingTests(unittest.TestCase):
         grouped = _group_heads([self._stack_head(-90.0, mast, 0.0)], "snagroar")
         master = grouped[0]
         self.assertEqual(master["mast"], mast)
-        self.assertEqual(master["bracket"], (0.0, 0.0, 320.0))
-        self.assertEqual(master["pos"], (0.0, -16.0, 328.0))
-        self.assertEqual(master["slaves"][0]["pos"], (0.0, -16.0, 272.0))
-        self.assertEqual(master["slaves"][1]["pos"], (0.0, -16.0, 216.0))
+        self.assertEqual(master["bracket"], (0.0, 0.0, 248.0))
+        self.assertEqual(master["pos"], (0.0, -16.0, 256.0))
+        self.assertEqual(master["slaves"][0]["pos"], (0.0, -16.0, 200.0))
+        self.assertEqual(master["slaves"][1]["pos"], (0.0, -16.0, 144.0))
         entities = []
         _append_interlocking_entities(entities, [], [master], ("mast", (1, 0, 0)), "snagroar")
         models = [item.get("mdl") for item in entities if item.get("classname") == "prop_static"]
         self.assertEqual(models.count(BRACKET_TRIPLE), 1)
         self.assertFalse(any(str(model).endswith("bracket_1_single.mdl") for model in models))
         bracket = next(item for item in entities if item.get("mdl") == BRACKET_TRIPLE)
-        self.assertEqual(bracket["pos"], (0.0, 0.0, 320.0))
+        self.assertEqual(bracket["pos"], (0.0, 0.0, 248.0))
         self.assertEqual(bracket["ang"], (0, -90.0, 0))
         emitted = {
             item["targetname"]: item
             for item in entities
             if item.get("classname") in ("tp3_signal_master", "tp3_signal_slave")
         }
-        self.assertEqual(emitted["ref"]["pos"], (0.0, -16.0, 328.0))
-        self.assertEqual(emitted["ref_s1"]["pos"], (0.0, -16.0, 272.0))
-        self.assertEqual(emitted["ref_s2"]["pos"], (0.0, -16.0, 216.0))
+        self.assertEqual(emitted["ref"]["pos"], (0.0, -16.0, 256.0))
+        self.assertEqual(emitted["ref_s1"]["pos"], (0.0, -16.0, 200.0))
+        self.assertEqual(emitted["ref_s2"]["pos"], (0.0, -16.0, 144.0))
+        mast = next(
+            item
+            for item in entities
+            if item.get("classname") == "prop_static"
+            and "mast_type2_" in str(item.get("mdl") or "")
+        )
+        self.assertEqual(mast["mdl"], "models/trakpak3_us/signals/generic/mast_type2_18ft.mdl")
         self.assertEqual(emitted["ref"].get("bodygroups"), "0")
         self.assertEqual(emitted["ref_s1"].get("bodygroups"), "0")
         self.assertEqual(emitted["ref_s2"].get("bodygroups"), "0")
@@ -425,12 +441,12 @@ class HeadGroupingTests(unittest.TestCase):
         )
         self.assertAlmostEqual(master["pos"][0], ahead[0])
         self.assertAlmostEqual(master["pos"][1], ahead[1])
-        self.assertEqual(master["pos"][2], mast[2] + 312)
-        for slave, lift in zip(master["slaves"], (256, 200)):
+        self.assertEqual(master["pos"][2], mast[2] + 240)
+        for slave, lift in zip(master["slaves"], (184, 128)):
             self.assertAlmostEqual(slave["pos"][0], ahead[0])
             self.assertAlmostEqual(slave["pos"][1], ahead[1])
             self.assertEqual(slave["pos"][2], mast[2] + lift)
-        self.assertEqual(master["bracket"], (mast[0], mast[1], mast[2] + 304))
+        self.assertEqual(master["bracket"], (mast[0], mast[1], mast[2] + 232))
         entities = []
         _append_interlocking_entities(entities, [], [master], ("mast", (1, 0, 0)), "snagroar")
         master_ent = next(
@@ -439,6 +455,40 @@ class HeadGroupingTests(unittest.TestCase):
         self.assertAlmostEqual(master_ent["pos"][0], ahead[0])
         self.assertAlmostEqual(master_ent["pos"][1], ahead[1])
         self.assertEqual(master_ent["ang"][1], yaw)
+
+    def test_one_and_two_head_masts_use_the_12ft_stack(self):
+
+        for count, slaves in ((1, []), (2, [128.0])):
+            head = self._stack_head(0.0, (0.0, 0.0, 16.0), 0.0, name="short")
+            head["head_count"] = count
+            grouped = _group_heads([head], "snagroar")
+            master = grouped[0]
+            self.assertEqual(master["head_count"], count)
+            self.assertEqual(
+                master["mast_model"],
+                "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl",
+            )
+            self.assertEqual(master["pos"], (16.0, 0.0, 184.0))
+            self.assertEqual(master["bracket"], (0.0, 0.0, 176.0))
+            self.assertEqual([slave["pos"][2] for slave in master["slaves"]], slaves)
+            entities = []
+            _append_interlocking_entities(
+                entities, [], [master], ("mast", (1, 0, 0)), "snagroar"
+            )
+            models = [
+                item.get("mdl")
+                for item in entities
+                if item.get("classname") == "prop_static"
+            ]
+            self.assertIn(
+                "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl", models
+            )
+            self.assertNotIn(
+                "models/trakpak3_us/signals/generic/mast_type2_18ft.mdl", models
+            )
+            self.assertNotIn(
+                "models/trakpak3_us/signals/generic/mast_type2_24ft.mdl", models
+            )
 
 
 class PathTests(unittest.TestCase):
@@ -740,3 +790,44 @@ class BodygroupAndHeadCountTests(unittest.TestCase):
         self.assertGreaterEqual(len(eastbound), 3)
         self.assertEqual(eastbound[0], 2)
         self.assertTrue(all(count == 1 for count in eastbound[1:]))
+
+    def test_split_signals_occupy_the_block_ahead_and_read_the_next_signal(self):
+
+        cfg.CFG["cror_longest_single_block_before_splitting_miles"] = 0.15
+        result = plan(_long_split_layout(), LIBRARY)
+        self.assertEqual(validate(result), [])
+        blocks = {block["name"]: block for block in result["blocks"]}
+        intermediates = [
+            head
+            for head in result["signals"].values()
+            if head.get("intermediate")
+        ]
+        self.assertTrue(intermediates)
+        for head in intermediates:
+            path = result["paths"][head["name"]][0]
+            face_x = float((head.get("face") or (0.0, 0.0))[0])
+            travel = -face_x
+            mast_x = float(head["mast"][0])
+            block = blocks[path["block"]]
+            xs = [float(node[0]) for node in block.get("nodes") or []]
+            self.assertTrue(xs, path["block"])
+            self.assertTrue(
+                any((x - mast_x) * travel > 16.0 for x in xs),
+                "%s occupies %s behind the train" % (head["name"], path["block"]),
+            )
+            nxt = path.get("nextsignal")
+            if not nxt:
+                continue
+            next_head = result["signals"][nxt]
+            next_x = float(next_head["mast"][0])
+            self.assertGreater(
+                (next_x - mast_x) * travel,
+                0.0,
+                "%s nextsignal %s is behind the train" % (head["name"], nxt),
+            )
+            self.assertEqual(
+                head.get("mast_model"),
+                "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl"
+                if int(head.get("head_count") or 0) < 3
+                else "models/trakpak3_us/signals/generic/mast_type2_18ft.mdl",
+            )
