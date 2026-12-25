@@ -104,7 +104,9 @@ Head counts, counting signals from the interlockings at the ends of the original
 
 Nodes sit on the centerline at railhead, 8 below the track origin, and follow grade. XY snaps to 16.
 
-A node is kept when the straight chord would leave the rail by more than `signal_node_maximum_chord_deviation_from_rail` (32). Every chain has at least two nodes. Nodes stay outside interlockings and stop at the signal.
+A node is kept when the straight chord would leave the rail by more than `signal_node_maximum_chord_deviation_from_rail` (32). Every chain has at least two nodes. On the approach, nodes still stop at the signal.
+
+Beside a signaled switch or a merged interlocking, each adjacent block keeps those approach nodes and then continues through the plant. The invasion follows every route through the switches, including a feeler on a dark leg, and stops within 16 units of the node at the far entrance. A skip edge joins a second route back to the entrance node so the two legs do not share a detection chord across the throat. A train on a route inside the interlocking is therefore on the chains of the blocks at both ends of that route, and those blocks drop. The unused leg is not on the other heel's chain.
 
 Block display brushes stay hidden.
 

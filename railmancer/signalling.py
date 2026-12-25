@@ -603,6 +603,7 @@ def _compile_network(pieces, system):
     _name_feelers(blocks, feelers)
     _bind_feelers(heads)
     blocks.extend(feelers)
+    _invade_interlockings(pieces, blocks, groups)
     _name_heads(heads)
     _wire_next(blocks, heads)
     heads = _group_heads(heads, system)
@@ -3133,6 +3134,296 @@ def _retreat_exits(pieces, heads, feelers):
     for feeler in feelers:
         if id(feeler) not in filled:
             _fill_feeler(pieces, feeler, _exit_standoff(0.0))
+
+
+# One grid step. Opposing invasion chains stop this close to each other,
+# inside the 96-wide block hull, so the interlocking has no detection gap.
+INVASION_MEET = 16.0
+
+
+def _block_end_for_key(block, key):
+
+    for index, end in enumerate(block.get("ends") or []):
+        if end.get("key") == key:
+            return index
+    return None
+
+
+def _anchor_node(block, end_index):
+
+    nodes = block.get("nodes") or []
+    if not nodes:
+        return None
+    if end_index == 0:
+        return nodes[0]
+    return nodes[-1]
+
+
+def _invasion_anchors(pieces, blocks, members, links):
+
+    anchors = []
+    exits = []
+    for index in sorted(members):
+        legs = 3 if pieces[index]["switch"] else 2
+        for leg in range(legs):
+            if _port_leads_out(pieces, links, members, index, leg):
+                exits.append((index, leg))
+    for index, leg in exits:
+        key = pieces[index]["ends"][leg]
+        portal = tuple(pieces[index]["positions"][leg])
+        found = None
+        for block in blocks:
+            if block.get("feeler"):
+                feeler_key = block.get("feeler_key")
+                if feeler_key == ("leg", index, leg) or feeler_key == ("end", key):
+                    found = block
+                    break
+                continue
+            end_index = _block_end_for_key(block, key)
+            if end_index is not None:
+                found = block
+                break
+        if found is None or not found.get("nodes"):
+            continue
+        if found.get("feeler"):
+            end_index = 0
+            target = min(
+                found["nodes"],
+                key=lambda node: _dist(node, portal),
+            )
+        else:
+            end_index = _block_end_for_key(found, key)
+            target = _anchor_node(found, end_index)
+        if target is None:
+            continue
+        anchors.append(
+            {
+                "block": found,
+                "end_index": end_index,
+                "key": key,
+                "portal": portal,
+                "target": tuple(target),
+                "exit": (index, leg),
+            }
+        )
+    return anchors
+
+
+def _outside_polyline(pieces, links, members, index, leg, target):
+
+    # From the interlocking portal out along the adjacent track until the
+    # walk is next to that entrance's node.
+    portal = tuple(pieces[index]["positions"][leg])
+    points = [portal]
+    if _dist(portal, target) <= INVASION_MEET:
+        return points
+    key = pieces[index]["ends"][leg]
+    seen = set()
+    cursor_key = key
+    for _step in range(32):
+        nxt = None
+        for ni, nleg in links.get(cursor_key, []):
+            if ni in members or ni in seen:
+                continue
+            nxt = (ni, nleg)
+            break
+        if nxt is None:
+            break
+        ni, nleg = nxt
+        seen.add(ni)
+        piece = pieces[ni]
+        if piece["switch"]:
+            break
+        chunk = list(_centerline(piece))
+        if nleg == 1:
+            chunk = list(reversed(chunk))
+        if points and chunk and _dist(points[-1], chunk[0]) < 1.5:
+            chunk = chunk[1:]
+        for point in chunk:
+            previous = points[-1]
+            hit = _segment_meet(previous, point, target)
+            if hit is not None:
+                points.append(hit)
+                return points
+            points.append(tuple(point))
+        cursor_key = piece["ends"][1 - nleg]
+    return points
+
+
+def _inside_routes(pieces, links, members, index, leg, seen):
+
+    # Walk into the interlocking from this port. A heel continues to the
+    # toe. A toe opens both legs. Plain pieces inside the plant stay on
+    # the route. Each exit from the plant ends one route.
+    piece = pieces[index]
+    routes = []
+    if piece["switch"]:
+        if leg == 0:
+            starts = (1, 2)
+            arrive = 0
+        else:
+            starts = (leg,)
+            arrive = leg
+        for start_leg in starts:
+            if arrive == 0:
+                chunk = list(_leg_polyline(piece, start_leg)[0])
+                leave = start_leg
+            else:
+                chunk = list(reversed(_leg_polyline(piece, start_leg)[0]))
+                leave = 0
+            routes.extend(
+                _continue_inside(
+                    pieces, links, members, piece, leave, chunk, set(seen)
+                )
+            )
+        return routes
+    chunk = list(_centerline(piece))
+    if leg == 1:
+        chunk = list(reversed(chunk))
+    leave = 1 - leg
+    return _continue_inside(pieces, links, members, piece, leave, chunk, set(seen))
+
+
+def _continue_inside(pieces, links, members, piece, leave, chunk, seen):
+
+    seen.add(id(piece))
+    key = piece["ends"][leave]
+    if _port_leads_out(pieces, links, members, pieces.index(piece), leave):
+        return [(key, chunk)]
+    routes = []
+    for ni, nleg in links.get(key, []):
+        if ni not in members or id(pieces[ni]) in seen:
+            continue
+        for exit_key, tail in _inside_routes(
+            pieces, links, members, ni, nleg, seen
+        ):
+            joined = list(chunk)
+            extra = list(tail)
+            if joined and extra and _dist(joined[-1], extra[0]) < 1.5:
+                extra = extra[1:]
+            joined.extend(extra)
+            routes.append((exit_key, joined))
+    if not routes:
+        return [(key, chunk)]
+    return routes
+
+
+def _segment_meet(start, end, target):
+
+    # Stop on this rail segment once it is within one grid step of the
+    # opposing entrance node. Vertex tests miss a target that sits between
+    # two samples.
+    if _dist(start, target) <= INVASION_MEET:
+        return tuple(start)
+    ax, ay = float(start[0]), float(start[1])
+    bx, by = float(end[0]), float(end[1])
+    px, py = float(target[0]), float(target[1])
+    dx, dy = bx - ax, by - ay
+    length2 = dx * dx + dy * dy
+    if length2 < 1e-9:
+        return tuple(end) if _dist(end, target) <= INVASION_MEET else None
+    frac = ((px - ax) * dx + (py - ay) * dy) / length2
+    frac = min(max(frac, 0.0), 1.0)
+    closest = (
+        ax + dx * frac,
+        ay + dy * frac,
+        float(start[2]) + (float(end[2]) - float(start[2])) * frac,
+    )
+    if _dist(closest, target) <= INVASION_MEET:
+        # Leave Z at the prop origin. _sample_nodes drops it to the railhead.
+        return closest
+    if _dist(end, target) <= INVASION_MEET:
+        return tuple(end)
+    return None
+
+
+def _trim_route_to_target(points, target):
+
+    if not points:
+        return []
+    out = [tuple(points[0])]
+    if _dist(out[0], target) <= INVASION_MEET:
+        return out
+    for point in points[1:]:
+        hit = _segment_meet(out[-1], point, target)
+        if hit is not None:
+            if _dist(hit, out[-1]) >= 1.0:
+                out.append(hit)
+            return out
+        out.append(tuple(point))
+    return out
+
+
+def _attach_invasion(block, end_index, routes):
+
+    if not routes or not block.get("nodes"):
+        return
+    nodes = list(block["nodes"])
+    skips = list(block.get("skips") or [False] * max(len(nodes) - 1, 0))
+    reverse = end_index == 0
+    if reverse:
+        nodes = list(reversed(nodes))
+        skips = list(reversed(skips))
+    join = nodes[-1]
+    for route_index, route in enumerate(routes):
+        sampled = _sample_nodes(route)
+        if not sampled:
+            continue
+        if route_index:
+            nodes.append(join)
+            skips.append(True)
+        if _dist(sampled[0], nodes[-1]) < 1.5:
+            sampled = sampled[1:]
+        for point in sampled:
+            if nodes and point == nodes[-1]:
+                continue
+            nodes.append(point)
+            skips.append(False)
+    if reverse:
+        nodes = list(reversed(nodes))
+        skips = list(reversed(skips))
+    if len(nodes) < 2:
+        return
+    block["nodes"] = nodes
+    block["skips"] = skips
+
+
+def _invade_interlockings(pieces, blocks, groups):
+
+    # Each block beside an interlocking keeps its approach nodes, then
+    # continues through every route until it is next to the node at the
+    # far entrance. A train on that route occupies both blocks.
+    links = _end_links(pieces)
+    for group in groups:
+        members = set(group.get("pieces") or [])
+        if not members:
+            continue
+        anchors = _invasion_anchors(pieces, blocks, members, links)
+        by_key = {anchor["key"]: anchor for anchor in anchors}
+        for anchor in anchors:
+            index, leg = anchor["exit"]
+            routes = []
+            for exit_key, inside in _inside_routes(
+                pieces, links, members, index, leg, set()
+            ):
+                other = by_key.get(exit_key)
+                points = list(inside)
+                if other is not None and other is not anchor:
+                    tail = _outside_polyline(
+                        pieces,
+                        links,
+                        members,
+                        other["exit"][0],
+                        other["exit"][1],
+                        other["target"],
+                    )
+                    if points and tail and _dist(points[-1], tail[0]) < 1.5:
+                        tail = tail[1:]
+                    points.extend(tail)
+                    points = _trim_route_to_target(points, other["target"])
+                if points:
+                    routes.append(points)
+            _attach_invasion(anchor["block"], anchor["end_index"], routes)
 
 
 def _retreat_block_end(block, end_index, distance):

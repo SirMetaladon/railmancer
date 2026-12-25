@@ -277,16 +277,24 @@ class SwitchLayoutTests(unittest.TestCase):
             self.assertNotIn(heel["path"]["block"], {top["path"]["block"], lower["path"]["block"]})
 
         xs = [node[0] for node in _nodes(result)]
-        self.assertTrue(all(x <= 1024 or x >= 2048 for x in xs))
-        # Toe portal is x=2048, heel portal is x=1024. Nodes stop at the signal.
+        # Toe portal is x=2048, heel portal is x=1024. Approach nodes still
+        # stop at the signal, and each chain then invades the switch.
         main = [node[0] for node in _nodes(result) if node[1] == 0]
-        self.assertIn(2816, main)
         self.assertIn(0, main)
-        self.assertNotIn(2048, main)
-        self.assertNotIn(1024, main)
+        self.assertTrue(any(1024 < x < 2048 for x in main))
         self.assertTrue(all(node[2] == -RAILHEAD_BELOW_ORIGIN for node in _nodes(result)))
-        for chain in result["chains"].values():
-            self.assertEqual(len(chain["Nodes"]), 2)
+        toe_block = next(
+            block
+            for block in result["blocks"]
+            if block["name"] == top["path"]["block"]
+        )
+        heel_block = next(
+            block
+            for block in result["blocks"]
+            if block["name"] == heels[0]["path"]["block"]
+        )
+        self.assertTrue(any(node[0] <= 544 for node in toe_block["nodes"]))
+        self.assertTrue(any(node[0] >= 2288 for node in heel_block["nodes"]))
 
     def test_reference_switch_matches_the_hand_built_masts(self):
 
@@ -440,14 +448,19 @@ class SwitchLayoutTests(unittest.TestCase):
         ]
         result = plan(props, library)
         self.assertEqual(validate(result), [])
-        # The short joining straight is inside the interlocking: no detection
-        # block there, and a mast at each exit instead of the old warning.
+        # The short joining straight stays inside the interlocking: no
+        # separate detection block, and a mast at each exit. The outer
+        # blocks invade that straight so a train there drops both.
         self.assertEqual(result["counts"]["blocks"], 2)
         self.assertGreater(result["counts"]["signals"], 0)
         self.assertEqual(result["warnings"], [])
         xs = [int(text.strip("[]").split()[0]) for text in result["nodes"]]
         self.assertTrue(xs)
-        self.assertTrue(all(x <= 768 or x >= 2048 for x in xs))
+        signaled = [block for block in result["blocks"] if not block.get("feeler")]
+        self.assertEqual(len(signaled), 2)
+        for block in signaled:
+            self.assertTrue(any(node[0] >= 2048 for node in block["nodes"]))
+            self.assertTrue(any(node[0] <= -256 for node in block["nodes"]))
 
     def test_signaled_handmade_track_joins_trackhammer_track(self):
 
@@ -602,16 +615,16 @@ class SwitchLayoutTests(unittest.TestCase):
         result = plan(props, LIBRARY, signaled_ids=set())
         feeler = next(block for block in result["blocks"] if block.get("feeler"))
         xs = [node[0] for node in feeler["nodes"]]
-        # The diverging leg ends at x=1024. The feeler starts a backoff
-        # down that leg, not on the frog.
-        self.assertNotIn(2048, xs)
-        self.assertNotIn(1024, xs)
+        # The feeler still starts past its own mast, then invades the
+        # switch until it is next to the toe entrance node.
         heel = next(
             head
             for head in result["signals"].values()
             if head.get("entrance") == (1, 2)
         )
-        self.assertTrue(all(x <= heel["mast"][0] + 16 for x in xs))
+        self.assertTrue(any(x <= heel["mast"][0] + 16 for x in xs))
+        self.assertTrue(any(x >= 2048 for x in xs))
+        self.assertTrue(any(1024 < node[0] < 2048 for node in feeler["nodes"]))
 
     def test_interlocking_heads_show_occupancy_on_an_empty_switchlist(self):
 

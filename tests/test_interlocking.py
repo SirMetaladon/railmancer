@@ -627,8 +627,10 @@ class FeelerWalkTests(unittest.TestCase):
         # A's diverging curve meets B at (-3600, -800) and stays beside that
         # leg for a long way, so the standoff node is still near the curve.
         # The feeler must leave down the tail, not back up the other leg.
+        # It also invades signaled switch A until the far entrance nodes.
         self.assertTrue(any(node[0] < -2200 and node[1] == -800 for node in feeler["nodes"]))
-        self.assertTrue(all(node[1] < -400 for node in feeler["nodes"]))
+        self.assertTrue(any(node[1] > -400 for node in feeler["nodes"]))
+        self.assertFalse(any(node[1] > 400 for node in feeler["nodes"]))
 
 
 class CarryOverTests(unittest.TestCase):

@@ -831,3 +831,47 @@ class BodygroupAndHeadCountTests(unittest.TestCase):
                 if int(head.get("head_count") or 0) < 3
                 else "models/trakpak3_us/signals/generic/mast_type2_18ft.mdl",
             )
+
+    def test_interlocking_nodes_invade_until_the_far_entrance(self):
+
+        result = plan(_layout(), LIBRARY)
+        self.assertEqual(validate(result), [])
+        toe = next(
+            head
+            for head in result["signals"].values()
+            if head.get("entrance") == (1, 0) and not head.get("diverging")
+        )
+        heels = [
+            head
+            for head in result["signals"].values()
+            if head.get("dest") == (1, 0)
+        ]
+        toe_block = next(
+            block
+            for block in result["blocks"]
+            if not block.get("feeler")
+            and any(node[0] >= 2304 and node[1] == 0 for node in block["nodes"])
+            and any(node[0] <= 2048 for node in block["nodes"])
+        )
+        # Switch portals are x=2048 at the toe and x=1024 at the heels.
+        # A straight invasion may be one chord, so the far heel node is the
+        # proof that the chain crossed the switch.
+        self.assertTrue(any(node[0] <= 512 and node[1] == 0 for node in toe_block["nodes"]))
+        self.assertTrue(any(node[1] < -16 for node in toe_block["nodes"]))
+        self.assertIn(True, result["chains"][toe_block["name"]]["Skips"])
+        main_heel = next(
+            block
+            for block in result["blocks"]
+            if any(node[0] <= 512 and node[1] == 0 for node in block["nodes"])
+            and any(node[0] < 0 and node[1] == 0 for node in block["nodes"])
+        )
+        diverging_heel = next(
+            block
+            for block in result["blocks"]
+            if any(node[1] < -16 for node in block["nodes"])
+            and any(node[0] < 0 and node[1] < -16 for node in block["nodes"])
+        )
+        self.assertTrue(any(node[0] >= 2288 and abs(node[1]) <= 16 for node in main_heel["nodes"]))
+        self.assertTrue(any(node[0] >= 2288 and abs(node[1]) <= 16 for node in diverging_heel["nodes"]))
+        self.assertFalse(any(node[1] < -16 for node in main_heel["nodes"]))
+        self.assertFalse(any(node[1] == 0 and node[0] < 512 for node in diverging_heel["nodes"]))
