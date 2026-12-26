@@ -21,13 +21,6 @@ def add_entity_to_new_map(Entity, Data):
 
     Pos = Entity["pos"]
 
-    # Regardless of what type it is, add lines for it if it's got data
-    for trackdata_chunk in Data:
-
-        track.add_lines_from_track(
-            Pos, trackdata_chunk, Entity["ang"][1], lines.SOURCE_HANDMADE
-        )
-
     if not "switches" in Entity["mdl"]:
 
         vmfpy.add_entity(Entity)
@@ -42,6 +35,19 @@ def add_entity_to_new_map(Entity, Data):
 
         switches.add_switch_stand(
             Pos, Entity["ang"][1], Data[0]["StartDirection"], lever_id
+        )
+
+    # The prop is in the map, so each curve can name it. encode_lines
+    # groups those curves into the shared centerline signalling reads.
+    # Consolidation rebuilds the same tags when that stage runs.
+    for trackdata_chunk in Data:
+
+        track.add_lines_from_track(
+            Pos,
+            trackdata_chunk,
+            Entity["ang"][1],
+            lines.SOURCE_HANDMADE,
+            owner=id(Entity),
         )
 
 
