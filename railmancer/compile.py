@@ -87,6 +87,15 @@ def density_at(x, y, z, sector_data=None):
         if extra is None:
             return 0.0
         value += extra
+    for dx, dy, cx, cy in _corner_points(sector_data, size):
+        # Both sides linked, diagonal open: the orthogonal walls never see
+        # this corner. A connected diagonal, on either walk, is not an edge.
+        if not _concave_open_corner(sector_data, dx, dy):
+            continue
+        extra = _wall_boost(math.hypot(x - cx, y - cy), multiplier, width, cutoff)
+        if extra is None:
+            return 0.0
+        value += extra
     return max(value, 0.0)
 
 
@@ -125,6 +134,9 @@ def _peak_density(sector_data, z):
             and neighbors[east_west] is False
         ):
             probes.append((px, py))
+    for dx, dy, cx, cy in _corner_points(sector_data, size):
+        if _concave_open_corner(sector_data, dx, dy):
+            probes.append((cx - dx * inset, cy - dy * inset))
     peak = 0.0
     for px, py in probes:
         peak = max(peak, density_at(px, py, z, sector_data))
@@ -172,6 +184,13 @@ def _clears_full_walls(x, y, sector_data, clearance):
     need = clearance + _SKY_WALL_THICKNESS
     for slot, distance in _edge_distances(x, y, sector_data, size).items():
         if slot < len(neighbors) and neighbors[slot] is False and distance < need:
+            return False
+    for dx, dy, cx, cy in _corner_points(sector_data, size):
+        if not _concave_open_corner(sector_data, dx, dy):
+            continue
+        # The canopy box must not cross the open diagonal. Same square
+        # clearance as a full wall, measured from the concave corner.
+        if abs(x - cx) < need and abs(y - cy) < need:
             return False
     return True
 
@@ -368,10 +387,73 @@ def _side_unlinked(sector_data, slot):
     return not neighbors[slot]
 
 
+def _corner_points(sector_data, size):
+
+    x0 = float(sector_data["x"]) * size
+    y0 = float(sector_data["y"]) * size
+    return (
+        (1, 1, x0 + size, y0 + size),
+        (1, -1, x0 + size, y0),
+        (-1, -1, x0, y0),
+        (-1, 1, x0, y0 + size),
+    )
+
+
+def _concave_open_corner(sector_data, dx, dy):
+
+    # Both orthogonal sides linked, and no linked path to the diagonal
+    # sector. One open side is already a wall the older checks see.
+    h_slot = 1 if dx > 0 else 3
+    v_slot = 0 if dy > 0 else 2
+    if _side_unlinked(sector_data, h_slot) or _side_unlinked(sector_data, v_slot):
+        return False
+    return not sectors.diagonal_corner_connected(sector_data, dx, dy)
+
+
+def _corner_sew_offset(x, y, sector_data, size, x0, y0):
+
+    # Missing diagonal at a sector corner. The inner vertex, both sides
+    # linked, moves in on both axes by the same inset as a wall. The two
+    # side vertices already left the outer wall; each jogs along that
+    # inset plane toward the inner vertex so the three meet.
+    eps = _DISP_EDGE_EPSILON
+    on_west = abs(x - x0) <= eps
+    on_east = abs(x - (x0 + size)) <= eps
+    on_south = abs(y - y0) <= eps
+    on_north = abs(y - (y0 + size)) <= eps
+    if not ((on_west or on_east) and (on_south or on_north)):
+        return 0.0, 0.0
+
+    dx = 1 if on_east else -1
+    dy = 1 if on_north else -1
+    h_slot = 1 if dx > 0 else 3
+    v_slot = 0 if dy > 0 else 2
+    h_linked = not _side_unlinked(sector_data, h_slot)
+    v_linked = not _side_unlinked(sector_data, v_slot)
+    if h_linked and v_linked:
+        if sectors.diagonal_corner_connected(sector_data, dx, dy):
+            return 0.0, 0.0
+        return -dx * _DISP_WALL_INSET, -dy * _DISP_WALL_INSET
+
+    # The side sector's own diagonal is the other arm of the L, which is
+    # linked. The open corner belongs to the inner neighbor across the
+    # shared edge.
+    if h_linked and not v_linked:
+        side = sectors.get(sectors.neighbor_id(sector_data, h_slot))
+        if side and _concave_open_corner(side, -dx, dy):
+            return dx * _DISP_WALL_INSET, 0.0
+    elif v_linked and not h_linked:
+        side = sectors.get(sectors.neighbor_id(sector_data, v_slot))
+        if side and _concave_open_corner(side, dx, -dy):
+            return 0.0, dy * _DISP_WALL_INSET
+    return 0.0, 0.0
+
+
 def _wall_offset(x, y, sector_data):
 
     # N/E/S/W. A corner on two unlinked walls moves on both axes. A linked
     # side stays put so the neighbor's displacement still meets this one.
+    # A concave corner with no diagonal sector is sewn after that inset.
     size = float(cfg.get("sector_real_size"))
     x0 = float(sector_data["x"]) * size
     y0 = float(sector_data["y"]) * size
@@ -386,7 +468,8 @@ def _wall_offset(x, y, sector_data):
         oy += _DISP_WALL_INSET
     if _side_unlinked(sector_data, 3) and abs(x - x0) <= eps:
         ox += _DISP_WALL_INSET
-    return (ox, oy, 0.0)
+    sew_x, sew_y = _corner_sew_offset(x, y, sector_data, size, x0, y0)
+    return (ox + sew_x, oy + sew_y, 0.0)
 
 
 def compile_displacement(raw_displacement, sector_data):

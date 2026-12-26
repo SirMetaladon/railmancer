@@ -235,6 +235,22 @@ class SceneWallTests(unittest.TestCase):
             basin.distance_to_scene_walls(self.SIZE - 100.0, mid_y), 100.0, delta=1.0
         )
 
+    def test_concave_corner_distance_already_sees_the_open_diagonal(self):
+
+        # Inner sector of an L. Its own sides are linked, but the missing
+        # cell's walls end on the corner, so rim and edge rise already
+        # measure to that point.
+        inner = self._plant(0, 1)
+        east = self._plant(1, 1)
+        south = self._plant(0, 0)
+        inner["neighbors"] = [False, east["id"], south["id"], False]
+        east["neighbors"] = [False, False, False, inner["id"]]
+        south["neighbors"] = [inner["id"], False, False, False]
+        corner_x = float(self.SIZE)
+        corner_y = float(self.SIZE)
+        near = basin.distance_to_scene_walls(corner_x - 30.0, corner_y + 40.0)
+        self.assertAlmostEqual(near, 50.0, delta=1.0)
+
 
 class SectorSeamTests(unittest.TestCase):
 

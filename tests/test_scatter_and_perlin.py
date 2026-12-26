@@ -262,3 +262,50 @@ class ScatterTests(unittest.TestCase):
             ),
             50,
         )
+
+    def test_open_diagonal_keeps_the_canopy_and_boosts_the_corner(self):
+
+        inner = self._sector(0, 1)
+        east = self._sector(1, 1)
+        south = self._sector(0, 0)
+        inner["neighbors"] = [False, east["id"], south["id"], False]
+        east["neighbors"] = [False, False, False, inner["id"]]
+        south["neighbors"] = [inner["id"], False, False, False]
+        clearance = 80
+        need = clearance + 16
+        corner_x = float(SIZE)
+        corner_y = float(SIZE)
+        self.assertFalse(
+            compile._clears_full_walls(
+                corner_x - (need - 1), corner_y + (need - 1), inner, clearance
+            )
+        )
+        self.assertTrue(
+            compile._clears_full_walls(
+                corner_x - need, corner_y + need, inner, clearance
+            )
+        )
+        # Linked diagonal: the same corner is interior and stays open.
+        diag = self._sector(1, 0)
+        inner["neighbors"] = [False, east["id"], south["id"], False]
+        east["neighbors"] = [False, False, diag["id"], inner["id"]]
+        south["neighbors"] = [inner["id"], diag["id"], False, False]
+        diag["neighbors"] = [east["id"], False, False, south["id"]]
+        self.assertTrue(
+            compile._clears_full_walls(
+                corner_x - (need - 1), corner_y + (need - 1), inner, clearance
+            )
+        )
+
+        inner["neighbors"] = [False, east["id"], south["id"], False]
+        east["neighbors"] = [False, False, False, inner["id"]]
+        south["neighbors"] = [inner["id"], False, False, False]
+        self.terrain["density_edge_cutoff"] = 80
+        self.terrain["density_edge_width"] = 600
+        self.terrain["density_edge_multiplier"] = 6
+        inside = compile.density_at(corner_x - 800, corner_y + 800, 0, inner)
+        near = compile.density_at(corner_x - 120, corner_y + 120, 0, inner)
+        cutoff = compile.density_at(corner_x - 20, corner_y + 20, 0, inner)
+        self.assertAlmostEqual(inside, 1.0)
+        self.assertGreater(near, inside + 1.0)
+        self.assertEqual(cutoff, 0.0)
