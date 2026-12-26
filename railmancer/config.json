@@ -182,7 +182,7 @@
         "ballast_alpha_distance": 200,
         "ballast_alpha_slope": 50,
         "height_track_to_terrain": -35,
-        "maximum_models_per_1kx1k": 2,
+        "maximum_models_per_1kx1k": 3,
         "noise_fields": {
           "mountain": {
             "scale_sectors": 2,

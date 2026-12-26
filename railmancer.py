@@ -555,7 +555,7 @@ def main():
                 ],
             ],
         )"""
-    '''
+
     # 2nd number is distance in miles, will keep going until it's over this value
     # 3rd number is minumum radius, 1 = 3072
     # 4th number is minimum grade level, in this case 0 is level
@@ -591,7 +591,7 @@ def main():
     # Scan all entities for switch stands, determine which side of them is less blocked, place accordingly.
     # Before staged ground hints are inserted: the stand pass measures track only.
     with tools.stage("Placing switch stands"):
-        sectors.collapse_quantum_switchstands()'''
+        sectors.collapse_quantum_switchstands()
 
     # The lua files are named for this VMF, which is the map Trakpak3 loads.
     # abs_data_dir can send them somewhere else; empty keeps them beside it.
@@ -602,7 +602,7 @@ def main():
     with tools.stage("ABS signalling"):
         map_name = output_vmf[:-4]
         signalling.apply(map_name)
-    """
+
     # Needs staged ground hints. Leaves them on the track sample. Safe to skip.
     # takes staged building foundation points and makes them ignore sector creation while still being a part of sectors
     with tools.stage("Inserting staged points"):
@@ -677,10 +677,10 @@ def main():
     with tools.stage("Scattering props"):
         compile.scatter_placables()
 
-    with tools.stage("Adding the light"):
-        vmfpy.add_light_environment()
+    """with tools.stage("Adding the light"):
+        vmfpy.add_light_environment()"""
 
-    # Needs the fitted sectors. Leaves shed brushes. Safe to comment out.
+    """# Needs the fitted sectors. Leaves shed brushes. Safe to comment out.
     # Sheds sit in columns the fitted sectors left open, including stacked
     # ones. Their track is visgrouped so the next import does not adopt it.
     if cfg.get("build_sheds_enabled"):
