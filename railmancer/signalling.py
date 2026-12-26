@@ -3272,9 +3272,7 @@ def _inside_routes(pieces, links, members, index, leg, seen):
                 chunk = list(reversed(_leg_polyline(piece, start_leg)[0]))
                 leave = 0
             routes.extend(
-                _continue_inside(
-                    pieces, links, members, piece, leave, chunk, set(seen)
-                )
+                _continue_inside(pieces, links, members, piece, leave, chunk, set(seen))
             )
         return routes
     chunk = list(_centerline(piece))
@@ -3294,9 +3292,7 @@ def _continue_inside(pieces, links, members, piece, leave, chunk, seen):
     for ni, nleg in links.get(key, []):
         if ni not in members or id(pieces[ni]) in seen:
             continue
-        for exit_key, tail in _inside_routes(
-            pieces, links, members, ni, nleg, seen
-        ):
+        for exit_key, tail in _inside_routes(pieces, links, members, ni, nleg, seen):
             joined = list(chunk)
             extra = list(tail)
             if joined and extra and _dist(joined[-1], extra[0]) < 1.5:
@@ -3732,7 +3728,9 @@ def _spot_clear(xy, radius, station, points=None):
         if consider(dist):
             return False, dist
     for point in _PLACED_SIGNAL_POINTS:
-        dist = math.hypot(float(xy[0]) - float(point[0]), float(xy[1]) - float(point[1]))
+        dist = math.hypot(
+            float(xy[0]) - float(point[0]), float(xy[1]) - float(point[1])
+        )
         if consider(dist):
             return False, dist
     return True, 0.0 if best is None else best
@@ -3875,11 +3873,7 @@ def _attempt_origin(attempt):
 
     # Same origin a mast or dwarf would have used at this candidate.
     station = attempt.get("station")
-    rail_z = (
-        float(station[2])
-        if station is not None and len(station) > 2
-        else 0.0
-    )
+    rail_z = float(station[2]) if station is not None and len(station) > 2 else 0.0
     ground = _ground_z(rail_z)
     if attempt.get("kind") == "mast":
         zed = ground + mast_vertical_offset()
@@ -4547,7 +4541,13 @@ def _fail_clearance(entrance, station, clearance, heads, placed=False):
     return (
         "Interlocking entrance %s: %s at station %s, "
         "nearest clearance %.2f, heads %d"
-        % (entrance, reason, tools.format_vector((sx, sy)), float(clearance), int(heads))
+        % (
+            entrance,
+            reason,
+            tools.format_vector((sx, sy)),
+            float(clearance),
+            int(heads),
+        )
     )
 
 
