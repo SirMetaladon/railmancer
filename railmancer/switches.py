@@ -15,7 +15,7 @@ import os
 
 import numpy as np
 
-from railmancer import tools, track, vmfpy, lines
+from railmancer import tools, track, vmfpy, lines, cfg, joincheck
 
 _CATALOG = None
 _PARSED = None
@@ -682,3 +682,199 @@ def _mark_switches(
         mark(switch["div_track"], div_s)
         lo, hi = sorted((int(origin_s), int(main_s)))
         occupied.setdefault(switch["track"], []).append((lo, hi))
+
+
+def _linking_enabled():
+
+    # Missing config, or a run that has not loaded it, keeps the default on.
+    if not cfg.CFG:
+        return True
+    value = cfg.CFG.get(
+        "link_switch_stands_of_directly_connected_diverging_legs", True
+    )
+    return cfg._flag(value, True)
+
+
+def _model_routes(model):
+
+    name = str(model or "").replace("\\", "/")
+    data = track.track_model_library.get(name)
+    if data is None:
+        data = track.track_model_library.get(model)
+    if isinstance(data, dict) and data.get("kind") == "switch":
+        routes = data.get("routes")
+        if isinstance(routes, list) and len(routes) >= 2:
+            return routes
+        if "MainMove" in data and "DivMove" in data:
+            direction = data.get("StartDirection") or "0fw"
+            return [
+                {"Move": data["MainMove"], "StartDirection": direction},
+                {"Move": data["DivMove"], "StartDirection": direction},
+            ]
+    if isinstance(data, list) and len(data) >= 2:
+        return data
+    try:
+        parsed = track.process_file(name, announce=False)
+    except (IndexError, ValueError, ZeroDivisionError, KeyError, TypeError):
+        return []
+    if isinstance(parsed, list) and len(parsed) >= 2:
+        return parsed
+    return []
+
+
+def _shift_move(origin, move, yaw):
+
+    rotated = tools.rot_orth(list(move)[:3], yaw)
+    return [
+        float(origin[0]) + float(rotated[0]),
+        float(origin[1]) + float(rotated[1]),
+        float(origin[2]) + float(rotated[2]),
+    ]
+
+
+def _switch_ends(entity):
+
+    model = str(entity.get("mdl") or "").replace("\\", "/")
+    # A wye has two diverging legs. Linking those is a later build.
+    if "/wyes/" in model:
+        return None
+    routes = _model_routes(model)
+    if len(routes) < 2:
+        return None
+    origin = entity.get("pos")
+    if origin is None:
+        return None
+    yaw = entity.get("ang", (0, 0, 0))
+    if not isinstance(yaw, (int, float)):
+        yaw = yaw[1]
+    return {
+        "points": joincheck.position_key(origin),
+        "div": joincheck.position_key(
+            _shift_move(origin, routes[1].get("Move") or (0, 0, 0), yaw)
+        ),
+        "lever": str(entity.get("lever") or ""),
+        "model": model,
+        "xover": "/xovers/" in model,
+    }
+
+
+def _pair_kind(first, second):
+
+    if first["div"] == second["div"]:
+        return "diverging-ends"
+    if first["div"] == second["points"] and second["div"] == first["points"]:
+        return "mutual-points"
+    return None
+
+
+def _stand_entities(entities):
+
+    found = {}
+    for ent in entities:
+        options = []
+        if isinstance(ent, dict):
+            options = [ent]
+        elif isinstance(ent, list):
+            options = [item for item in ent[1:] if isinstance(item, dict)]
+        for option in options:
+            if option.get("classname") != "tp3_switch_lever_anim":
+                continue
+            lever = str(option.get("lever") or "")
+            if lever:
+                found.setdefault(lever, []).append(option)
+    return found
+
+
+def link_directly_connected_diverging_stands():
+    """Write linked_stand on one stand of each directly connected pair.
+
+    A pair is two switches whose diverging ends occupy the same joint, or
+    a mutual pair where each diverging end sits on the other switch's
+    points. That second case is the xover layout. A one-way landing of a
+    diverging end on another switch's points is a ladder and is skipped.
+    Plain track between switches is not followed. A switch with more than
+    one partner is left unlinked.
+    """
+
+    if not _linking_enabled():
+        return []
+
+    entities = vmfpy.get_entities()
+    switches = []
+    for ent in entities:
+        if not isinstance(ent, dict) or ent.get("classname") != "tp3_switch":
+            continue
+        ends = _switch_ends(ent)
+        if ends and ends["lever"]:
+            switches.append(ends)
+
+    partners = {index: [] for index in range(len(switches))}
+    kinds = {}
+    for i, first in enumerate(switches):
+        for j in range(i + 1, len(switches)):
+            kind = _pair_kind(first, switches[j])
+            if not kind:
+                continue
+            partners[i].append(j)
+            partners[j].append(i)
+            kinds[(i, j)] = kind
+
+    stands = _stand_entities(entities)
+    linked = []
+    ambiguous = []
+    for i, first in enumerate(switches):
+        matches = partners[i]
+        if len(matches) > 1:
+            names = [switches[j]["lever"] for j in matches]
+            ambiguous.append((first["lever"], names))
+            continue
+        if len(matches) != 1:
+            continue
+        j = matches[0]
+        if j < i or len(partners[j]) != 1:
+            continue
+        second = switches[j]
+        writers = stands.get(first["lever"]) or []
+        if not writers or not (stands.get(second["lever"]) or []):
+            continue
+        for stand in writers:
+            stand["linked_stand"] = second["lever"]
+        linked.append(
+            {
+                "from": first["lever"],
+                "to": second["lever"],
+                "kind": kinds[(i, j)],
+                "xover": first["xover"] or second["xover"],
+            }
+        )
+
+    if linked:
+        print(
+            "Linked "
+            f"{len(linked)} switch-stand pair"
+            f"{'' if len(linked) == 1 else 's'} "
+            "whose diverging legs connect directly."
+        )
+    for lever, names in ambiguous:
+        print(
+            f"Left {lever} unlinked: diverging legs connect to more than one "
+            f"switch ({', '.join(names)})."
+        )
+    xover_linked = [pair for pair in linked if pair["xover"]]
+    xover_unlinked = [
+        item["lever"]
+        for item in switches
+        if item["xover"]
+        and not any(
+            item["lever"] in (pair["from"], pair["to"]) for pair in linked
+        )
+    ]
+    if xover_linked or xover_unlinked:
+        if xover_linked:
+            shown = ", ".join(
+                f"{pair['from']}->{pair['to']}" for pair in xover_linked
+            )
+            print(f"Xover stands linked: {shown}.")
+        if xover_unlinked:
+            print("Xover stands not linked: " + ", ".join(xover_unlinked) + ".")
+    return linked

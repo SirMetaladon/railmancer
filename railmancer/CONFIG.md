@@ -405,6 +405,16 @@ Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
 
 On: each uncapped open end gets the angled end piece for the last rail direction, plus the matching car stop, and the compile log names each placement. An 8lt or 8rt end uses `end_ang0fw` turned 90 degrees. A 4rt end uses `end_ang4lt` turned 90 degrees. Off: no track ends or bumpers are added. Joints that already meet stay unchanged either way.
 
+### `link_switch_stands_of_directly_connected_diverging_legs`
+
+true.
+
+When this is true the stand pass writes `linked_stand` on one `tp3_switch_lever_anim` of each pair whose diverging legs connect directly (`switches.py`, after `sectors.collapse_quantum_switchstands`). The value is the other stand's `targetname`. TrakPak3 copies the link onto the partner, so the second stand is left without the key. Two cases count. The diverging end of one switch sits on the diverging end of the other. Or each switch's diverging end sits on the other switch's points, which is how a pair of xover models is laid. A one-way landing, where one diverging end sits on another switch's points and the reverse is not true, is a ladder and is left unlinked. Plain track between the switches is not followed. A switch with more than one such partner is left unlinked. When this is false no stand gets `linked_stand`.
+
+Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
+
+On: those pairs share a lever throw. Off: every stand keeps its own lever, and placement is unchanged either way.
+
 ### `console_log_progress_heartbeat_after_seconds`
 
 5 seconds.
