@@ -24,6 +24,9 @@ WALL_WORST = 8
 _CARDINAL_SLOT = {(0, 1): 0, (1, 0): 1, (0, -1): 2, (-1, 0): 3}
 _SLOT_NUDGE = ((0, 1), (1, 0), (0, -1), (-1, 0))
 _SLOT_NAME = ("N", "E", "S", "W")
+# Diagonal corner slots: NE, SE, SW, NW. Kept off the four-side neighbor list.
+_DIAGONAL_STEPS = ((1, 1), (1, -1), (-1, -1), (-1, 1))
+_DIAGONAL_SLOT = {step: index for index, step in enumerate(_DIAGONAL_STEPS)}
 # Equal distances keep the wall that still belongs in the clearance stats.
 _WALL_PREFERENCE = {"internal": 0, "open": 1, "map-edge": 2}
 
@@ -180,6 +183,7 @@ def new_sector(x, y, floor, ceiling):
         "ceiling": ceiling_real,
         "grid": {},
         "neighbors": [],
+        "diagonal_corners": [],
     }
 
 
@@ -222,6 +226,7 @@ def link():
 
     # a 4-step loop onto a stacked sector pinches the shared corner
     break_corkscrews()
+    record_diagonal_corners()
 
     tools.stopwatch_click("submodule", "Sectors linked")
 
@@ -1210,9 +1215,12 @@ def _diagonal_neighbor_id(sector_data, dx, dy):
 
     # The diagonal sector is "go sideways, then forward" or the other order.
     # A corkscrew can make those two walks disagree; either linked walk is a
-    # real sector touching this corner.
+    # real sector touching this corner. A sector in that column with no
+    # linked path is not a connection.
     h_slot = 1 if dx > 0 else 3
     v_slot = 0 if dy > 0 else 2
+    want_x = sector_data["x"] + dx
+    want_y = sector_data["y"] + dy
 
     for first, second in ((h_slot, v_slot), (v_slot, h_slot)):
 
@@ -1225,10 +1233,45 @@ def _diagonal_neighbor_id(sector_data, dx, dy):
             continue
 
         diag = neighbor_id(side, second)
-        if diag and isinstance(diag, str) and diag in Sectors:
+        if not (diag and isinstance(diag, str) and diag in Sectors):
+            continue
+        found = Sectors[diag]
+        if found["x"] == want_x and found["y"] == want_y:
             return diag
 
     return None
+
+
+def record_diagonal_corners():
+
+    # Four orthogonal slots stay the wall and shared-edge record. This
+    # second list is only the corner: the linked diagonal sector, or False
+    # when that corner is open. Either L-walk is enough.
+    for sector_data in Sectors.values():
+        sector_data["diagonal_corners"] = [
+            _diagonal_neighbor_id(sector_data, dx, dy) or False
+            for dx, dy in _DIAGONAL_STEPS
+        ]
+
+
+def diagonal_corner_id(sector_data, dx, dy):
+
+    # Prefer the record written by link(). Tests that set neighbors by
+    # hand skip that write, so the same walk fills in on demand.
+    slot = _DIAGONAL_SLOT.get((dx, dy))
+    if slot is None:
+        return False
+    stored = sector_data.get("diagonal_corners") or []
+    if slot < len(stored):
+        found = stored[slot]
+        return found if found else False
+    found = _diagonal_neighbor_id(sector_data, dx, dy)
+    return found if found else False
+
+
+def diagonal_corner_connected(sector_data, dx, dy):
+
+    return bool(diagonal_corner_id(sector_data, dx, dy))
 
 
 def _remember_corner(slots, sector_data, dx, dy, grid_name):
@@ -1285,7 +1328,7 @@ def share_diagonal_corners(specs=None):
 
         for dx, dy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
 
-            diag_id = _diagonal_neighbor_id(sector_data, dx, dy)
+            diag_id = diagonal_corner_id(sector_data, dx, dy)
             if not diag_id:
                 continue
 

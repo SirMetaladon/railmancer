@@ -346,6 +346,72 @@ class DisplacementBoundsTests(unittest.TestCase):
         west_side = min(west_points, key=lambda point: point[0])
         self.assertAlmostEqual(west_side[0], 15.0, delta=0.02)
 
+    def test_concave_corner_sews_the_three_displacements(self):
+
+        # L of three sectors. The missing SE cell leaves an open diagonal.
+        # The inner corner used to stay put while the two outer sides inset.
+        inner = self._plant(0, 1, 0, 8000)
+        east = self._plant(1, 1, 0, 8000)
+        south = self._plant(0, 0, 0, 8000)
+        inner["neighbors"] = [False, east["id"], south["id"], False]
+        east["neighbors"] = [False, False, False, inner["id"]]
+        south["neighbors"] = [inner["id"], False, False, False]
+        sink = io.StringIO()
+        with redirect_stdout(sink):
+            heightmap.generate_sector_heightmaps()
+        for sector in (inner, east, south):
+            grid = sector["grid"]["height"]
+            span = len(grid)
+            for x in range(span):
+                for y in range(span):
+                    grid[x][y][0] = 1000.0
+        heightmap._surface_ready = True
+
+        compiled = self._compile()
+        self._assert_clean(compiled)
+        by_id = {
+            sector["id"]: _flat(points)
+            for sector, points, _aabb, _leaks in compiled
+        }
+        corner_x = float(self.SIZE)
+        corner_y = float(self.SIZE)
+        sewn = (corner_x - 15.0, corner_y + 15.0)
+
+        def nearest(points, x, y):
+            return min(points, key=lambda point: (point[0] - x) ** 2 + (point[1] - y) ** 2)
+
+        inner_corner = nearest(by_id[inner["id"]], corner_x, corner_y)
+        east_corner = nearest(by_id[east["id"]], corner_x, corner_y)
+        south_corner = nearest(by_id[south["id"]], corner_x, corner_y)
+        for point in (inner_corner, east_corner, south_corner):
+            self.assertAlmostEqual(point[0], sewn[0], delta=0.02)
+            self.assertAlmostEqual(point[1], sewn[1], delta=0.02)
+
+        # A filled square keeps the shared corner. The diagonal is linked.
+        diag = self._plant(1, 0, 0, 8000)
+        inner["neighbors"] = [False, east["id"], south["id"], False]
+        east["neighbors"] = [False, False, diag["id"], inner["id"]]
+        south["neighbors"] = [inner["id"], diag["id"], False, False]
+        diag["neighbors"] = [east["id"], False, False, south["id"]]
+        with redirect_stdout(sink):
+            heightmap.generate_sector_heightmaps()
+        for sector in (inner, east, south, diag):
+            grid = sector["grid"]["height"]
+            span = len(grid)
+            for x in range(span):
+                for y in range(span):
+                    grid[x][y][0] = 1000.0
+        heightmap._surface_ready = True
+        compiled = self._compile()
+        inner_points = next(
+            _flat(points)
+            for sector, points, _aabb, _leaks in compiled
+            if sector["id"] == inner["id"]
+        )
+        kept = nearest(inner_points, corner_x, corner_y)
+        self.assertAlmostEqual(kept[0], corner_x, delta=0.02)
+        self.assertAlmostEqual(kept[1], corner_y, delta=0.02)
+
     def test_step_wall_chord_stays_off_the_step(self):
 
         # Low sector east of nothing, high floor and low ceiling next door.
