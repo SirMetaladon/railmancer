@@ -23,6 +23,7 @@ SWITCH = (
     "models/trakpak3_rsg/switches/sidings/"
     "p0fw_left_minr2048_+0768x00000_+1536x-0192_dv.mdl"
 )
+TRACK_END = "models/trakpak3_rsg/spl/trackends/end_ang0fw.mdl"
 TURNOUT = (
     "models/trakpak3_rsg/switches/turnouts/r2048/"
     "t0fw_1lt_left_+0768x00000_+0704x-0096_dv.mdl"
@@ -153,6 +154,53 @@ class MilepostPathTests(unittest.TestCase):
                     prop["pos"], route, yaw, lines.SOURCE_HANDMADE
                 )
         lines.encode_lines()
+
+    def test_capped_terminus_inside_stub_cutoff_stays_the_start(self):
+        # Track-end yaw 180 sits on the origin and points +X, opposite the
+        # graded chain. The walk from that tip to the switch is under 0.2
+        # miles, so a length-only prune would drop the real start.
+        props = [_prop(TRACK_END, (0.0, 0.0, 0.0), yaw=180.0)]
+        graded, switch_at = _chain(1, model=GRADED)
+        props.extend(graded)
+        props.append(_prop(SWITCH, switch_at))
+        main_end = (
+            switch_at[0] - 768.0,
+            switch_at[1],
+            switch_at[2],
+        )
+        div_end = (
+            switch_at[0] - 1536.0,
+            switch_at[1] - 192.0,
+            switch_at[2],
+        )
+        more, far = _chain(16, origin=main_end)
+        props.extend(more)
+        props.append(_prop(SHORT, div_end))
+        self._load(props)
+        buf = StringIO()
+        with redirect_stdout(buf):
+            result = milepost_path.place()
+        text = buf.getvalue()
+        self.assertIsNotNone(result)
+        self.assertGreaterEqual(result["pruned"], 1)
+        self.assertIn("milepost 0 at", text)
+        self.assertNotIn("milepost 0 at (-8192", text)
+        zeros = _zero_pairs()
+        self.assertEqual(len(zeros), 1)
+        start_x = float(zeros[0][1][0]["pos"][0])
+        self.assertLess(abs(start_x), 200)
+        self.assertGreater(abs(start_x - switch_at[0]), 1000)
+        stub_posts = [
+            post
+            for pair in _collapse_pairs()
+            for post in (pair[1][0], pair[2][0])
+            if abs(abs(float(post["pos"][1]) + 192.0) - 100.0) < 1
+        ]
+        self.assertEqual(stub_posts, [])
+        far_zeros = [
+            pair for pair in zeros if abs(pair[1][0]["pos"][0] - far[0]) < 200
+        ]
+        self.assertEqual(far_zeros, [])
 
     def test_short_switch_stub_is_pruned(self):
         props, end = _rising_start(16)
