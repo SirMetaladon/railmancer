@@ -313,21 +313,21 @@ class HeadGroupingTests(unittest.TestCase):
 
         result = plan(_layout(), LIBRARY)
         self.assertEqual(validate(result), [])
-        toe = next(
+        points = next(
             head
             for head in result["signals"].values()
             if head.get("entrance") == (1, 0)
         )
-        self.assertEqual(len(result["paths"][toe["name"]]), 2)
-        self._assert_three_forward(result, toe)
-        heels = [
+        self.assertEqual(len(result["paths"][points["name"]]), 2)
+        self._assert_three_forward(result, points)
+        legs = [
             head
             for head in result["signals"].values()
             if head.get("entrance") in ((1, 1), (1, 2))
         ]
-        self.assertEqual(len(heels), 2)
-        for heel in heels:
-            self._assert_three_forward(result, heel)
+        self.assertEqual(len(legs), 2)
+        for leg_head in legs:
+            self._assert_three_forward(result, leg_head)
         slaves = _slaves(result)
         self.assertEqual(len(slaves), 2 * len(result["signals"]))
         self.assertTrue(all(slave["mdl"] == SIGNAL_MODEL for slave in slaves))
@@ -497,25 +497,25 @@ class PathTests(unittest.TestCase):
 
         result = plan(_layout(), LIBRARY)
         self.assertEqual(validate(result), [])
-        toe = next(
+        points = next(
             head
             for head in result["signals"].values()
             if head.get("entrance") == (1, 0)
         )
-        paths = result["paths"][toe["name"]]
+        paths = result["paths"][points["name"]]
         main = next(path for path in paths if not path["divergence"])
         diverging = next(path for path in paths if path["divergence"])
         self.assertEqual(main["switchlist"], {"switch_1": False})
         self.assertEqual(diverging["switchlist"], {"switch_1": True})
         self.assertEqual(main["speed"], SPEED_FULL)
         self.assertEqual(diverging["speed"], SPEED_MEDIUM)
-        heel = next(
+        leg_head = next(
             head
             for head in result["signals"].values()
             if head.get("entrance") == (1, 1)
         )
-        self.assertEqual(heel["path"]["switchlist"], {"switch_1": False})
-        self.assertEqual(heel["path"]["speed"], SPEED_FULL)
+        self.assertEqual(leg_head["path"]["switchlist"], {"switch_1": False})
+        self.assertEqual(leg_head["path"]["speed"], SPEED_FULL)
 
         props = _layout()
         props[3]["visgroup"] = "9"
@@ -651,7 +651,7 @@ class TagAndDwarfTests(unittest.TestCase):
         self.assertEqual(len(master["paths"]), 2)
         self.assertEqual(master["pos"][1], 0.0)
 
-    def test_fouled_toe_emits_one_dwarf_master(self):
+    def test_fouled_points_emits_one_dwarf_master(self):
 
         props = _layout()
         props.append(_straight((4096, 192, 0), visgroup="9"))
@@ -836,42 +836,40 @@ class BodygroupAndHeadCountTests(unittest.TestCase):
 
         result = plan(_layout(), LIBRARY)
         self.assertEqual(validate(result), [])
-        toe = next(
+        points = next(
             head
             for head in result["signals"].values()
             if head.get("entrance") == (1, 0) and not head.get("diverging")
         )
-        heels = [
+        legs = [
             head
             for head in result["signals"].values()
             if head.get("dest") == (1, 0)
         ]
-        toe_block = next(
+        points_block = next(
             block
             for block in result["blocks"]
-            if not block.get("feeler")
-            and any(node[0] >= 2304 and node[1] == 0 for node in block["nodes"])
-            and any(node[0] <= 2048 for node in block["nodes"])
+            if any(node[0] >= 4096 and node[1] == 0 for node in block["nodes"])
         )
-        # Switch portals are x=2048 at the toe and x=1024 at the heels.
-        # A straight invasion may be one chord, so the far heel node is the
+        # Switch portals are x=2048 at the points and x=1024 at the legs.
+        # A straight invasion may be one chord, so the far legs-side node is the
         # proof that the chain crossed the switch.
-        self.assertTrue(any(node[0] <= 512 and node[1] == 0 for node in toe_block["nodes"]))
-        self.assertTrue(any(node[1] < -16 for node in toe_block["nodes"]))
-        self.assertIn(True, result["chains"][toe_block["name"]]["Skips"])
-        main_heel = next(
+        self.assertTrue(any(node[0] <= 496 and node[1] == 0 for node in points_block["nodes"]))
+        self.assertTrue(any(node[1] < -16 for node in points_block["nodes"]))
+        self.assertIn(True, result["chains"][points_block["name"]]["Skips"])
+        main_leg = next(
             block
             for block in result["blocks"]
-            if any(node[0] <= 512 and node[1] == 0 for node in block["nodes"])
+            if any(node[0] <= 496 and node[1] == 0 for node in block["nodes"])
             and any(node[0] < 0 and node[1] == 0 for node in block["nodes"])
         )
-        diverging_heel = next(
+        diverging_leg = next(
             block
             for block in result["blocks"]
             if any(node[1] < -16 for node in block["nodes"])
             and any(node[0] < 0 and node[1] < -16 for node in block["nodes"])
         )
-        self.assertTrue(any(node[0] >= 2288 and abs(node[1]) <= 16 for node in main_heel["nodes"]))
-        self.assertTrue(any(node[0] >= 2288 and abs(node[1]) <= 16 for node in diverging_heel["nodes"]))
-        self.assertFalse(any(node[1] < -16 for node in main_heel["nodes"]))
-        self.assertFalse(any(node[1] == 0 and node[0] < 512 for node in diverging_heel["nodes"]))
+        self.assertTrue(any(node[0] >= 2544 and abs(node[1]) <= 16 for node in main_leg["nodes"]))
+        self.assertTrue(any(node[0] >= 2544 and abs(node[1]) <= 16 for node in diverging_leg["nodes"]))
+        self.assertFalse(any(node[1] < -16 for node in main_leg["nodes"]))
+        self.assertFalse(any(node[1] == 0 and node[0] < 480 for node in diverging_leg["nodes"]))

@@ -267,8 +267,8 @@ class SpanTests(unittest.TestCase):
         ]
         result = plan(props, LIBRARY, signaled_ids=set())
         self.assertEqual(validate(result), [])
-        toe = [head for head in result["signals"].values() if head.get("entrance") == (1, 0)]
-        self.assertEqual(len(toe), 2)
+        points = [head for head in result["signals"].values() if head.get("entrance") == (1, 0)]
+        self.assertEqual(len(points), 2)
         self.assertEqual(result["warnings"], [])
         xs = [node[0] for node in _nodes(result)]
         # The sliver is x=1024..992. It stays inside the interlocking, and
@@ -327,8 +327,8 @@ class ManualVisgroupTests(unittest.TestCase):
 
 
 def _switches_joined_by(length):
-    # West toe at 2048, main-leg end at 1024. The joining straight runs
-    # `length` units from that end to the east toe.
+    # West points at 2048, main-leg end at 1024. The joining straight runs
+    # `length` units from that end to the east points.
     east = 1024 - length
     library = dict(LIBRARY)
     library["mid.mdl"] = dict(STRAIGHT, Move=[-length, 0, 0], Length=length)

@@ -471,17 +471,21 @@ Signal-path nodes are spaced so the straight chord stays within this distance of
 
 Up: fewer nodes and a coarser path. Down: more nodes, tighter to the curve. It does not move the signal masts. It does nothing while signalling is off.
 
-### `cror_signal_distance_from_switch_toe_when_placed_on_legs_side`
+### `cror_signal_distance_past_the_longest_switch_leg_when_placed_on_the_legs_side`
 
-2048 Hammer units.
+512 Hammer units.
 
-A signal protecting a legs-side entrance starts this far from the switch toe, measured along the rail. Default if missing: 2048.
+A signal protecting a legs-side entrance starts at the longest leg of that switch plus this distance, measured from the points along the rail. Both legs of the same switch therefore start at the same distance from the points. The longest leg is the longer of the two switch-leg centerlines. In a merged interlocking the entrance uses the switch that owns that outer port. Default if missing: 512.
 
-### `cror_signal_distance_from_switch_toe_when_placed_on_toe_side`
+The previous legs-side key stored one fixed start distance from the switch. That fixed distance is gone.
 
-768 Hammer units.
+### `cror_signal_distance_from_switch_points_when_placed_on_the_points_side`
 
-A signal protecting a toe-side entrance starts this far from the switch toe, measured along the rail. Default if missing: 768.
+512 Hammer units.
+
+A signal protecting a points-side entrance starts this far from the switch points, measured along the rail. Default if missing: 512.
+
+The previous points-side key used a different name for the same switch end.
 
 ### `cror_signal_distance_from_plain_joint`
 
@@ -529,9 +533,9 @@ When a spot is invalid, the search moves this far further from the interlocking 
 
 ### `cror_signal_search_distance_forward_along_track_before_giving_up`
 
-1536 Hammer units.
+512 Hammer units.
 
-The search may walk this far past the start distance. After masts and dwarfs on both sides fail, the run places a dwarf on the engineer's right at the start distance and logs an error. Default if missing: 1536.
+The search may walk this far past the start distance. After masts and dwarfs on both sides fail, the run places a dwarf on the engineer's right at the start distance and logs an error. Default if missing: 512.
 
 ### `cror_longest_single_block_before_splitting_miles`
 

@@ -219,8 +219,14 @@ def initialize(path: str):
     for key, default in (
         ("signal_feeler_length_onto_dark_track_beyond_mast", 2000),
         ("signaled_stretch_shorter_than_this_is_one_interlocking", 1024),
-        ("cror_signal_distance_from_switch_toe_when_placed_on_legs_side", 2048),
-        ("cror_signal_distance_from_switch_toe_when_placed_on_toe_side", 768),
+        (
+            "cror_signal_distance_past_the_longest_switch_leg_when_placed_on_the_legs_side",
+            512,
+        ),
+        (
+            "cror_signal_distance_from_switch_points_when_placed_on_the_points_side",
+            512,
+        ),
         ("cror_signal_distance_from_plain_joint", 64),
         ("cror_signal_lateral_distance_from_track_centerline", 192),
         ("cror_dwarf_lateral_distance_from_track_centerline", 96),
@@ -231,7 +237,7 @@ def initialize(path: str):
             256,
         ),
         ("cror_signal_search_step_along_track", 64),
-        ("cror_signal_search_distance_forward_along_track_before_giving_up", 1536),
+        ("cror_signal_search_distance_forward_along_track_before_giving_up", 512),
         ("cror_cab_signal_distance_along_approach", 1024),
         ("cror_mast_vertical_offset_from_ground", 16),
     ):

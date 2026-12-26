@@ -65,8 +65,8 @@ RUNG_DROP = 56.0
 HEAD_STEP = RUNG_DROP
 ALIGN_DEG = 2.0
 MIN_BLOCK_LENGTH = 1024.0
-LEGS_SIDE_DISTANCE = 2048.0
-TOE_SIDE_DISTANCE = 768.0
+LEGS_SIDE_DISTANCE = 512.0
+POINTS_SIDE_DISTANCE = 512.0
 PLAIN_JOINT_DISTANCE = 64.0
 MAST_LATERAL = 192.0
 DWARF_LATERAL = 96.0
@@ -74,7 +74,7 @@ DWARF_VERTICAL = 10.0
 CLEARANCE_MARGIN = 15.0
 CLEARANCE_HEIGHT = 256.0
 SEARCH_STEP = 64.0
-SEARCH_BUDGET = 1536.0
+SEARCH_BUDGET = 512.0
 SPLIT_BLOCK_MILES = 0.6
 SPLIT_SEARCH_MILES = 0.1
 MAST_VERTICAL_OFFSET = 16.0
@@ -198,16 +198,16 @@ def interlock_span():
 def legs_side_distance():
 
     return _setting(
-        "cror_signal_distance_from_switch_toe_when_placed_on_legs_side",
+        "cror_signal_distance_past_the_longest_switch_leg_when_placed_on_the_legs_side",
         LEGS_SIDE_DISTANCE,
     )
 
 
-def toe_side_distance():
+def points_side_distance():
 
     return _setting(
-        "cror_signal_distance_from_switch_toe_when_placed_on_toe_side",
-        TOE_SIDE_DISTANCE,
+        "cror_signal_distance_from_switch_points_when_placed_on_the_points_side",
+        POINTS_SIDE_DISTANCE,
     )
 
 
@@ -1840,7 +1840,7 @@ def _branch_switch(
         legs.append(_cat_walk(nodes, extra, extra_skips))
     if inset > 1:
         return _skip_join(legs)
-    return _toe_skip_tree(base, legs)
+    return _points_skip_tree(base, legs)
 
 
 def _through_tail(
@@ -1871,7 +1871,7 @@ def _through_tail(
 
 def _skip_join(legs):
 
-    # The toe itself sits inside the standoff, so the branches do not share
+    # The points themselves sit inside the standoff, so the branches do not share
     # a node. A skip edge jumps from one branch to the next.
     present = [(body, flags) for body, flags in legs if body]
     if not present:
@@ -1889,7 +1889,7 @@ def _skip_join(legs):
     return points, skips
 
 
-def _toe_skip_tree(base, legs):
+def _points_skip_tree(base, legs):
 
     points = [base]
     skips = []
@@ -2604,16 +2604,16 @@ def _outward_port(piece, leg):
     if not piece["switch"]:
         return _unit(piece["outward"][leg])
     if leg == 0:
-        toe = piece["positions"][0]
+        points = piece["positions"][0]
         main = piece["positions"][1]
-        away = _unit((toe[0] - main[0], toe[1] - main[1]))
+        away = _unit((points[0] - main[0], points[1] - main[1]))
         return away if away != (0.0, 0.0) else (-1.0, 0.0)
     route = piece["routes"][leg - 1]
     end = route.get("EndDirection") or route.get("StartDirection") or "0fw"
     heading = _heading(end, piece["yaw"])
-    toe = piece["positions"][0]
+    points = piece["positions"][0]
     far = piece["positions"][leg]
-    chord = (far[0] - toe[0], far[1] - toe[1])
+    chord = (far[0] - points[0], far[1] - points[1])
     if heading == (0.0, 0.0) or _dot(heading, chord) < 0:
         flipped = _neg(heading) if heading != (0.0, 0.0) else _unit(chord)
         heading = flipped if flipped != (0.0, 0.0) else (1.0, 0.0)
@@ -2877,12 +2877,14 @@ def _plant_heads(pieces, blocks, group, feelers):
                 piece["ends"][leg],
                 pos,
                 face,
-                legs_side_distance() + search_budget() + cab_distance(),
+                _portal_reach(piece, leg),
             )
         else:
             guide = [
                 pos,
-                _point_from(pos, face, legs_side_distance() + search_budget()),
+                _point_from(
+                    pos, face, max(_portal_reach(piece, leg) - cab_distance(), 0.0)
+                ),
             ]
         described.append(
             {
@@ -3032,7 +3034,7 @@ def _portal_guide(pieces, key, origin, face, reach=None):
     # The mast and the cab point share this polyline. It starts at the
     # portal and follows dark rail. It does not invent track past the end.
     reach = float(
-        (legs_side_distance() + search_budget() + cab_distance())
+        (points_side_distance() + search_budget() + cab_distance())
         if reach is None
         else reach
     )
@@ -3085,12 +3087,10 @@ def _portal_guide(pieces, key, origin, face, reach=None):
         cursor = nxt
     origin = tuple(origin)
     if not points:
-        reach = legs_side_distance() + search_budget()
         return [origin, _point_from(origin, face, reach)]
     if _dist(points[0], origin) > 1.5:
         points = [origin] + list(points)
     if len(points) < 2:
-        reach = legs_side_distance() + search_budget()
         points = [points[0], _point_from(points[0], face, reach)]
     return points
 
@@ -3252,9 +3252,9 @@ def _outside_polyline(pieces, links, members, index, leg, target):
 
 def _inside_routes(pieces, links, members, index, leg, seen):
 
-    # Walk into the interlocking from this port. A heel continues to the
-    # toe. A toe opens both legs. Plain pieces inside the plant stay on
-    # the route. Each exit from the plant ends one route.
+    # Walk into the interlocking from this port. A legs-side port continues
+    # to the points. A points-side port opens both legs. Plain pieces inside
+    # the plant stay on the route. Each exit from the plant ends one route.
     piece = pieces[index]
     routes = []
     if piece["switch"]:
@@ -3606,8 +3606,8 @@ def _routes_from(pieces, links, group, start):
             taken = dict(switches)
             if piece["switch"] and piece.get("lever"):
                 # Lever self.state is false on main and true on diverging.
-                # Toe entry leaves on leg 1 (main) or 2 (diverging). Heel
-                # entry is diverging only when the train arrived on leg 2.
+                # Points-side entry leaves on leg 1 (main) or 2 (diverging).
+                # Legs-side entry is diverging only when the train arrived on leg 2.
                 taken[piece["lever"]] = bool(entered == 2 or leg == 2)
             for kind, payload, extra in _depart(pieces, links, group, index, leg):
                 if kind == "exit":
@@ -3740,11 +3740,41 @@ def _spot_clear(xy, radius, station, points=None):
 
 def _oriented_leg(piece, leg):
 
-    points = list(_leg_polyline(piece, leg)[0])
-    toe = piece["positions"][0]
-    if points and _dist(points[0], toe) > _dist(points[-1], toe):
-        points = list(reversed(points))
-    return points
+    samples = list(_leg_polyline(piece, leg)[0])
+    switch_points = piece["positions"][0]
+    if samples and _dist(samples[0], switch_points) > _dist(samples[-1], switch_points):
+        samples = list(reversed(samples))
+    return samples
+
+
+def _switch_leg_length(piece, leg):
+
+    return _polyline_length(_oriented_leg(piece, leg))
+
+
+def _longest_switch_leg(piece):
+
+    # Longer of the two switch-leg centerlines, measured from the points.
+    return max(_switch_leg_length(piece, 1), _switch_leg_length(piece, 2))
+
+
+def _legs_side_start(piece):
+
+    # Both legs start at the same distance from the points.
+    return _longest_switch_leg(piece) + legs_side_distance()
+
+
+def _portal_reach(piece, leg):
+
+    # How far the approach guide must run from this portal for the mast
+    # search and the cab-signal point.
+    if piece.get("switch") and leg in (1, 2):
+        along = max(0.0, _legs_side_start(piece) - _switch_leg_length(piece, leg))
+    elif piece.get("switch") and leg == 0:
+        along = points_side_distance()
+    else:
+        along = max(points_side_distance(), legs_side_distance())
+    return along + search_budget() + cab_distance()
 
 
 def _join_poly(left, right):
@@ -3759,8 +3789,10 @@ def _join_poly(left, right):
 
 def _approach_spline(pieces, head):
 
-    # One centerline, measured from the toe or the plain joint, walking
-    # away from the interlocking along the approach.
+    # One centerline, measured from the points or the plain joint, walking
+    # away from the interlocking along the approach. A legs-side entrance
+    # uses the switch that owns that outer port, and starts at that switch's
+    # longest leg plus the legs-side extra.
     entrance = head.get("entrance")
     guide = list(head.get("guide") or [])
     if isinstance(entrance, tuple) and entrance and entrance[0] == "jn":
@@ -3774,10 +3806,10 @@ def _approach_spline(pieces, head):
         piece = pieces[index]
         if piece.get("switch") and leg in (1, 2):
             spline = _join_poly(_oriented_leg(piece, leg), guide)
-            lead = _polyline_length(_oriented_leg(piece, leg))
-            return spline, legs_side_distance(), lead
+            lead = _switch_leg_length(piece, leg)
+            return spline, _legs_side_start(piece), lead
         if piece.get("switch") and leg == 0:
-            return guide, toe_side_distance(), 0.0
+            return guide, points_side_distance(), 0.0
     return guide, plain_joint_distance(), 0.0
 
 

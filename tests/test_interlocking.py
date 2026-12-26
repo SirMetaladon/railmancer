@@ -178,9 +178,9 @@ class PlantTests(unittest.TestCase):
         self.assertEqual(self.result["warnings"], [])
         self.assertEqual(self.result["counts"]["blocks"], 0)
         self.assertEqual(self.result["counts"]["nodes"], 0)
-        # C is sw5's toe at (-1472, 0), tied only to sw4's diverging leg,
+        # C is sw5's points at (-1472, 0), tied only to sw4's diverging leg,
         # inside the plant. I is sw3's free diverging end at (832, -192).
-        # Its route ends on that toe, so I has no head.
+        # Its route ends on those points, so I has no head.
         self.assertEqual(self._routes("L"), {"A", "B"})
         self.assertEqual(self._routes("M"), {"A", "B"})
         self.assertEqual(self._routes("A"), {"L", "M"})
@@ -460,15 +460,15 @@ class DiagonalSidingTests(unittest.TestCase):
                 segments.append(_leg_polyline(piece_row, 2)[0])
             else:
                 segments.append(_centerline(piece_row))
-        heels = [
+        legs = [
             head
             for head in result["signals"].values()
             if head["entrance"] in ((1, 1), (1, 2))
         ]
-        self.assertEqual(len(heels), 2)
+        self.assertEqual(len(legs), 2)
         sides = []
         direction = (-1.0, 1.0)
-        for head in heels:
+        for head in legs:
             self.assertFalse(head.get("dwarf"))
             clearance = _nearest(head["mast"], segments)
             self.assertGreaterEqual(clearance, MAST_CLEAR - 16.0)
