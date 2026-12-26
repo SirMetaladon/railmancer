@@ -436,7 +436,7 @@ def synthesize_entities(Entities):
                 "angles" "{Ent["ang"][0]} {Ent["ang"][1]} {Ent["ang"][2]}"
                 "autoreset" "0"
                 "autoscan" "0"
-                "behavior" "-1"
+                "behavior" "1"
                 "collision_dv" "1"
                 "collision_mn" "1"
                 "gmod_allowtools" "advdupe2 tp3_node_editor tp3_node_chainer tp3_path_configurator"
