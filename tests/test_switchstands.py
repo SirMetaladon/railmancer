@@ -22,7 +22,7 @@ sys.modules.setdefault("turtle", types.ModuleType("turtle"))
 import numpy as np
 
 from railmancer import cfg, lines, parser, sectors, tools, track, vmfpy
-from railmancer.switches import place_transition
+from railmancer.switches import link_directly_connected_diverging_stands, place_transition
 
 # Other suites replace vmfpy.add_entity and do not put it back.
 _ADD_ENTITY = vmfpy.add_entity
@@ -241,3 +241,185 @@ class SwitchStandTests(unittest.TestCase):
         self.assertIn("tp3_switch_lever_anim", text)
         self.assertIn("ballast_pile_switch", text)
         self.assertNotIn("SHOULD_NOT_APPEAR", text)
+
+
+SIDING_LEFT = (
+    "models/trakpak3_rsg/switches/sidings/"
+    "p0fw_left_minr2048_+0768x00000_+1536x-0192_mn.mdl"
+)
+SIDING_RIGHT = (
+    "models/trakpak3_rsg/switches/sidings/"
+    "p0fw_right_minr2048_+0768x00000_+1536x+0192_mn.mdl"
+)
+XOVER_LEFT = (
+    "models/trakpak3_rsg/switches/xovers/"
+    "x0fw_left_minr2048_+0768x00000_+1536x-0192_mn.mdl"
+)
+
+
+class LinkedStandTests(unittest.TestCase):
+
+    def setUp(self):
+
+        self._entities = vmfpy.Entities
+        self._add_entity = vmfpy.add_entity
+        vmfpy.add_entity = _ADD_ENTITY
+        self._library = track.track_model_library
+        self._lever = parser.lever_id_incrementor
+        self._cfg = dict(cfg.CFG)
+        vmfpy.Entities = []
+        track.track_model_library = {}
+        parser.lever_id_incrementor = 0
+        if "link_switch_stands_of_directly_connected_diverging_legs" not in cfg.CFG:
+            cfg.initialize(os.path.join(ROOT, "railmancer", "config.json"))
+        cfg.CFG["link_switch_stands_of_directly_connected_diverging_legs"] = True
+
+    def tearDown(self):
+
+        vmfpy.Entities = self._entities
+        vmfpy.add_entity = self._add_entity
+        track.track_model_library = self._library
+        parser.lever_id_incrementor = self._lever
+        cfg.CFG.clear()
+        cfg.CFG.update(self._cfg)
+
+    def _place(self, model, pos, yaw):
+
+        data = track.process_file(model, announce=False)
+        parser.add_entity_to_new_map(
+            {
+                "pos": pos,
+                "mdl": model,
+                "skin": "0",
+                "ang": (0.0, float(yaw), 0.0),
+            },
+            data,
+        )
+
+    def _stands(self):
+
+        found = []
+        for ent in vmfpy.get_entities():
+            if isinstance(ent, dict) and ent.get("classname") == "tp3_switch_lever_anim":
+                found.append(ent)
+            elif isinstance(ent, list):
+                found.extend(
+                    item
+                    for item in ent[1:]
+                    if isinstance(item, dict)
+                    and item.get("classname") == "tp3_switch_lever_anim"
+                )
+        return found
+
+    def _linked(self):
+
+        return {
+            stand["lever"]: stand.get("linked_stand")
+            for stand in self._stands()
+            if stand.get("linked_stand")
+        }
+
+    def test_diverging_ends_that_meet_link_one_stand(self):
+
+        self._place(SIDING_LEFT, (0.0, 0.0, 0.0), 0)
+        self._place(SIDING_RIGHT, (-3072.0, 0.0, 0.0), 180)
+        with redirect_stdout(io.StringIO()):
+            linked = link_directly_connected_diverging_stands()
+        self.assertEqual(len(linked), 1)
+        self.assertEqual(linked[0]["kind"], "diverging-ends")
+        marks = self._linked()
+        self.assertEqual(len(marks), 1)
+        writer, partner = next(iter(marks.items()))
+        self.assertEqual({writer, partner}, {"switch_1", "switch_2"})
+        levers = [
+            ent["lever"]
+            for ent in vmfpy.get_entities()
+            if isinstance(ent, dict) and ent.get("classname") == "tp3_switch"
+        ]
+        self.assertEqual(levers, ["switch_1", "switch_2"])
+
+    def test_mutual_xover_points_link_one_stand(self):
+
+        # Each xover's diverging end sits on the other xover's points.
+        self._place(XOVER_LEFT, (0.0, 0.0, 0.0), 0)
+        self._place(XOVER_LEFT, (-1536.0, -192.0, 0.0), 180)
+        with redirect_stdout(io.StringIO()) as captured:
+            linked = link_directly_connected_diverging_stands()
+        self.assertEqual(len(linked), 1)
+        self.assertEqual(linked[0]["kind"], "mutual-points")
+        self.assertTrue(linked[0]["xover"])
+        marks = self._linked()
+        self.assertEqual(len(marks), 1)
+        self.assertIn("Xover stands linked", captured.getvalue())
+
+    def test_ladder_diverging_end_on_points_is_not_linked(self):
+
+        self._place(SIDING_LEFT, (0.0, 0.0, 0.0), 0)
+        self._place(SIDING_LEFT, (-1536.0, -192.0, 0.0), 0)
+        with redirect_stdout(io.StringIO()):
+            linked = link_directly_connected_diverging_stands()
+        self.assertEqual(linked, [])
+        self.assertEqual(self._linked(), {})
+
+    def test_plain_track_between_diverging_ends_is_not_followed(self):
+
+        self._place(SIDING_LEFT, (0.0, 0.0, 0.0), 0)
+        # Same facing pair as the meeting case, pulled one 768 straight apart.
+        self._place(SIDING_RIGHT, (-3840.0, 0.0, 0.0), 180)
+        with redirect_stdout(io.StringIO()):
+            linked = link_directly_connected_diverging_stands()
+        self.assertEqual(linked, [])
+        self.assertEqual(self._linked(), {})
+
+    def test_flag_off_writes_no_linked_stand(self):
+
+        cfg.CFG["link_switch_stands_of_directly_connected_diverging_legs"] = False
+        self._place(SIDING_LEFT, (0.0, 0.0, 0.0), 0)
+        self._place(SIDING_RIGHT, (-3072.0, 0.0, 0.0), 180)
+        linked = link_directly_connected_diverging_stands()
+        self.assertEqual(linked, [])
+        self.assertEqual(self._linked(), {})
+
+    def test_written_stand_names_the_partner_targetname(self):
+
+        self._place(XOVER_LEFT, (0.0, 0.0, 0.0), 0)
+        self._place(XOVER_LEFT, (-1536.0, -192.0, 0.0), 180)
+        with redirect_stdout(io.StringIO()):
+            link_directly_connected_diverging_stands()
+        stands = [
+            stand
+            for stand in self._stands()
+            if stand.get("classname") == "tp3_switch_lever_anim"
+        ]
+        # Collapse lists still hold both side options. Flatten to one name each.
+        by_lever = {}
+        for stand in stands:
+            by_lever.setdefault(stand["lever"], stand)
+        text = vmfpy.synthesize_entities(list(by_lever.values()))
+        self.assertEqual(text.count('"linked_stand"'), 1)
+        self.assertIn('"linked_stand" "switch_2"', text)
+        self.assertIn('"targetname" "switch_1"', text)
+        self.assertIn('"targetname" "switch_2"', text)
+
+    def test_one_way_diverging_end_on_a_main_end_is_not_linked(self):
+
+        self._place(SIDING_LEFT, (0.0, 0.0, 0.0), 0)
+        # The first diverging end lands on the second switch's main end.
+        # The second diverging end does not touch the first switch.
+        self._place(SIDING_LEFT, (-768.0, -192.0, 0.0), 0)
+        with redirect_stdout(io.StringIO()):
+            linked = link_directly_connected_diverging_stands()
+        self.assertEqual(linked, [])
+        self.assertEqual(self._linked(), {})
+
+    def test_a_switch_with_two_partners_is_left_unlinked(self):
+
+        self._place(SIDING_LEFT, (0.0, 0.0, 0.0), 0)
+        self._place(SIDING_RIGHT, (-3072.0, 0.0, 0.0), 180)
+        # A third diverging end on the same joint.
+        self._place(SIDING_LEFT, (-1728.0, 1344.0, 0.0), 90)
+        with redirect_stdout(io.StringIO()) as captured:
+            linked = link_directly_connected_diverging_stands()
+        self.assertEqual(linked, [])
+        self.assertEqual(self._linked(), {})
+        self.assertIn("more than one switch", captured.getvalue())

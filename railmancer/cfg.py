@@ -194,6 +194,12 @@ def initialize(path: str):
     CFG["cap_open_track_ends_enabled"] = _flag(
         CFG.get("cap_open_track_ends_enabled", True), True
     )
+    # linked_stand on one stand of a pair where each diverging end lands
+    # on the other switch. False writes none.
+    CFG["link_switch_stands_of_directly_connected_diverging_legs"] = _flag(
+        CFG.get("link_switch_stands_of_directly_connected_diverging_legs", True),
+        True,
+    )
     # "boss" is the homebrew Block Occupancy Signaling System. "abs" is
     # accepted as an alias for "boss". "snagroar" is TrakPak3 CROR speed
     # signalling. "cror" is accepted as an alias for "snagroar".

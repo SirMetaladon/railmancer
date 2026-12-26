@@ -382,6 +382,16 @@ def _editor_group(ent):
     return ""
 
 
+def linked_stand_line(ent):
+
+    # Handmade maps write this on only one stand. Empty means this stand
+    # is the partner, or the pair was not linked.
+    name = ent.get("linked_stand") if isinstance(ent, dict) else None
+    if not name:
+        return ""
+    return f'\n                "linked_stand" "{name}"'
+
+
 # Turns the main list of Entity-list primitives into compiled strings ready for VMF assembly.
 def synthesize_entities(Entities):
 
@@ -450,7 +460,7 @@ def synthesize_entities(Entities):
                 "seq_throw_open" "throw_open"
                 "skin" "{Ent.get("skin",0)}"
                 "targetname" "{Ent.get("lever","misconfigured")}"
-                "targetstate" "{Ent.get("targetstate", "0")}"
+                "targetstate" "{Ent.get("targetstate", "0")}"{linked_stand_line(Ent)}
                 "origin" "{Ent["pos"][0]} {Ent["pos"][1]} {Ent["pos"][2]}"
                 editor
                 {{

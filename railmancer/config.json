@@ -36,6 +36,7 @@
   "build_sheds_enabled": true,
   "abs_signalling_enabled": true,
   "cap_open_track_ends_enabled": true,
+  "link_switch_stands_of_directly_connected_diverging_legs": true,
   "console_log_progress_heartbeat_after_seconds": 5,
   "console_log_progress_heartbeat_interval_seconds": 5,
   "signal_system": "cror",

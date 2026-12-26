@@ -1806,3 +1806,9 @@ def collapse_quantum_switchstands():
             index += len(kept)
         else:
             index += 1
+
+    # After each stand is one entity, name the partner stand on pairs
+    # whose diverging legs connect. switchstands.py uses this same pass.
+    from railmancer.switches import link_directly_connected_diverging_stands
+
+    link_directly_connected_diverging_stands()
