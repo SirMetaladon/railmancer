@@ -271,8 +271,12 @@ class SpanTests(unittest.TestCase):
         self.assertEqual(len(toe), 2)
         self.assertEqual(result["warnings"], [])
         xs = [node[0] for node in _nodes(result)]
-        # The sliver is x=1024..992. No detection node sits on it.
-        self.assertFalse(any(992 < x < 1024 for x in xs))
+        # The sliver is x=1024..992. It stays inside the interlocking, and
+        # the adjacent chains invade it.
+        signaled = [block for block in result["blocks"] if not block.get("feeler")]
+        self.assertTrue(
+            any(node[0] <= 1024 for block in signaled for node in block["nodes"])
+        )
         self.assertTrue(all(node[2] == -RAILHEAD_BELOW_ORIGIN for node in _nodes(result)))
 
     def test_a_long_run_does_not_merge(self):
@@ -298,7 +302,7 @@ class SpanTests(unittest.TestCase):
 
 class ManualVisgroupTests(unittest.TestCase):
 
-    def test_connected_manual_pieces_are_one_interlocking_without_nodes(self):
+    def test_connected_manual_pieces_are_one_interlocking_invaded_from_both_ends(self):
         props = [
             _straight((10048, 0, 0)),
             _switch((8000, 0, 0), "a", visgroup="7", visgroups=["7"]),
@@ -309,10 +313,16 @@ class ManualVisgroupTests(unittest.TestCase):
         result = plan(props, LIBRARY, signaled_ids=set(), interlocking_ids={"7"})
         self.assertEqual(validate(result), [])
         xs = [node[0] for node in _nodes(result)]
-        # The long manual straight is inside the plant.
-        self.assertFalse(any(-1216 < x < 6976 for x in xs))
+        # The long manual straight stays inside the plant. Both outer
+        # blocks invade it until they meet the far entrance node.
         self.assertTrue(any(x >= 8000 for x in xs))
         self.assertTrue(any(x <= -2240 for x in xs))
+        signaled = [block for block in result["blocks"] if not block.get("feeler")]
+        self.assertEqual(len(signaled), 2)
+        west = next(block for block in signaled if any(node[0] >= 8000 for node in block["nodes"]))
+        east = next(block for block in signaled if any(node[0] <= -2240 for node in block["nodes"]))
+        self.assertTrue(any(node[0] <= -2240 for node in west["nodes"]))
+        self.assertTrue(any(node[0] >= 8000 for node in east["nodes"]))
         self.assertGreater(result["counts"]["signals"], 0)
 
 
@@ -355,13 +365,17 @@ class BlockLengthTests(unittest.TestCase):
         merged = plan(short, library)
         self.assertEqual(validate(merged), [])
         self.assertEqual(len(_signaled_blocks(merged)), 2)
-        self.assertEqual(_middle_blocks(merged, east), [])
+        merged_blocks = _signaled_blocks(merged)
+        self.assertTrue(any(node[0] <= east for node in merged_blocks[0]["nodes"]))
+        self.assertTrue(any(node[0] >= 2048 for node in merged_blocks[0]["nodes"]))
+        self.assertTrue(any(node[0] <= east for node in merged_blocks[1]["nodes"]))
+        self.assertTrue(any(node[0] >= 2048 for node in merged_blocks[1]["nodes"]))
 
         long, library, east = _switches_joined_by(1200)
         separate = plan(long, library)
         self.assertEqual(validate(separate), [])
-        self.assertEqual(len(_middle_blocks(separate, east)), 1)
         self.assertEqual(len(_signaled_blocks(separate)), 3)
+        self.assertTrue(_middle_blocks(separate, east))
 
     def test_config_shifts_the_merge_threshold(self):
         previous = cfg.CFG
@@ -373,7 +387,10 @@ class BlockLengthTests(unittest.TestCase):
             props, library, east = _switches_joined_by(1600)
             raised = plan(props, library)
             self.assertEqual(validate(raised), [])
-            self.assertEqual(_middle_blocks(raised, east), [])
-            self.assertEqual(len(_signaled_blocks(raised)), 2)
+            raised_blocks = _signaled_blocks(raised)
+            self.assertEqual(len(raised_blocks), 2)
+            for block in raised_blocks:
+                self.assertTrue(any(node[0] <= east for node in block["nodes"]))
+                self.assertTrue(any(node[0] >= 2048 for node in block["nodes"]))
         finally:
             cfg.CFG = previous

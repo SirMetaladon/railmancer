@@ -75,9 +75,9 @@ From Metaladon's VMF, with Z 0 as the ground. The mast origin sits at Z 16; `cro
 
 | Signal | Parts, bottom to top |
 | --- | --- |
-| 3 heads | `mast_type2_24ft` Z 16, `bracket_1_triple` Z 320, master `searchlight` Z 328 (`cl_high_l3`), `slave_1` Z 272, `slave_2` Z 216 |
-| 2 heads | `mast_type2_24ft` Z 16, `bracket_1_double` Z 320, master Z 328, `slave_1` Z 272 |
-| 1 head | `mast_type2_24ft` Z 16, `bracket_1_single` Z 320, master Z 328 |
+| 3 heads | `mast_type2_18ft` Z 16, `bracket_1_triple` Z 248, master `searchlight` Z 256 (`cl_high_l3`), `slave_1` Z 200, `slave_2` Z 144 |
+| 2 heads | `mast_type2_12ft` Z 16, `bracket_1_double` Z 176, master Z 184, `slave_1` Z 128 |
+| 1 head | `mast_type2_12ft` Z 16, `bracket_1_single` Z 176, master Z 184 |
 | Dwarf | `searchlight/dwarf_searchlight_2x` Z 8, a `tp3_signal_master` |
 
 All models are under `models/trakpak3_us/signals/`. Heads sit 16 forward of the mast. Heads are 56 apart. Searchlight bodygroup 1 is the lamp, and the two-lamp dwarf uses bodygroups 1 and 2. Mast heads and slaves are written with bodygroups `"0"`, and `dwarf_searchlight_2x` with `"0 0"`. Those are the dark defaults. An empty bodygroups string makes the installed TrakPak call `SetBodygroup` with nil. The old colorlight `"0 1"` value also set a Vader-guard bodygroup that the searchlight does not have.
@@ -92,6 +92,8 @@ The number of pieces is chosen first: the fewest pieces that keeps each piece at
 
 Each cut starts at its even split point and may move up to `cror_split_signal_search_distance_either_side_of_even_split_miles` (0.1) either way along the track. Within that range it goes to the spot with the least change in heading, and the block is cut there. Each cut gets a pair of signals, one for each direction.
 
+Each split signal stands on the approach side of the cut and faces the approaching train. The path occupies the block the train is entering, across the cut, and `nextsignal` is the signal at the far end of that block.
+
 Head counts, counting signals from the interlockings at the ends of the original block:
 
 - Next to an interlocking: 3 heads.
@@ -102,7 +104,9 @@ Head counts, counting signals from the interlockings at the ends of the original
 
 Nodes sit on the centerline at railhead, 8 below the track origin, and follow grade. XY snaps to 16.
 
-A node is kept when the straight chord would leave the rail by more than `signal_node_maximum_chord_deviation_from_rail` (32). Every chain has at least two nodes. Nodes stay outside interlockings and stop at the signal.
+A node is kept when the straight chord would leave the rail by more than `signal_node_maximum_chord_deviation_from_rail` (32). Every chain has at least two nodes. On the approach, nodes still stop at the signal.
+
+Beside a signaled switch or a merged interlocking, each adjacent block keeps those approach nodes and then continues through the plant. The invasion follows every route through the switches, including a feeler on a dark leg, and stops within 16 units of the node at the far entrance. A skip edge joins a second route back to the entrance node so the two legs do not share a detection chord across the throat. A train on a route inside the interlocking is therefore on the chains of the blocks at both ends of that route, and those blocks drop. The unused leg is not on the other heel's chain.
 
 Block display brushes stay hidden.
 

@@ -78,14 +78,20 @@ SEARCH_BUDGET = 1536.0
 SPLIT_BLOCK_MILES = 0.6
 SPLIT_SEARCH_MILES = 0.1
 MAST_VERTICAL_OFFSET = 16.0
-BRACKET_ABOVE_GROUND = 320.0
-HEAD_Z_FROM_GROUND = (328.0, 272.0, 216.0)
+# Hull tops from the TrakPak mast models, relative to the model origin.
+# The 24 ft stack is the seating reference: bracket 3 below the mast top,
+# top head 8 above the bracket, heads 56 apart.
+MAST_HULL_TOP_24FT = 307.0
+MAST_HULL_TOP_18FT = 235.0
+MAST_HULL_TOP_12FT = 163.0
+BRACKET_ABOVE_GROUND_24FT = 320.0
+HEAD_Z_FROM_GROUND_24FT = (328.0, 272.0, 216.0)
 GROUND_BELOW_TRACK = -35.0
 # Names the older tests still import. Placement uses the CROR distances.
 MAST_CLEAR = MAST_LATERAL
 DWARF_CLEAR = DWARF_LATERAL - CLEARANCE_MARGIN
 MAST_OUT = PLAIN_JOINT_DISTANCE
-HEAD_TOP_Z = HEAD_Z_FROM_GROUND[0]
+HEAD_TOP_Z = HEAD_Z_FROM_GROUND_24FT[0] - (MAST_HULL_TOP_24FT - MAST_HULL_TOP_18FT)
 HEAD_TOP = HEAD_TOP_Z
 HEAD_STEP = 56.0
 HULL_CLEAR = 16
@@ -108,7 +114,9 @@ ASPECT_RED = "Red"
 
 SIGNAL_MODEL = "models/trakpak3_us/signals/searchlight/searchlight.mdl"
 SNAGROAR_DWARF_MODEL = "models/trakpak3_us/signals/searchlight/dwarf_searchlight_2x.mdl"
-MAST_MODEL = "models/trakpak3_us/signals/generic/mast_type2_24ft.mdl"
+MAST_MODEL_18FT = "models/trakpak3_us/signals/generic/mast_type2_18ft.mdl"
+MAST_MODEL_12FT = "models/trakpak3_us/signals/generic/mast_type2_12ft.mdl"
+MAST_MODEL = MAST_MODEL_18FT
 BRACKET_SINGLE = "models/trakpak3_us/signals/generic/bracket_1_single.mdl"
 BRACKET_DOUBLE = "models/trakpak3_us/signals/generic/bracket_1_double.mdl"
 BRACKET_TRIPLE = "models/trakpak3_us/signals/generic/bracket_1_triple.mdl"
@@ -595,6 +603,7 @@ def _compile_network(pieces, system):
     _name_feelers(blocks, feelers)
     _bind_feelers(heads)
     blocks.extend(feelers)
+    _invade_interlockings(pieces, blocks, groups)
     _name_heads(heads)
     _wire_next(blocks, heads)
     heads = _group_heads(heads, system)
@@ -932,9 +941,9 @@ def _override_appearance(aspect_name):
 _SNAGROAR_HIGH = {
     "278 Clear": (6, 1, 1),
     "279 Advance Approach": (5, 1, 1),
-    "280 Approach Limited": (6, 5, 1),
-    "281 Approach Medium": (6, 4, 1),
-    "282 Approach Slow": (6, 1, 4),
+    "280 Approach Limited": (4, 7, 1),
+    "281 Approach Medium": (4, 6, 1),
+    "282 Approach Slow": (4, 4, 1),
     "283 Approach": (4, 1, 1),
     "284 Limited Clear": (1, 7, 1),
     "285 Limited Approach": (1, 5, 1),
@@ -978,16 +987,26 @@ def _snagroar_high(restricting):
     return types
 
 
+def _two_head_lamps(top, mid, bottom):
+
+    # Two-head CROR: the lower lamp carries the middle indication when that
+    # head is lit, otherwise the bottom indication.
+    lower = mid if str(mid) not in ("0", "1", "") else bottom
+    return top, lower
+
+
 def _snagroar_searchlight_dwarf():
 
     # dwarf_searchlight_2x: bodygroup 1 is the bottom lamp, bodygroup 2 the
     # top. Aspects follow a two-head CROR mast with lunar on the bottom.
     types = {"test": True}
     for name, body in _SNAGROAR_HIGH.items():
-        top, _mid, bottom = body
+        top, mid, bottom = body
         if name == "290a Restricting":
             top, bottom = 1, 3
-        types[name] = _heads_appearance("%s %s" % (bottom, top), "0", "0")
+            mid = 1
+        top, lower = _two_head_lamps(top, mid, bottom)
+        types[name] = _heads_appearance("%s %s" % (lower, top), "0", "0")
     return types
 
 
@@ -1419,6 +1438,30 @@ def _bracket_model(count):
     return BRACKET_SINGLE
 
 
+def _mast_drop(count):
+
+    # Three-head masts use the 18 ft model. One and two heads use 12 ft.
+    # Drop the 24 ft stack by the hull-top difference so the bracket and
+    # heads keep the same seat on the shorter mast.
+    if int(count) >= 3:
+        return MAST_HULL_TOP_24FT - MAST_HULL_TOP_18FT
+    return MAST_HULL_TOP_24FT - MAST_HULL_TOP_12FT
+
+
+def _mast_model(count):
+
+    if int(count) >= 3:
+        return MAST_MODEL_18FT
+    return MAST_MODEL_12FT
+
+
+def _stack_heights(count):
+
+    drop = _mast_drop(count)
+    heads = tuple(height - drop for height in HEAD_Z_FROM_GROUND_24FT)
+    return heads, BRACKET_ABOVE_GROUND_24FT - drop
+
+
 def _sigtype_for_heads(count):
 
     if count >= 3:
@@ -1437,10 +1480,11 @@ def _center_snagroar_stack(master):
     master["mast"] = mast
     count = _head_count_of(master)
     shift = float(mast[2]) - MAST_VERTICAL_OFFSET
+    head_heights, bracket_z = _stack_heights(count)
     stack = []
     slaves = []
     for slot in range(count):
-        z = HEAD_Z_FROM_GROUND[slot] + shift
+        z = head_heights[slot] + shift
         pose = master if slot == 0 else {"yaw": yaw, "mast": mast}
         pose["slot"] = slot
         pose["head_offset"] = (float(HEAD_AHEAD), 0.0)
@@ -1458,9 +1502,10 @@ def _center_snagroar_stack(master):
     master["stack"] = stack
     master["sigtype"] = _sigtype_for_heads(count)
     master["head_count"] = count
-    master["bracket"] = (mast[0], mast[1], BRACKET_ABOVE_GROUND + shift)
+    master["bracket"] = (mast[0], mast[1], bracket_z + shift)
     master["bracket_model"] = _bracket_model(count)
     master["bracket_yaw"] = yaw
+    master["mast_model"] = _mast_model(count)
 
 
 def _group_heads(heads, system):
@@ -3091,6 +3136,296 @@ def _retreat_exits(pieces, heads, feelers):
             _fill_feeler(pieces, feeler, _exit_standoff(0.0))
 
 
+# One grid step. Opposing invasion chains stop this close to each other,
+# inside the 96-wide block hull, so the interlocking has no detection gap.
+INVASION_MEET = 16.0
+
+
+def _block_end_for_key(block, key):
+
+    for index, end in enumerate(block.get("ends") or []):
+        if end.get("key") == key:
+            return index
+    return None
+
+
+def _anchor_node(block, end_index):
+
+    nodes = block.get("nodes") or []
+    if not nodes:
+        return None
+    if end_index == 0:
+        return nodes[0]
+    return nodes[-1]
+
+
+def _invasion_anchors(pieces, blocks, members, links):
+
+    anchors = []
+    exits = []
+    for index in sorted(members):
+        legs = 3 if pieces[index]["switch"] else 2
+        for leg in range(legs):
+            if _port_leads_out(pieces, links, members, index, leg):
+                exits.append((index, leg))
+    for index, leg in exits:
+        key = pieces[index]["ends"][leg]
+        portal = tuple(pieces[index]["positions"][leg])
+        found = None
+        for block in blocks:
+            if block.get("feeler"):
+                feeler_key = block.get("feeler_key")
+                if feeler_key == ("leg", index, leg) or feeler_key == ("end", key):
+                    found = block
+                    break
+                continue
+            end_index = _block_end_for_key(block, key)
+            if end_index is not None:
+                found = block
+                break
+        if found is None or not found.get("nodes"):
+            continue
+        if found.get("feeler"):
+            end_index = 0
+            target = min(
+                found["nodes"],
+                key=lambda node: _dist(node, portal),
+            )
+        else:
+            end_index = _block_end_for_key(found, key)
+            target = _anchor_node(found, end_index)
+        if target is None:
+            continue
+        anchors.append(
+            {
+                "block": found,
+                "end_index": end_index,
+                "key": key,
+                "portal": portal,
+                "target": tuple(target),
+                "exit": (index, leg),
+            }
+        )
+    return anchors
+
+
+def _outside_polyline(pieces, links, members, index, leg, target):
+
+    # From the interlocking portal out along the adjacent track until the
+    # walk is next to that entrance's node.
+    portal = tuple(pieces[index]["positions"][leg])
+    points = [portal]
+    if _dist(portal, target) <= INVASION_MEET:
+        return points
+    key = pieces[index]["ends"][leg]
+    seen = set()
+    cursor_key = key
+    for _step in range(32):
+        nxt = None
+        for ni, nleg in links.get(cursor_key, []):
+            if ni in members or ni in seen:
+                continue
+            nxt = (ni, nleg)
+            break
+        if nxt is None:
+            break
+        ni, nleg = nxt
+        seen.add(ni)
+        piece = pieces[ni]
+        if piece["switch"]:
+            break
+        chunk = list(_centerline(piece))
+        if nleg == 1:
+            chunk = list(reversed(chunk))
+        if points and chunk and _dist(points[-1], chunk[0]) < 1.5:
+            chunk = chunk[1:]
+        for point in chunk:
+            previous = points[-1]
+            hit = _segment_meet(previous, point, target)
+            if hit is not None:
+                points.append(hit)
+                return points
+            points.append(tuple(point))
+        cursor_key = piece["ends"][1 - nleg]
+    return points
+
+
+def _inside_routes(pieces, links, members, index, leg, seen):
+
+    # Walk into the interlocking from this port. A heel continues to the
+    # toe. A toe opens both legs. Plain pieces inside the plant stay on
+    # the route. Each exit from the plant ends one route.
+    piece = pieces[index]
+    routes = []
+    if piece["switch"]:
+        if leg == 0:
+            starts = (1, 2)
+            arrive = 0
+        else:
+            starts = (leg,)
+            arrive = leg
+        for start_leg in starts:
+            if arrive == 0:
+                chunk = list(_leg_polyline(piece, start_leg)[0])
+                leave = start_leg
+            else:
+                chunk = list(reversed(_leg_polyline(piece, start_leg)[0]))
+                leave = 0
+            routes.extend(
+                _continue_inside(
+                    pieces, links, members, piece, leave, chunk, set(seen)
+                )
+            )
+        return routes
+    chunk = list(_centerline(piece))
+    if leg == 1:
+        chunk = list(reversed(chunk))
+    leave = 1 - leg
+    return _continue_inside(pieces, links, members, piece, leave, chunk, set(seen))
+
+
+def _continue_inside(pieces, links, members, piece, leave, chunk, seen):
+
+    seen.add(id(piece))
+    key = piece["ends"][leave]
+    if _port_leads_out(pieces, links, members, pieces.index(piece), leave):
+        return [(key, chunk)]
+    routes = []
+    for ni, nleg in links.get(key, []):
+        if ni not in members or id(pieces[ni]) in seen:
+            continue
+        for exit_key, tail in _inside_routes(
+            pieces, links, members, ni, nleg, seen
+        ):
+            joined = list(chunk)
+            extra = list(tail)
+            if joined and extra and _dist(joined[-1], extra[0]) < 1.5:
+                extra = extra[1:]
+            joined.extend(extra)
+            routes.append((exit_key, joined))
+    if not routes:
+        return [(key, chunk)]
+    return routes
+
+
+def _segment_meet(start, end, target):
+
+    # Stop on this rail segment once it is within one grid step of the
+    # opposing entrance node. Vertex tests miss a target that sits between
+    # two samples.
+    if _dist(start, target) <= INVASION_MEET:
+        return tuple(start)
+    ax, ay = float(start[0]), float(start[1])
+    bx, by = float(end[0]), float(end[1])
+    px, py = float(target[0]), float(target[1])
+    dx, dy = bx - ax, by - ay
+    length2 = dx * dx + dy * dy
+    if length2 < 1e-9:
+        return tuple(end) if _dist(end, target) <= INVASION_MEET else None
+    frac = ((px - ax) * dx + (py - ay) * dy) / length2
+    frac = min(max(frac, 0.0), 1.0)
+    closest = (
+        ax + dx * frac,
+        ay + dy * frac,
+        float(start[2]) + (float(end[2]) - float(start[2])) * frac,
+    )
+    if _dist(closest, target) <= INVASION_MEET:
+        # Leave Z at the prop origin. _sample_nodes drops it to the railhead.
+        return closest
+    if _dist(end, target) <= INVASION_MEET:
+        return tuple(end)
+    return None
+
+
+def _trim_route_to_target(points, target):
+
+    if not points:
+        return []
+    out = [tuple(points[0])]
+    if _dist(out[0], target) <= INVASION_MEET:
+        return out
+    for point in points[1:]:
+        hit = _segment_meet(out[-1], point, target)
+        if hit is not None:
+            if _dist(hit, out[-1]) >= 1.0:
+                out.append(hit)
+            return out
+        out.append(tuple(point))
+    return out
+
+
+def _attach_invasion(block, end_index, routes):
+
+    if not routes or not block.get("nodes"):
+        return
+    nodes = list(block["nodes"])
+    skips = list(block.get("skips") or [False] * max(len(nodes) - 1, 0))
+    reverse = end_index == 0
+    if reverse:
+        nodes = list(reversed(nodes))
+        skips = list(reversed(skips))
+    join = nodes[-1]
+    for route_index, route in enumerate(routes):
+        sampled = _sample_nodes(route)
+        if not sampled:
+            continue
+        if route_index:
+            nodes.append(join)
+            skips.append(True)
+        if _dist(sampled[0], nodes[-1]) < 1.5:
+            sampled = sampled[1:]
+        for point in sampled:
+            if nodes and point == nodes[-1]:
+                continue
+            nodes.append(point)
+            skips.append(False)
+    if reverse:
+        nodes = list(reversed(nodes))
+        skips = list(reversed(skips))
+    if len(nodes) < 2:
+        return
+    block["nodes"] = nodes
+    block["skips"] = skips
+
+
+def _invade_interlockings(pieces, blocks, groups):
+
+    # Each block beside an interlocking keeps its approach nodes, then
+    # continues through every route until it is next to the node at the
+    # far entrance. A train on that route occupies both blocks.
+    links = _end_links(pieces)
+    for group in groups:
+        members = set(group.get("pieces") or [])
+        if not members:
+            continue
+        anchors = _invasion_anchors(pieces, blocks, members, links)
+        by_key = {anchor["key"]: anchor for anchor in anchors}
+        for anchor in anchors:
+            index, leg = anchor["exit"]
+            routes = []
+            for exit_key, inside in _inside_routes(
+                pieces, links, members, index, leg, set()
+            ):
+                other = by_key.get(exit_key)
+                points = list(inside)
+                if other is not None and other is not anchor:
+                    tail = _outside_polyline(
+                        pieces,
+                        links,
+                        members,
+                        other["exit"][0],
+                        other["exit"][1],
+                        other["target"],
+                    )
+                    if points and tail and _dist(points[-1], tail[0]) < 1.5:
+                        tail = tail[1:]
+                    points.extend(tail)
+                    points = _trim_route_to_target(points, other["target"])
+                if points:
+                    routes.append(points)
+            _attach_invasion(anchor["block"], anchor["end_index"], routes)
+
+
 def _retreat_block_end(block, end_index, distance):
 
     # The joint itself stays on ``portal`` so the feeler and the outer
@@ -3733,6 +4068,21 @@ def _split_one_block(block, limit):
     return out
 
 
+def _block_across_split(blocks, block, end_index):
+
+    # The split key is shared by the two pieces that meet at the cut.
+    key = block["ends"][end_index].get("key")
+    if key is None:
+        return None, None
+    for candidate in blocks:
+        if candidate is block:
+            continue
+        for other_index, end in enumerate(candidate.get("ends") or []):
+            if end.get("key") == key:
+                return candidate, other_index
+    return None, None
+
+
 def _split_heads(blocks):
 
     heads = []
@@ -3749,6 +4099,14 @@ def _split_heads(blocks):
                     face = _unit(step)
             pos = guide[0] if guide else end["pos"]
             rail_z = float(pos[2])
+            # Placement walks the listed block, so the mast stands on that
+            # side of the cut and faces the train still on it. That listed
+            # block is the approach. The train is entering the piece across
+            # the split, which is the block this path occupies and whose
+            # far signal is next.
+            ahead, ahead_end = _block_across_split(blocks, block, end_index)
+            wired = ahead if ahead is not None else block
+            wired_end = ahead_end if ahead is not None else end_index
             ordinal += 1
             heads.append(
                 {
@@ -3757,7 +4115,7 @@ def _split_heads(blocks):
                     "intermediate": True,
                     "ordinal": ordinal,
                     "entrance": ("sp", block["id"], end_index),
-                    "dest": ("block", block["id"]),
+                    "dest": ("block", wired["id"]),
                     "slot": 0,
                     "head_offset": (float(HEAD_AHEAD), 0.0),
                     "face": face,
@@ -3773,12 +4131,12 @@ def _split_heads(blocks):
                         "speed": SPEED_FULL,
                         "divergence": False,
                         "switchlist": {},
-                        "block": block["name"],
+                        "block": wired["name"],
                     },
                     "stand": (block["id"], end_index),
                     "approach_block": block,
                     "approach_end": end_index,
-                    "enter_end": end_index,
+                    "enter_end": wired_end,
                     "diverging": False,
                     "name": "sig_sp_%s_%s" % (block["number"], end_index),
                     "head_count": 1,
@@ -4269,10 +4627,14 @@ def _append_interlocking_entities(entities, brushes, group, group_key, system=No
             head["mdl"] = head.get("mdl") or model
             entities.append(_head_entity(head))
         return
+    if sample.get("stack"):
+        mast_count = _head_count_of(sample)
+    else:
+        mast_count = max(len(group), 1)
     entities.append(
         {
             "classname": "prop_static",
-            "mdl": MAST_MODEL,
+            "mdl": sample.get("mast_model") or _mast_model(mast_count),
             "pos": sample["mast"],
             "ang": (0, _angle(sample["yaw"]), 0),
             "skin": 0,
