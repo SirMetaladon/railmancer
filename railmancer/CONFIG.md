@@ -289,7 +289,7 @@ A different path swaps the prop on every post. An empty string comes back as thi
 
 0.2 miles. 12672 Hammer units along an imported milepost path.
 
-Imported track in the Hammer visgroup `milepost path` is joined into a graph. Both legs of every switch stay in that graph. A dead-end branch shorter than this is a switch stub and is dropped before mileposts are placed (`milepost_path.py`). The prune repeats, so a stub of a stub goes too. A siding that rejoins the line is a loop, not a dead end, and stays. The open ends of the imported path itself are not stubs.
+Imported track in the Hammer visgroup `milepost path` is joined into a graph. Both legs of every switch stay in that graph. A dead-end branch shorter than this is a switch stub and is dropped before mileposts are placed (`milepost_path.py`). The prune repeats, so a stub of a stub goes too. A siding that rejoins the line is a loop, not a dead end, and stays. The open ends of the imported path itself are not stubs. A dead end that includes a track-end piece is a capped terminus of that path, so it stays even when the walk from that end to the next junction is shorter than this.
 
 `cfg.py` keeps it as a float from 0 to 100. Default if missing: 0.2.
 

@@ -2,9 +2,12 @@
 # "milepost path". The props are joined end to end, both legs of every
 # switch stay in the tree, short dead-end stubs are pruned, milepost 0
 # is the lowest-Z open end, and the walk follows the tree without
-# preferring a straight leg over a diverging one. Each surviving branch
-# inherits the mileage already reached at its switch. Placement itself
-# is markers.place_pieces, the same pass generate_mainline uses.
+# preferring a straight leg over a diverging one. A dead end capped
+# with a track-end piece is a terminus of the imported line, so it
+# stays even when the walk to the next junction is shorter than the
+# stub cutoff. Each surviving branch inherits the mileage already
+# reached at its switch. Placement itself is markers.place_pieces, the
+# same pass generate_mainline uses.
 
 import math
 
@@ -287,11 +290,19 @@ def _other(edge, node):
     return edge["b"] if edge["a"] == node else edge["a"]
 
 
+def _is_track_end(edge):
+
+    model = str(edge.get("model") or "").replace("\\", "/")
+    return "/trackends/" in model
+
+
 def _prune_stubs(graph, cutoff):
 
     # A dead-end shorter than the cutoff is a switch stub. A siding that
     # rejoins is a loop, so its ends are not leaves and it stays. A plain
     # path with two open ends is the imported line, even when it is short.
+    # A branch that includes a track-end piece is a capped terminus, not a
+    # stub, even when a switch sits inside the cutoff.
     pruned = 0
     changed = True
     while changed:
@@ -304,6 +315,7 @@ def _prune_stubs(graph, cutoff):
             node = leaf
             prev = None
             hit_junction = False
+            capped = False
             while True:
                 options = [
                     edge_id
@@ -319,11 +331,13 @@ def _prune_stubs(graph, cutoff):
                 edge = graph["edges"][edge_id]
                 walk_edges.append(edge_id)
                 length += float(edge["length"])
+                if _is_track_end(edge):
+                    capped = True
                 prev = edge_id
                 node = _other(edge, node)
                 if length >= cutoff:
                     break
-            if hit_junction and length < cutoff and walk_edges:
+            if hit_junction and length < cutoff and walk_edges and not capped:
                 for edge_id in walk_edges:
                     if not graph["edges"][edge_id].get("pruned"):
                         graph["edges"][edge_id]["pruned"] = True
