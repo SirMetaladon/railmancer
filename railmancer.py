@@ -680,12 +680,12 @@ def main():
     """with tools.stage("Adding the light"):
         vmfpy.add_light_environment()"""
 
-    """# Needs the fitted sectors. Leaves shed brushes. Safe to comment out.
+    # Needs the fitted sectors. Leaves shed brushes. Safe to comment out.
     # Sheds sit in columns the fitted sectors left open, including stacked
     # ones. Their track is visgrouped so the next import does not adopt it.
     if cfg.get("build_sheds_enabled"):
         with tools.stage("Building sheds"):
-            build_sheds.apply()"""
+            build_sheds.apply()
 
     # Needs the brushes and entities left above. Leaves the VMF file.
     # Compile brush, entity, and brushentity data into a VMF text file and save.

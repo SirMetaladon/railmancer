@@ -41,7 +41,7 @@
   "console_log_progress_heartbeat_interval_seconds": 5,
   "signal_system": "cror",
   "signal_feeler_length_onto_dark_track_beyond_mast": 2000,
-  "signaled_stretch_shorter_than_this_is_one_interlocking": 1024,
+  "signaled_stretch_shorter_than_this_is_one_interlocking": 1536,
   "signal_node_maximum_chord_deviation_from_rail": 32,
   "cror_signal_distance_past_the_longest_switch_leg_when_placed_on_the_legs_side": 512,
   "cror_signal_distance_from_switch_points_when_placed_on_the_points_side": 512,
