@@ -194,8 +194,8 @@ def initialize(path: str):
     CFG["cap_open_track_ends_enabled"] = _flag(
         CFG.get("cap_open_track_ends_enabled", True), True
     )
-    # linked_stand on one stand of a pair whose diverging legs meet, or
-    # whose diverging ends land on each other's points. False writes none.
+    # linked_stand on one stand of a pair where each diverging end lands
+    # on the other switch. False writes none.
     CFG["link_switch_stands_of_directly_connected_diverging_legs"] = _flag(
         CFG.get("link_switch_stands_of_directly_connected_diverging_legs", True),
         True,

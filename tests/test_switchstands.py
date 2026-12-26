@@ -401,6 +401,17 @@ class LinkedStandTests(unittest.TestCase):
         self.assertIn('"targetname" "switch_1"', text)
         self.assertIn('"targetname" "switch_2"', text)
 
+    def test_one_way_diverging_end_on_a_main_end_is_not_linked(self):
+
+        self._place(SIDING_LEFT, (0.0, 0.0, 0.0), 0)
+        # The first diverging end lands on the second switch's main end.
+        # The second diverging end does not touch the first switch.
+        self._place(SIDING_LEFT, (-768.0, -192.0, 0.0), 0)
+        with redirect_stdout(io.StringIO()):
+            linked = link_directly_connected_diverging_stands()
+        self.assertEqual(linked, [])
+        self.assertEqual(self._linked(), {})
+
     def test_a_switch_with_two_partners_is_left_unlinked(self):
 
         self._place(SIDING_LEFT, (0.0, 0.0, 0.0), 0)

@@ -749,6 +749,9 @@ def _switch_ends(entity):
         yaw = yaw[1]
     return {
         "points": joincheck.position_key(origin),
+        "main": joincheck.position_key(
+            _shift_move(origin, routes[0].get("Move") or (0, 0, 0), yaw)
+        ),
         "div": joincheck.position_key(
             _shift_move(origin, routes[1].get("Move") or (0, 0, 0), yaw)
         ),
@@ -758,13 +761,26 @@ def _switch_ends(entity):
     }
 
 
+def _switch_joints(switch):
+
+    # Points stay the prop origin, the same joint the rest of the map uses.
+    return {switch["points"], switch["main"], switch["div"]}
+
+
 def _pair_kind(first, second):
 
+    # Each diverging end has to land on the other switch. Which of that
+    # switch's three joints it lands on does not matter. A one-way contact
+    # is a ladder and stays unlinked.
+    if first["div"] not in _switch_joints(second):
+        return None
+    if second["div"] not in _switch_joints(first):
+        return None
     if first["div"] == second["div"]:
         return "diverging-ends"
     if first["div"] == second["points"] and second["div"] == first["points"]:
         return "mutual-points"
-    return None
+    return "mutual-touch"
 
 
 def _stand_entities(entities):
@@ -788,12 +804,11 @@ def _stand_entities(entities):
 def link_directly_connected_diverging_stands():
     """Write linked_stand on one stand of each directly connected pair.
 
-    A pair is two switches whose diverging ends occupy the same joint, or
-    a mutual pair where each diverging end sits on the other switch's
-    points. That second case is the xover layout. A one-way landing of a
-    diverging end on another switch's points is a ladder and is skipped.
-    Plain track between switches is not followed. A switch with more than
-    one partner is left unlinked.
+    A pair is two switches where each diverging end lands on the other
+    switch. That includes diverging ends that meet, and the xover layout
+    where each diverging end sits on the other switch's points. A one-way
+    contact is a ladder and is skipped. Plain track between switches is
+    not followed. A switch with more than one partner is left unlinked.
     """
 
     if not _linking_enabled():
