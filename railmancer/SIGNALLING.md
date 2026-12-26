@@ -2,7 +2,7 @@
 
 Railmancer's signalling rules. Distances are Hammer units. `signal_system` picks the ruleset; CROR (`"snagroar"`) is the system in use. `abs_signalling_enabled` turns the stage on.
 
-Updated Dec 23, 2026 for the CROR rework.
+Updated Dec 26, 2026 for the CROR placement distances.
 
 ## Words
 
@@ -10,7 +10,7 @@ Updated Dec 23, 2026 for the CROR rework.
 
 **Engineer's right.** The right side of the track as that approaching train sees it.
 
-**Toe.** The single-track end of a switch, where the points are. The other end has two **legs**.
+**Points.** The single-track end of a switch. The other end has two **legs**.
 
 **Entrance.** A place where a train enters an interlocking: an end of a signaled switch, or a plain joint between signaled and dark track.
 
@@ -46,8 +46,8 @@ Signals stand outside the interlocking, on the approach.
 
 **Start distance, measured along the spline:**
 
-- Entrance on the legs side of a switch: 2048 from the toe, so legs of different lengths get similar placement and the signal clears the fouling point.
-- Entrance on the toe side of a switch: 768 from the toe.
+- Entrance on the legs side of a switch: the longest leg of that switch plus `cror_signal_distance_past_the_longest_switch_leg_when_placed_on_the_legs_side` (512), measured from the points. Both legs of the same switch start at that same distance from the points, so the two signals sit approximately next to each other even when the legs differ in length. The longest leg is the longer of the two switch-leg centerlines. A legs-side entrance of a merged interlocking uses the switch that owns that outer port.
+- Entrance on the points side of a switch: `cror_signal_distance_from_switch_points_when_placed_on_the_points_side` (512) from the points.
 - Plain joint: 64 from the joint, on each side.
 
 **Search, the same for masts and dwarfs:**
@@ -55,7 +55,7 @@ Signals stand outside the interlocking, on the approach.
 1. Start at the start distance. Step sideways from the centerline, perpendicular to the local tangent, onto the engineer's right. The mast offset is 192; the dwarf offset is 96.
 2. The spot is valid when no track point from the scan-in or from trackhammer lies within the lateral offset minus `cror_signal_clearance_margin_of_error` (15) of it: 177 for a mast, 81 for a dwarf. A track point counts only when its height is within `cror_signal_clearance_maximum_height_difference_from_the_station_track` (256) of the station the signal belongs to. The check uses the shared track KD-tree and the sampled points, not the rail between those points.
 3. If the spot is invalid, move 64 further away from the interlocking along the spline and try again.
-4. Keep going until a valid spot is found or the distance reaches the start distance plus `cror_signal_search_distance_forward_along_track_before_giving_up` (1536).
+4. Keep going until a valid spot is found or the distance reaches the start distance plus `cror_signal_search_distance_forward_along_track_before_giving_up` (512). A points-side signal therefore ends at most 1024 from the points. A legs-side signal ends at most 1024 beyond the longest leg.
 
 **Order:**
 
@@ -106,7 +106,7 @@ Nodes sit on the centerline at railhead, 8 below the track origin, and follow gr
 
 A node is kept when the straight chord would leave the rail by more than `signal_node_maximum_chord_deviation_from_rail` (32). Every chain has at least two nodes. On the approach, nodes still stop at the signal.
 
-Beside a signaled switch or a merged interlocking, each adjacent block keeps those approach nodes and then continues through the plant. The invasion follows every route through the switches, including a feeler on a dark leg, and stops within 16 units of the node at the far entrance. A skip edge joins a second route back to the entrance node so the two legs do not share a detection chord across the throat. A train on a route inside the interlocking is therefore on the chains of the blocks at both ends of that route, and those blocks drop. The unused leg is not on the other heel's chain.
+Beside a signaled switch or a merged interlocking, each adjacent block keeps those approach nodes and then continues through the plant. The invasion follows every route through the switches, including a feeler on a dark leg, and stops within 16 units of the node at the far entrance. A skip edge joins a second route back to the entrance node so the two legs do not share a detection chord across the throat. A train on a route inside the interlocking is therefore on the chains of the blocks at both ends of that route, and those blocks drop. The unused leg is not on the other legs-side chain.
 
 Block display brushes stay hidden.
 
