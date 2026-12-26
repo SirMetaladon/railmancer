@@ -701,18 +701,22 @@ def extra_track_visgroups(signaled=True, mainline=False):
 
 def write_track(model, pos, yaw, signaled=True, mainline=False):
 
-    add_lines_from_track(pos, track_model_library[model], yaw, lines.SOURCE_TRACKHAMMER)
-
-    vmfpy.add_entity(
-        {
-            "pos": pos,
-            "mdl": model,
-            "ang": (0, yaw, 0),
-            "visgroup": "23",
-            # False keeps the prop as new track but outside the ABS network.
-            "signaled": bool(signaled),
-            "extra_visgroups": extra_track_visgroups(signaled, mainline),
-        }
+    ent = {
+        "pos": pos,
+        "mdl": model,
+        "ang": (0, yaw, 0),
+        "visgroup": "23",
+        # False keeps the prop as new track but outside the ABS network.
+        "signaled": bool(signaled),
+        "extra_visgroups": extra_track_visgroups(signaled, mainline),
+    }
+    vmfpy.add_entity(ent)
+    add_lines_from_track(
+        pos,
+        track_model_library[model],
+        yaw,
+        lines.SOURCE_TRACKHAMMER,
+        owner=id(ent),
     )
 
 

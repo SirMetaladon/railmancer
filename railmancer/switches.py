@@ -654,20 +654,19 @@ def _mark_switches(
         signaled = _ladder_signaled(
             switch["track"], incoming, outgoing, signaling
         )
-        vmfpy.add_entity(
-            {
-                "classname": "tp3_switch",
-                "pos": position,
-                "ang": (0, yaw, 0),
-                "mdl": spec["mn"],
-                "visgroup": "23",
-                "lever": lever_id,
-                "signaled": signaled,
-                "extra_visgroups": track.extra_track_visgroups(
-                    signaled, int(switch["track"]) == 0
-                ),
-            }
-        )
+        switch_ent = {
+            "classname": "tp3_switch",
+            "pos": position,
+            "ang": (0, yaw, 0),
+            "mdl": spec["mn"],
+            "visgroup": "23",
+            "lever": lever_id,
+            "signaled": signaled,
+            "extra_visgroups": track.extra_track_visgroups(
+                signaled, int(switch["track"]) == 0
+            ),
+        }
+        vmfpy.add_entity(switch_ent)
         # Both legs. The record's "routes" list is what a parsed switch of
         # this model would have been walked as, one Bezier chain per leg.
         track.add_lines_from_track(
@@ -675,6 +674,7 @@ def _mark_switches(
             track.track_model_library[spec["mn"]],
             yaw,
             lines.SOURCE_TRACKHAMMER,
+            owner=id(switch_ent),
         )
         add_switch_stand(position, yaw, spec["StartDirection"], lever_id)
         mark(switch["track"], origin_s)
