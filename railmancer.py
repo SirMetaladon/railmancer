@@ -30,6 +30,10 @@ def main():
     # Needs nothing. Leaves lines, sectors, entities, and track caches empty.
     tools.reset_shared_state()
 
+    # The lua files are named for this VMF, which is the map Trakpak3 loads.
+    # abs_data_dir can send them somewhere else; empty keeps them beside it.
+    output_vmf = f"railmancer_{random.randint(500, 599)}.vmf"
+
     # Track library and the input VMF. settings.local.json or the
     # RAILMANCER_* variables override these; otherwise Metaladon's paths.
     trackpack_directory = settings.get("track_library")
@@ -593,9 +597,6 @@ def main():
     with tools.stage("Placing switch stands"):
         sectors.collapse_quantum_switchstands()
 
-    # The lua files are named for this VMF, which is the map Trakpak3 loads.
-    # abs_data_dir can send them somewhere else; empty keeps them beside it.
-    output_vmf = f"railmancer_{random.randint(500, 599)}.vmf"
     # Needs the props and the track library. Leaves signal entities and the lua files. Safe to comment out.
     # Blocks, signals, and the three Trakpak3 lua files. Off when
     # abs_signalling_enabled is false.
