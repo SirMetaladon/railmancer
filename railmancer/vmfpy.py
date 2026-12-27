@@ -406,6 +406,10 @@ def synthesize_entities(Entities):
             # throw out uncollapsed entities (from switch stands, in case of lack of compiling them)
             continue
 
+        # A turnout that already had a stand stays in the input file.
+        if isinstance(Ent, dict) and Ent.get("kept"):
+            continue
+
         # if Ent.get("raw_entity", False):
 
         # EntityString += re_id(Ent["raw_entity"], get_ID())
@@ -1014,6 +1018,7 @@ class _BaseMap:
         visible_light,
         vis_ids,
         reused_visgroups=None,
+        kept_spans=None,
     ):
         self.text = text
         self.consumed_spans = consumed_spans
@@ -1022,6 +1027,8 @@ class _BaseMap:
         self.visible_light = visible_light
         self.vis_ids = vis_ids
         self.reused_visgroups = set(reused_visgroups or ())
+        # Switch blocks left in the file because their lever already names a stand.
+        self.kept_spans = list(kept_spans or ())
 
 
 def clear_base_map():
@@ -1083,12 +1090,16 @@ def _visible_light_environment(text, blocks):
     return False
 
 
-def set_base_map(text, consumed_spans):
+def set_base_map(text, consumed_spans, kept_spans=None):
     """Remember the input file as the document write_to_vmf will extend.
 
     consumed_spans are (start, end) slices of the entity blocks the parser
     rebuilt. The splicer deletes those and, when a top-level hidden block
     contained nothing else, deletes the wrapper with them.
+
+    kept_spans are switch blocks left in the file because their lever
+    already names a stand. Those blocks are not given Original membership,
+    so the switch stays as it was written.
     """
 
     global base_map
@@ -1118,6 +1129,7 @@ def set_base_map(text, consumed_spans):
         visible_light=_visible_light_environment(text, blocks),
         vis_ids=vis_ids,
         reused_visgroups=reused_visgroups,
+        kept_spans=kept_spans,
     )
 
 
@@ -1539,10 +1551,13 @@ def _original_membership_inserts(text, blocks, deletions, original_id):
     needle = f'"visgroupid" "{original_id}"'
     editors = _editors_by_parent(blocks)
     covered = _merge_spans(deletions)
+    kept = _merge_spans(base_map.kept_spans if base_map is not None else [])
     for index, block in enumerate(blocks):
         if block.name not in ("solid", "entity") or block.close_brace < 0:
             continue
         if _covered(block.start, covered):
+            continue
+        if kept and _covered(block.start, kept):
             continue
 
         editor = editors.get(index)
