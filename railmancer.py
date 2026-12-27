@@ -584,8 +584,8 @@ def main():
     # Needs imported props in the "milepost path" visgroup, and the track
     # sample so the stand pass can pick a side. Leaves uncollapsed mileposts.
     # A generated mainline already placed its own. Safe to skip.
-    with tools.stage("Placing imported mileposts"):
-        milepost_path.place()
+    """with tools.stage("Placing imported mileposts"):
+        milepost_path.place()"""
 
     # Needs the track sample. Leaves one stand, milepost, or warp where a pair was. Skipping drops those pairs at write.
     # Scan all entities for switch stands, determine which side of them is less blocked, place accordingly.
