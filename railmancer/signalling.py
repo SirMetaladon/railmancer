@@ -614,6 +614,10 @@ def _compile_network(pieces, system):
         head["kind"] = "master"
         signals[head["name"]] = head
         paths[head["name"]] = list(head.get("paths") or [head["path"]])
+    # Speeds and divergence flags are already chosen from the route.
+    # A switch placed as _dv starts thrown the other way, so only the
+    # pathconfig lever states swap.
+    _swap_placed_diverging_switchlists(pieces, paths)
 
     node_index = {}
     node_list = []
@@ -2335,6 +2339,45 @@ def _signaled_owner(pieces, key):
     return None
 
 
+def _placed_as_diverging(model):
+    """True when the VMF left this switch on its _dv model.
+
+    TrakPak starts every lever at state false and leaves the model as
+    placed. For _mn, false is the main leg. For _dv, false is the
+    diverging leg, because throwing the lever swaps the model to _mn.
+    """
+
+    name = str(model or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name.endswith("_dv.mdl")
+
+
+def _swap_placed_diverging_switchlists(pieces, paths):
+    """Invert pathconfig lever states for switches placed as _dv."""
+
+    levers = {
+        piece["lever"]
+        for piece in pieces
+        if piece.get("switch")
+        and piece.get("lever")
+        and _placed_as_diverging(piece.get("model"))
+    }
+    if not levers:
+        return
+    seen = set()
+    for signal_paths in paths.values():
+        for path in signal_paths:
+            switchlist = path.get("switchlist")
+            if not isinstance(switchlist, dict):
+                continue
+            ident = id(switchlist)
+            if ident in seen:
+                continue
+            seen.add(ident)
+            for lever in levers:
+                if lever in switchlist:
+                    switchlist[lever] = not bool(switchlist[lever])
+
+
 def _make_piece(prop, routes, plain, signaled):
 
     origin = _origin(prop)
@@ -3601,7 +3644,10 @@ def _routes_from(pieces, links, group, start):
             span = _port_span(piece, entered, leg)
             taken = dict(switches)
             if piece["switch"] and piece.get("lever"):
-                # Lever self.state is false on main and true on diverging.
+                # Geometric main is false and diverging is true. A switch
+                # placed as _mn uses those as lever states. A switch placed
+                # as _dv has the opposite rest position; that swap happens
+                # after speeds are chosen from this route.
                 # Points-side entry leaves on leg 1 (main) or 2 (diverging).
                 # Legs-side entry is diverging only when the train arrived on leg 2.
                 taken[piece["lever"]] = bool(entered == 2 or leg == 2)

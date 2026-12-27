@@ -2,7 +2,7 @@
 
 Railmancer's signalling rules. Distances are Hammer units. `signal_system` picks the ruleset; CROR (`"snagroar"`) is the system in use. `abs_signalling_enabled` turns the stage on.
 
-Updated Dec 26, 2026 for the CROR placement distances.
+Updated Dec 26, 2026 for the CROR placement distances and for pathconfig lever states on switches placed as `_dv`.
 
 ## Words
 
@@ -131,6 +131,8 @@ Writes `snagroar.lua`, 16 rules from `278 Clear` to `292 Stop`.
 A multi-head mast has a top `tp3_signal_master` connected to its slaves. Each slave copies its aspect from the master. The dwarf is one `tp3_signal_master`.
 
 Paths carry switch lists and speeds: full 5 on the main, medium 3 on a diverging route, restricted 1 into dark track, where lunar shows on the bottom head.
+
+TrakPak starts every switch lever at state false and leaves the model as placed. A switch placed as `_mn` uses false for the main leg and true for the diverging leg. A switch placed as `_dv` starts the other way: false is the diverging leg, because throwing it swaps the model to `_mn`. The pathconfig switchlist uses those lever states, so a `_dv` switch gets the swapped booleans. Speeds and divergence flags still come from the route. The placed model is the prop already loaded for signalling, including track hidden in Hammer when `signals.py` reads it.
 
 CROR signals connect to the next signal along the route and read the switch alignment beyond it, so a signal can show the route lined at the next signal, such as a diverging route into a yard.
 
