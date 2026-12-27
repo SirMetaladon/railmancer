@@ -8,21 +8,34 @@ import math
 # Subsystem for taking raw VMFs and converting them into usable dictionaries of data.
 
 lever_id_incrementor = 0
+# Lever names already on stands in the input map. New turnouts skip these.
+reserved_lever_names = set()
 
 
 def get_lever():
 
     global lever_id_incrementor
-    lever_id_incrementor += 1
-    return f"switch_{lever_id_incrementor}"
+    while True:
+        lever_id_incrementor += 1
+        name = f"switch_{lever_id_incrementor}"
+        if name not in reserved_lever_names:
+            return name
 
 
-def add_entity_to_new_map(Entity, Data):
+def add_entity_to_new_map(Entity, Data, keep=False):
 
     Pos = Entity["pos"]
 
     if not "switches" in Entity["mdl"]:
 
+        vmfpy.add_entity(Entity)
+
+    elif keep:
+
+        # The original switch stays in the input file. Keep the lever and
+        # the _dv or _mn model, and do not add another stand or gravel pile.
+        Entity["classname"] = "tp3_switch"
+        Entity["kept"] = True
         vmfpy.add_entity(Entity)
 
     else:
@@ -51,10 +64,43 @@ def add_entity_to_new_map(Entity, Data):
         )
 
 
-def reprocess_raw_data(raw_ents):
+def existing_stand_lever_names(text):
+    """targetname of every tp3_switch_lever_anim already in the VMF.
 
+    A turnout is matched to a stand by this lever name. Hidden stands
+    count: they are still on the map, so that turnout already has a stand.
+    """
+
+    names = set()
+    if not text:
+        return names
+    blocks = vmfparse.parse_blocks(text)
+    for block in blocks:
+        if block.name != "entity" or block.close_brace < 0:
+            continue
+        keys = vmfparse.read_keys(text[block.start : block.close_brace + 1])
+        if keys.get("classname") != "tp3_switch_lever_anim":
+            continue
+        name = keys.get("targetname")
+        if name:
+            names.add(str(name))
+    return names
+
+
+def _keep_imported_switch(raw_ent, stand_levers):
+
+    if "switches" not in (raw_ent.get("model") or ""):
+        return False
+    lever = raw_ent.get("lever")
+    return bool(lever) and str(lever) in stand_levers
+
+
+def reprocess_raw_data(raw_ents, stand_levers=None):
+
+    stand_levers = stand_levers or set()
     # recompile
     rebuilding = tools.progress("Importing track", len(raw_ents))
+    kept = 0
     for index, raw_ent in enumerate(raw_ents, 1):
 
         Pos = tuple(map(float, raw_ent["origin"].split()))
@@ -75,6 +121,11 @@ def reprocess_raw_data(raw_ents):
             Entity["visgroups"] = visgroupids
             Entity["visgroup"] = visgroupids[0]
 
+        keep = _keep_imported_switch(raw_ent, stand_levers)
+        if keep:
+            Entity["lever"] = str(raw_ent["lever"])
+            kept += 1
+
         # import_track already parsed the path. Calling process_file again
         # would write the straight cache a second time for the same model.
         Data = raw_ent.get("data")
@@ -83,9 +134,15 @@ def reprocess_raw_data(raw_ents):
 
         if Data:
 
-            add_entity_to_new_map(Entity, Data)
+            add_entity_to_new_map(Entity, Data, keep=keep)
         rebuilding(index)
     rebuilding.finish()
+    if kept:
+        print(
+            f"Kept {kept} turnout"
+            f"{'' if kept == 1 else 's'} that already "
+            f"{'has' if kept == 1 else 'have'} a stand."
+        )
 
 
 def extract_vertices(text):
@@ -234,6 +291,7 @@ def import_track(path):
 
     if path == "":
         # No input file: the next write is a fresh VMF, same as before.
+        reserved_lever_names.clear()
         vmfpy.clear_base_map()
         return [], []
 
@@ -243,6 +301,7 @@ def import_track(path):
         print(f"INPUT VMF NOT FOUND: {path}")
         print("The import was skipped. Fix vmf_input or RAILMANCER_VMF_INPUT.")
         print(line)
+        reserved_lever_names.clear()
         vmfpy.clear_base_map()
         return [], []
 
@@ -257,6 +316,7 @@ def import_track(path):
         print(exc)
         print("The import was skipped.")
         print(line)
+        reserved_lever_names.clear()
         vmfpy.clear_base_map()
         return [], []
 
@@ -315,11 +375,22 @@ def import_track(path):
             lines.stage_points(verts2 + verts3)
 
     raw_ents = track_entities_to_rebuild(content)
-    # The writer keeps this text and cuts these spans so the rebuilt
-    # props are not added on top of the originals.
-    vmfpy.set_base_map(content, [ent["span"] for ent in raw_ents])
+    stand_levers = existing_stand_lever_names(content)
+    reserved_lever_names.clear()
+    reserved_lever_names.update(stand_levers)
+    kept_spans = []
+    consumed_spans = []
+    for ent in raw_ents:
+        if _keep_imported_switch(ent, stand_levers):
+            kept_spans.append(ent["span"])
+        else:
+            consumed_spans.append(ent["span"])
+    # The writer keeps this text and cuts consumed spans so the rebuilt
+    # props are not added on top of the originals. A turnout whose lever
+    # already names a stand stays in the file, with that stand.
+    vmfpy.set_base_map(content, consumed_spans, kept_spans=kept_spans)
 
     print(f"Imported {path}, {len(raw_ents)} entities.")
     tools.stopwatch_click("submodule", "Import complete")
 
-    reprocess_raw_data(raw_ents)
+    reprocess_raw_data(raw_ents, stand_levers)

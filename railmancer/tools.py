@@ -766,6 +766,7 @@ def reset_shared_state():
     trackhammer.reset_session()
     heightmap.reset_session()
     parser.lever_id_incrementor = 0
+    parser.reserved_lever_names.clear()
     switches._CATALOG = None
     switches._PARSED = None
     straight_catalog.reset_catalog()
