@@ -200,6 +200,15 @@ def initialize(path: str):
         CFG.get("link_switch_stands_of_directly_connected_diverging_legs", True),
         True,
     )
+    # Each placed track piece adds its world-box corners, and a point in
+    # every sector column that box overlaps, to the sector fit. False
+    # leaves the fit on the sampled centerline only.
+    CFG["sector_fit_include_each_track_piece_bounding_box_eight_corners"] = _flag(
+        CFG.get(
+            "sector_fit_include_each_track_piece_bounding_box_eight_corners", True
+        ),
+        True,
+    )
     # "boss" is the homebrew Block Occupancy Signaling System. "abs" is
     # accepted as an alias for "boss". "snagroar" is TrakPak3 CROR speed
     # signalling. "cror" is accepted as an alias for "snagroar".

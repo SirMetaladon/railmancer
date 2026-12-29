@@ -155,6 +155,16 @@ No clamp in `cfg.py`. A missing key is an error on the fitter, not a default.
 
 Up: a rail further from the boundary still pulls in the next column, so more empty columns appear beside the track. Down: only a rail very close to the boundary pulls the next column, and the rail can sit closer to an outer wall. This does not move the rail. The wall-clearance report is separate.
 
+### `sector_fit_include_each_track_piece_bounding_box_eight_corners`
+
+true.
+
+When this is true, `sectors.build_fit` also adds points from each placed track piece's world bounding box to the points that grow sectors. The local box is the studio hull and view box already read by `model_bounds.py`. The piece is scaled, rotated by its Hammer angles, and wrapped in a world axis-aligned box. The eight corners of that box are appended after the centerline samples and their `sector_minimum_track_to_edge_distance` copies. A box wider than one sector also gets one point in every sector column it overlaps, because the corners land only in the corner columns and miss the middle of a large curve. A point that lands in a column the centerline never entered grows a sector at that point's height. A model that cannot be opened adds nothing for that piece, and the fit stays on the centerline. The run prints how many pieces had a box.
+
+Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
+
+On: a large curve whose model reaches into a neighboring column gets a sector there, even when every centerline sample stayed in the columns the arc itself crossed. Off: the fit uses only the sampled centerline and the 700-unit copies, which is the old behavior.
+
 ### `sector_scenery_manhattan`
 
 1. A count of orthogonal grid steps, not Hammer units.

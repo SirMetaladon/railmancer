@@ -1,4 +1,4 @@
-import math, random
+import math, os, random
 from railmancer import tools, cfg, lines, vmfpy, terrain
 from scipy.spatial import KDTree
 import numpy as np
@@ -864,6 +864,112 @@ def stack_column_from_heights(sector_x, sector_y, point_heights):
     )
 
 
+def _track_piece_scale(entity):
+
+    raw = entity.get("uniformscale")
+    if raw is None or raw == "":
+        raw = entity.get("modelscale")
+    if raw is None or raw == "":
+        return 1.0
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def _world_aabb_corners(box):
+
+    corners = []
+    for x in (box[0], box[3]):
+        for y in (box[1], box[4]):
+            for z in (box[2], box[5]):
+                corners.append([x, y, z])
+    return corners
+
+
+def _aabb_column_points(box):
+    """One point in each sector column the world box overlaps.
+
+    The eight corners land in the corner columns. A box wider than one
+    sector also covers columns those corners miss, including the middle
+    of a large curve. Each point sits inside both the box and the column,
+    at the box floor and the box ceiling.
+    """
+
+    size = cfg.get("sector_real_size")
+    if size <= 0:
+        return []
+    # A face that sits on a sector line belongs to the column below it.
+    # Nudge the far edge back so a box that only touches the line does
+    # not claim the next column.
+    x0 = math.floor(box[0] / size)
+    y0 = math.floor(box[1] / size)
+    x1 = math.floor((box[3] - 1e-6) / size) if box[3] > box[0] else x0
+    y1 = math.floor((box[4] - 1e-6) / size) if box[4] > box[1] else y0
+    points = []
+    for sector_x in range(x0, x1 + 1):
+        for sector_y in range(y0, y1 + 1):
+            x = min(max(box[0], sector_x * size + size * 0.5), box[3])
+            y = min(max(box[1], sector_y * size + size * 0.5), box[4])
+            points.append([x, y, box[2]])
+            points.append([x, y, box[5]])
+    return points
+
+
+def track_piece_bounding_box_corners():
+    """Fit points from each placed track piece's world bounding box.
+
+    The local studio box comes from ``model_bounds``. The placed, rotated
+    piece is wrapped in a world axis-aligned box. The eight corners of
+    that box are added, and so is one point in every sector column the
+    box overlaps, because a large box's corners miss the columns between
+    them. A model that cannot be opened adds nothing, so that piece still
+    fits from the centerline alone.
+    """
+
+    from railmancer import model_bounds
+
+    overrides = {}
+    config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+    try:
+        overrides = model_bounds.load_override_file(config_path)
+    except (OSError, ValueError):
+        overrides = {}
+    index = model_bounds.ModelIndex(
+        mounts=model_bounds.mounts_from_settings(),
+        cache_path=model_bounds.default_cache_path(),
+        overrides=overrides,
+    )
+    corners = []
+    opened = 0
+    total = 0
+    try:
+        for entity in vmfpy.Entities:
+            if not isinstance(entity, dict):
+                continue
+            model = entity.get("mdl") or ""
+            if "trakpak3_rsg" not in model.replace("\\", "/"):
+                continue
+            origin = entity.get("pos")
+            angles = entity.get("ang")
+            if origin is None or angles is None:
+                continue
+            total += 1
+            bounds = index.bounds_for(model)
+            if bounds is None:
+                continue
+            opened += 1
+            world = model_bounds.world_aabb(
+                bounds.aabb, origin, angles, _track_piece_scale(entity)
+            )
+            corners.extend(_world_aabb_corners(world))
+            corners.extend(_aabb_column_points(world))
+    finally:
+        index.save()
+    print(f"Track piece bounding boxes: {opened} of {total} pieces")
+    return corners
+
+
 def build_fit():
 
     # Takes all points, makes buckets representing new possible sectors, expands and creates sectors as needed.
@@ -876,6 +982,8 @@ def build_fit():
     points = get_expanded_points(
         lines.get_all_track_points(), sector_minimum_track_to_edge_distance
     )
+    if cfg.get("sector_fit_include_each_track_piece_bounding_box_eight_corners"):
+        points = points + track_piece_bounding_box_corners()
 
     sector_height_buckets = sort_points_to_sector_grid_buckets(points, sectors_per_map)
     fitted = list(sector_height_buckets.values())
