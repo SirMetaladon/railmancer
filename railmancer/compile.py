@@ -159,19 +159,18 @@ def _horizontal_extent(model, terrain_block):
 
     # No foliage model in this repo carries a real hull. If one is added as
     # bounds/hull/bbox = (minx, miny, maxx, maxy) around the origin, that
-    # half-extent is the clearance. Otherwise the per-prop wall_clearance,
-    # otherwise exclusion_radius (spacing and rail already use this), otherwise
-    # the terrain-level wall_clearance.
+    # half-extent is the wall clearance. Otherwise the per-model
+    # clearance_from_full_sector_walls. The unused per-model wall_clearance
+    # is folded into that key. A model that omits it uses the terrain-level
+    # wall_clearance.
     for key in ("bounds", "hull", "bbox"):
         box = model.get(key)
         if box and len(box) >= 4:
             reach = max(abs(float(box[0])), abs(float(box[2])))
             reach = max(reach, abs(float(box[1])), abs(float(box[3])))
             return reach
-    if model.get("wall_clearance") is not None:
-        return float(model["wall_clearance"])
-    if model.get("exclusion_radius") is not None:
-        return float(model["exclusion_radius"])
+    if model.get("clearance_from_full_sector_walls") is not None:
+        return float(model["clearance_from_full_sector_walls"])
     return float(terrain_block.get("wall_clearance", 64))
 
 
@@ -239,7 +238,7 @@ class _Spacing:
 def _track_blocks(x, y, model, sector_data, terrain_block, rng):
 
     realdist, _ = sectors.distance_to_line((x, y, 0), sector_data)
-    dist = realdist - float(model.get("exclusion_radius", 0))
+    dist = realdist - float(model.get("clearance_from_track", 0))
     hard = float(terrain_block.get("tree_hard_distance", 128))
     soft = float(terrain_block.get("tree_fade_distance", 128))
     if dist <= hard:
@@ -322,7 +321,7 @@ def distribute(sector_data):
 
         path = rng.choices(choices, weights)[0]
         model = models[path]
-        spacing_radius = float(model.get("exclusion_radius", 0))
+        spacing_radius = float(model.get("base_radius", 0))
         clearance = _horizontal_extent(model, block)
         if not _clears_full_walls(x, y, sector_data, clearance):
             continue

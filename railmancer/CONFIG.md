@@ -623,17 +623,19 @@ The live biome. Models are the scatter library. Terrain is the ground.
 
 #### Models
 
-Scatter draws one model per kept point, weighted by `weight` (`compile.py:284`). A weight of 0 is never drawn. The three rock models below are in that state. The live weights are 15, 15, 15, and 10, so the first three pines are each 15/55 of the draws and the large pine is 10/55.
+Scatter draws one model per kept point, weighted by `weight` (`compile.py:302`). A weight of 0 is never drawn. The three rock models below are in that state. The live weights are 15, 15, 15, and 10, so the first three pines are each 15/55 of the draws and the large pine is 10/55.
 
-`exclusion_radius` does three jobs. It is subtracted from the distance to the rail before `tree_hard_distance` and `tree_fade_distance` (`compile.py:223`), it is the radius that keeps two props apart (`compile.py:306`), and it is how far the prop must sit from a full sky wall unless the model has its own `bounds` or `wall_clearance` (`compile.py:146`). None of these models have those, so `exclusion_radius` is the wall clearance. The check adds the 16-unit sky-wall thickness and only looks at sides with no linked neighbor. Partial walls are not checked. The terrain-level `wall_clearance` is not used.
+`base_radius` does two jobs. It is the radius of the slope sample (`compile.py:254`), and it is the radius that keeps two props apart (`compile.py:324`). Two props stay apart by the larger of their two `base_radius` values.
 
-`base_radius` is the radius of the slope sample (`compile.py:236`).
+`clearance_from_track` is subtracted from the distance to the rail before `tree_hard_distance` and `tree_fade_distance` (`compile.py:241`). It does not change the gap between two props, and it does not change the wall check.
 
-`steepness` is the steepest rise/run the prop will accept. `min_steep`, when set, is the gentlest. A slope outside that range rejects the prop (`compile.py:241`).
+`clearance_from_full_sector_walls` is how far the prop must sit from a full sky wall unless the model has its own `bounds` (`compile.py:158`). None of these models have bounds, so this key is the wall clearance. The check adds the 16-unit sky-wall thickness and only looks at sides with no linked neighbor. Partial walls are not checked. The terrain-level `wall_clearance` is not used. This key does not change spacing or the track check.
 
-`height_offset` is added to the lowest ground sample under the prop (`compile.py:324`). A missing offset is 0.
+`steepness` is the steepest rise/run the prop will accept. `min_steep`, when set, is the gentlest. A slope outside that range rejects the prop (`compile.py:259`).
 
-`grouping`, when set, puts the prop in a Hammer group with the other props of that same string in the same subsector cell (`compile.py:337`, `vmfpy.py:1089`). The cell count is `prop_group_subdivisions`.
+`height_offset` is added to the lowest ground sample under the prop (`compile.py:342`). A missing offset is 0.
+
+`grouping`, when set, puts the prop in a Hammer group with the other props of that same string in the same subsector cell (`compile.py:355`, `vmfpy.py:1089`). The cell count is `prop_group_subdivisions`.
 
 No model key is clamped in `cfg.py`.
 
@@ -641,9 +643,11 @@ No model key is clamped in `cfg.py`.
 
 `weight` 15. Share of the draw, as above. Up: more of this pine, fewer of the others. Down: the reverse. 0 removes it.
 
-`exclusion_radius` 350 Hammer units. The prop must be more than `tree_hard_distance` past this radius from the rail, no other prop may sit inside 350, and the origin must sit at least 350 plus the 16-unit wall thickness inside a full sky wall. Up: further from the rail, from other props, and from map walls. Down: closer, and a denser stand. With `tree_hard_distance` at 128 the clear distance from the centerline is 478.
+`clearance_from_full_sector_walls` 350 Hammer units. The origin must sit at least 350 plus the 16-unit wall thickness inside a full sky wall. Up: further from map walls. Down: closer to a full wall. A full sky wall keeps this origin at least 366 units inside the sector edge.
 
-`base_radius` 40 Hammer units. Slope is measured across this stump. Up: a wider slope test, so a small bump counts as steeper. Down: a tighter test. Wall clearance uses `exclusion_radius`.
+`clearance_from_track` 350 Hammer units. The prop must be more than `tree_hard_distance` past this radius from the rail. Up: further from the rail. Down: closer. With `tree_hard_distance` at 128 the clear distance from the centerline is 478.
+
+`base_radius` 40 Hammer units. Slope is measured across this stump, and no other prop may sit inside 40. Up: a wider slope test, so a small bump counts as steeper, and a wider gap between props. Down: a tighter test and a denser stand.
 
 `steepness` 2. Rise/run. About 63 degrees. Steeper ground rejects the pine. Up: pines on steeper banks. Down: pines only on flatter ground.
 
@@ -655,9 +659,11 @@ Same keys, read in the same places.
 
 `weight` 15. Same share as the first pine. Up and down move that share.
 
-`exclusion_radius` 450 Hammer units. 100 more than the first pine, so this model stands further off the rail, further from its neighbors, and further from a full sky wall.
+`clearance_from_full_sector_walls` 450 Hammer units. 100 more than the first pine, so this model stands further from a full sky wall.
 
-`base_radius` 50 Hammer units. A wider stump than the first pine.
+`clearance_from_track` 450 Hammer units. 100 more than the first pine, so this model stands further off the rail.
+
+`base_radius` 50 Hammer units. A wider stump than the first pine, and a wider gap to neighboring props.
 
 `steepness` 2. Same cutoff as the first pine.
 
@@ -669,9 +675,11 @@ Same keys.
 
 `weight` 15. Same share as the first two pines.
 
-`exclusion_radius` 500 Hammer units. 50 more than the second pine.
+`clearance_from_full_sector_walls` 500 Hammer units. 50 more than the second pine.
 
-`base_radius` 60 Hammer units. A wider stump than the second pine.
+`clearance_from_track` 500 Hammer units. 50 more than the second pine.
+
+`base_radius` 60 Hammer units. A wider stump than the second pine, and a wider gap to neighboring props.
 
 `steepness` 2. Same cutoff.
 
@@ -683,9 +691,11 @@ Same keys.
 
 `weight` 10. The less common pine, 10 of the live 55. Up: more of the large pine. Down: rarer. 0 removes it.
 
-`exclusion_radius` 650 Hammer units. The widest of the four pines. With `tree_hard_distance` at 128 the clear distance from the centerline is 778. A full sky wall keeps this origin at least 666 units inside the sector edge.
+`clearance_from_full_sector_walls` 650 Hammer units. The widest wall clearance of the four pines. A full sky wall keeps this origin at least 666 units inside the sector edge.
 
-`base_radius` 70 Hammer units. The widest stump.
+`clearance_from_track` 650 Hammer units. The widest track clearance of the four pines. With `tree_hard_distance` at 128 the clear distance from the centerline is 778.
+
+`base_radius` 70 Hammer units. The widest stump, and the widest gap to neighboring props.
 
 `steepness` 2. Same cutoff.
 
@@ -693,11 +703,13 @@ Same keys.
 
 ##### `models/props_wasteland/rockcliff_cluster01b.mdl`
 
-`weight` 0. The picker never draws this model (`compile.py:287`). The rest of its keys are unused while the weight stays 0. Up: it enters the draw at that weight against the pines. The other rocks are also 0, so any positive weight is the whole rock share until those change too.
+`weight` 0. The picker never draws this model (`compile.py:305`). The rest of its keys are unused while the weight stays 0. Up: it enters the draw at that weight against the pines. The other rocks are also 0, so any positive weight is the whole rock share until those change too.
 
-`exclusion_radius` 500 Hammer units. Would keep a large gap around the rock, far from the rail, and far from a full sky wall. Does nothing at weight 0.
+`clearance_from_full_sector_walls` 500 Hammer units. Would keep the rock far from a full sky wall. Does nothing at weight 0.
 
-`base_radius` 400 Hammer units. Would be a wide slope sample. Does nothing at weight 0.
+`clearance_from_track` 500 Hammer units. Would keep the rock far from the rail. Does nothing at weight 0.
+
+`base_radius` 400 Hammer units. Would be a wide slope sample and a wide gap to neighboring props. Does nothing at weight 0.
 
 `min_steep` 0.6. Rise/run. Ground flatter than this would reject the rock, so it would only sit on banks. Does nothing at weight 0. No clamp.
 
@@ -713,7 +725,9 @@ Same keys and the same reads as the cluster above. All of them do nothing while 
 
 `weight` 0. Same as the cluster above.
 
-`exclusion_radius` 300 Hammer units.
+`clearance_from_full_sector_walls` 300 Hammer units.
+
+`clearance_from_track` 300 Hammer units.
 
 `base_radius` 300 Hammer units.
 
@@ -727,7 +741,7 @@ Same keys and the same reads as the cluster above. All of them do nothing while 
 
 ##### `models/props_wasteland/rockcliff_cluster02b.mdl`
 
-Same as `rockcliff_cluster02a`. `weight` 0, `exclusion_radius` 300, `base_radius` 300, `min_steep` 0.6, `steepness` 2, `height_offset` 270, `grouping` `rock`. None of it is drawn.
+Same as `rockcliff_cluster02a`. `weight` 0, `clearance_from_full_sector_walls` 300, `clearance_from_track` 300, `base_radius` 300, `min_steep` 0.6, `steepness` 2, `height_offset` 270, `grouping` `rock`. None of it is drawn.
 
 #### Terrain
 
@@ -1351,7 +1365,7 @@ Up, toward zero or positive: the floor of the cut rises. Past the rail height th
 
 5. A count per 1,000,000 square units.
 
-The scatter's base rate (`compile.py:279`). A sector of 3264 by 3264 is about 10.65 million square units, so the open interior expects about 53 candidates before the edge boost and before rejections. The edge boost multiplies the candidate count by the local density peak. Rejected points are not retried.
+The scatter's base rate (`compile.py:297`). A sector of 3264 by 3264 is about 10.65 million square units, so the open interior expects about 53 candidates before the edge boost and before rejections. The edge boost multiplies the candidate count by the local density peak. Rejected points are not retried.
 
 `cfg.py:204` also computes `maximum_models_per_sector` from this and never reads it. No clamp on the rate itself. A missing rate makes that startup division fail.
 
@@ -1491,15 +1505,15 @@ Up: the deepest cut is shallower, because the floor limit rises. Down: the groun
 
 150 Hammer units. Not used.
 
-`cfg.py:209` copies it onto the terrain block, and fills 110 if the key is missing. No other file reads `model_minimum_distance`. Prop spacing is each model's `exclusion_radius`.
+`cfg.py:209` copies it onto the terrain block, and fills 110 if the key is missing. No other file reads `model_minimum_distance`. Prop spacing is each model's `base_radius`.
 
-Up or down changes nothing. Change `exclusion_radius` to move props apart.
+Up or down changes nothing. Change `base_radius` to move props apart.
 
 ##### `tree_fade_distance`
 
 128 Hammer units.
 
-After `exclusion_radius` is subtracted from the distance to the rail, a prop is always rejected at or inside `tree_hard_distance`. Between the hard distance and this distance, placement is a coin flip that gets easier as the prop gets further out (`compile.py:224`). Here the two distances are equal, so the coin-flip band has no width. The fade does nothing until it is larger than the hard distance.
+After `clearance_from_track` is subtracted from the distance to the rail, a prop is always rejected at or inside `tree_hard_distance`. Between the hard distance and this distance, placement is a coin flip that gets easier as the prop gets further out (`compile.py:241`). Here the two distances are equal, so the coin-flip band has no width. The fade does nothing until it is larger than the hard distance.
 
 No clamp in `cfg.py`. Default if missing: 128.
 
@@ -1509,11 +1523,11 @@ Up above `tree_hard_distance`: a band of thinning trees outside the hard clear d
 
 128 Hammer units.
 
-A prop is rejected when `distance_to_rail - exclusion_radius` is at or inside this (`compile.py:224`). With the pine radii 350, 450, and 500, the clear distances from the centerline are 478, 578, and 628.
+A prop is rejected when `distance_to_rail - clearance_from_track` is at or inside this (`compile.py:241`). With the pine track clearances 350, 450, and 500, the clear distances from the centerline are 478, 578, and 628.
 
 No clamp in `cfg.py`. Default if missing: 128.
 
-Up: every model moves further off the rail by the same added amount. Down: models may sit closer, down to their own `exclusion_radius` when this is 0. It does not change the gap between two props. That is `exclusion_radius`.
+Up: every model moves further off the rail by the same added amount. Down: models may sit closer, down to their own `clearance_from_track` when this is 0. It does not change the gap between two props. That is `base_radius`.
 
 ##### `density_edge_multiplier`
 
@@ -1543,15 +1557,15 @@ Inside this distance of a full unlinked wall, density is 0 and no prop is placed
 
 No clamp in `cfg.py`.
 
-Up: a wider empty strip along outer walls, and the dense band starts further in. Down: props may sit closer to the wall, until `exclusion_radius` plus the 16-unit wall stops them. This is not `wall_clearance`.
+Up: a wider empty strip along outer walls, and the dense band starts further in. Down: props may sit closer to the wall, until `clearance_from_full_sector_walls` plus the 16-unit wall stops them. This is not `wall_clearance`.
 
 ##### `wall_clearance`
 
 64 Hammer units. Not used with these models.
 
-`compile.py:146` uses a model's bounds, then the model's own `wall_clearance`, then `exclusion_radius`, and only then this terrain value. Every model in this biome has `exclusion_radius`, so the 64 is never read.
+`compile.py:158` uses a model's bounds, then `clearance_from_full_sector_walls`, and only then this terrain value. Every model in this biome has `clearance_from_full_sector_walls`, so the 64 is never read.
 
-Up or down changes nothing. The live wall clearance is each model's `exclusion_radius`. A model with no `exclusion_radius` would start using this number.
+Up or down changes nothing. The live wall clearance is each model's `clearance_from_full_sector_walls`. A model with no `clearance_from_full_sector_walls` would start using this number.
 
 ### `dev_null`
 
@@ -1563,7 +1577,9 @@ If the two terrain functions were pointed at this biome, it would still take the
 
 `weight` 1. Not read.
 
-`exclusion_radius` 250 Hammer units. Not read.
+`clearance_from_full_sector_walls` 250 Hammer units. Not read.
+
+`clearance_from_track` 250 Hammer units. Not read.
 
 `base_radius` 250 Hammer units. Not read.
 
@@ -1645,7 +1661,9 @@ Not used. Same as `dev_null`: no stage reads it, and up or down changes nothing.
 
 `weight` 1. Not read.
 
-`exclusion_radius` 100. Not read.
+`clearance_from_full_sector_walls` 100. Not read.
+
+`clearance_from_track` 100. Not read.
 
 `base_radius` 15. Not read.
 
@@ -1655,15 +1673,15 @@ Not used. Same as `dev_null`: no stage reads it, and up or down changes nothing.
 
 ##### `models/props_foliage/shrub_03a.mdl`
 
-`weight` 1, `exclusion_radius` 30, `base_radius` 15, `steepness` 3, `height_offset` -4. Not read. The negative offset would sink the shrub 4 units into the lowest ground sample.
+`weight` 1, `clearance_from_full_sector_walls` 30, `clearance_from_track` 30, `base_radius` 15, `steepness` 3, `height_offset` -4. Not read. The negative offset would sink the shrub 4 units into the lowest ground sample.
 
 ##### `models/props_foliage/shrub_03b.mdl`
 
-Same five numbers as `shrub_03a`. Not read.
+Same keys and numbers as `shrub_03a`. Not read.
 
 ##### `models/props_foliage/shrub_03c.mdl`
 
-Same five numbers as `shrub_03a`. Not read.
+Same keys and numbers as `shrub_03a`. Not read.
 
 #### Terrain
 
@@ -1745,31 +1763,31 @@ Not used. Same as the other unused biomes. No `virgin_terrain`, so selecting it 
 
 ##### `models/props_foliage/tree_pine_extrasmall_snow.mdl`
 
-`weight` 15, `exclusion_radius` 250, `base_radius` 55, `steepness` 0.8, `grouping` `tree`. Not read. No `height_offset`, so the offset would be 0 if this were live.
+`weight` 15, `clearance_from_full_sector_walls` 250, `clearance_from_track` 250, `base_radius` 55, `steepness` 0.8, `grouping` `tree`. Not read. No `height_offset`, so the offset would be 0 if this were live.
 
 ##### `models/props_foliage/tree_pine_small_snow.mdl`
 
-`weight` 25, `exclusion_radius` 300, `base_radius` 55, `steepness` 0.8, `grouping` `tree`. Not read.
+`weight` 25, `clearance_from_full_sector_walls` 300, `clearance_from_track` 300, `base_radius` 55, `steepness` 0.8, `grouping` `tree`. Not read.
 
 ##### `models/props_foliage/tree_pine_huge_snow.mdl`
 
-`weight` 35, `exclusion_radius` 350, `base_radius` 75, `steepness` 0.8, `grouping` `tree`. Not read.
+`weight` 35, `clearance_from_full_sector_walls` 350, `clearance_from_track` 350, `base_radius` 75, `steepness` 0.8, `grouping` `tree`. Not read.
 
 ##### `models/props_forest/rock001.mdl`
 
-`weight` 5, `exclusion_radius` 350, `base_radius` 170, `steepness` 2, `min_steep` 0.4, `grouping` `rock`. Not read. Unlike the white-forest rocks, this weight is not 0, so these rocks would actually scatter if the biome were selected. No `height_offset`.
+`weight` 5, `clearance_from_full_sector_walls` 350, `clearance_from_track` 350, `base_radius` 170, `steepness` 2, `min_steep` 0.4, `grouping` `rock`. Not read. Unlike the white-forest rocks, this weight is not 0, so these rocks would actually scatter if the biome were selected. No `height_offset`.
 
 ##### `models/props_forest/rock002.mdl`
 
-`weight` 5, `exclusion_radius` 350, `base_radius` 120, `steepness` 2, `min_steep` 0.4, `grouping` `rock`. Not read.
+`weight` 5, `clearance_from_full_sector_walls` 350, `clearance_from_track` 350, `base_radius` 120, `steepness` 2, `min_steep` 0.4, `grouping` `rock`. Not read.
 
 ##### `models/props_forest/rock003.mdl`
 
-`weight` 5, `exclusion_radius` 350, `base_radius` 140, `steepness` 2, `min_steep` 0.4, `grouping` `rock`. Not read.
+`weight` 5, `clearance_from_full_sector_walls` 350, `clearance_from_track` 350, `base_radius` 140, `steepness` 2, `min_steep` 0.4, `grouping` `rock`. Not read.
 
 ##### `models/props_forest/rock004.mdl`
 
-`weight` 5, `exclusion_radius` 350, `base_radius` 120, `steepness` 3, `min_steep` 0.4, `grouping` `rock`. Not read. `steepness` 3 is looser than the other three rocks.
+`weight` 5, `clearance_from_full_sector_walls` 350, `clearance_from_track` 350, `base_radius` 120, `steepness` 3, `min_steep` 0.4, `grouping` `rock`. Not read. `steepness` 3 is looser than the other three rocks.
 
 #### Terrain
 
