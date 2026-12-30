@@ -213,8 +213,6 @@ def generate_sector_heightmaps():
         building(index)
     building.finish()
 
-    tools.stopwatch_click("submodule", "Heightmaps ready")
-
 
 def _track_samples(sector_data, x, y, radius, scan_cap):
 
@@ -802,16 +800,15 @@ def generate_virgin_terrain():
     global _virgin_written
     _virgin_written = False
     if not _height_grids_present():
-        print("Virgin terrain skipped: no height grids.")
+        tools.warning("Virgin terrain skipped: no height grids.")
         return
     if virgin_terrain_mode() != "basin":
-        tools.stopwatch_click("submodule", "Virgin terrain left to the ramp")
+        tools.result("left to the ramp")
         return
     from railmancer import basin
 
     basin.apply(terrain.get())
     _virgin_written = True
-    tools.stopwatch_click("submodule", "Surface ready")
 
 
 def _height_border_owners():
@@ -944,7 +941,6 @@ def _ramp_and_carve(terrain_block):
 
     contours.finish()
     _surface_ready = True
-    tools.stopwatch_click("submodule", "Carve complete")
 
 
 def _carve_existing_surface(terrain_block):
@@ -985,13 +981,12 @@ def _carve_existing_surface(terrain_block):
 
     contours.finish()
     _surface_ready = True
-    tools.stopwatch_click("submodule", "Carve complete")
 
 
 def cut_and_fill_sector_heightmaps():
 
     if not _height_grids_present():
-        print("Contours skipped: no height grids. Generate heightmaps first.")
+        tools.warning("Contours skipped: no height grids. Generate heightmaps first.")
         return
     terrain_block = terrain.get()
     # Basin carves the virgin surface. Without that stage the grid is still
@@ -1022,7 +1017,7 @@ def relax_heightmaps():
     # pulls the neighbors toward them. The window was stored per sector
     # during contours; rails and the envelope do not move here.
     if not _height_grids_present():
-        print("Relax skipped: no height grids.")
+        tools.warning("Relax skipped: no height grids.")
         return
     terrain_block = terrain.get()
     passes = max(int(terrain_block.get("height_blur_passes", 3)), 0)
@@ -1041,7 +1036,6 @@ def relax_heightmaps():
 
     clamp_heightmaps(terrain_block, _counted)
     relaxing.finish()
-    tools.stopwatch_click("submodule", "Heightmap relaxed")
 
 
 def query_field(field, position, sector_data=None) -> float:

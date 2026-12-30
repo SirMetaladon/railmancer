@@ -21,6 +21,8 @@ TF2 folders from the path strings above when those folders exist.
 import json
 import os
 
+from railmancer import tools
+
 _DIR = os.path.dirname(os.path.abspath(__file__))
 LOCAL_PATH = os.path.join(_DIR, "settings.local.json")
 
@@ -69,10 +71,10 @@ def _read(path):
     except FileNotFoundError:
         return {}
     except (OSError, json.JSONDecodeError) as exc:
-        print(f"Could not read {path}: {exc}")
+        tools.warning(f"Could not read {path}: {exc}")
         return {}
     if not isinstance(loaded, dict):
-        print(f"Could not read {path}: expected an object of path strings.")
+        tools.warning(f"Could not read {path}: expected an object of path strings.")
         return {}
     return loaded
 

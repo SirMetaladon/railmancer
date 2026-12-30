@@ -39,6 +39,7 @@
   "link_switch_stands_of_directly_connected_diverging_legs": true,
   "console_log_progress_heartbeat_after_seconds": 5,
   "console_log_progress_heartbeat_interval_seconds": 5,
+  "console_log_save_final_lines_beside_output_vmf": true,
   "signal_system": "cror",
   "signal_feeler_length_onto_dark_track_beyond_mast": 2000,
   "signaled_stretch_shorter_than_this_is_one_interlocking": 1536,

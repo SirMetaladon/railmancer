@@ -695,10 +695,10 @@ def apply(explicit=None):
         sectors_per_map=int(cfg.get("sectors_per_map")),
     )
     if not slots:
-        print(f"Build sheds: no open column for {len(targets)} shed(s).")
+        tools.warning(f"Build sheds: no open column for {len(targets)} shed(s).")
         return 0
     if len(slots) < len(targets):
-        print(f"Build sheds: room for {len(slots)} of {len(targets)}.")
+        tools.warning(f"Build sheds: room for {len(slots)} of {len(targets)}.")
     if text and vmfpy.base_map is not None:
         vmfpy.base_map.consumed_spans.extend(shed_member_spans(text))
     for name, origin in zip(targets, slots):

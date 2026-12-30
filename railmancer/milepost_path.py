@@ -28,7 +28,7 @@ def place(skip_if_already_marked=True):
     # The map run splices into the input, so a second set would stack.
     # The standalone tool writes a separate blank file and passes False.
     if skip_if_already_marked and _input_already_marked(text):
-        print(
+        tools.note(
             "Imported mileposts: the input VMF already has mileposts or "
             "mile markers; leaving those and not placing another set."
         )
@@ -518,7 +518,7 @@ def _path_summaries(graph):
 
 def _print_paths(prop_count, pruned, paths):
 
-    print(
+    tools.note(
         f"Imported mileposts: {len(paths)} connected path"
         f"{'' if len(paths) == 1 else 's'}, "
         f"{prop_count} props, {pruned} stubs pruned."
@@ -526,7 +526,7 @@ def _print_paths(prop_count, pruned, paths):
     for index, path in enumerate(paths, 1):
         ends = path["ends"] or [path["start"]]
         end_text = ", ".join(_fmt_point(point) for point in ends)
-        print(
+        tools.note(
             f"Imported mileposts: path {index}: {path['pieces']} pieces, "
             f"milepost 0 at {_fmt_point(path['start'])}, ends {end_text}."
         )

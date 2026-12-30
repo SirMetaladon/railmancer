@@ -45,7 +45,6 @@ class SessionResetTests(unittest.TestCase):
         self._virgin = heightmap._virgin_written
         self._search = trackhammer._search_ran
         self._init = trackhammer._initialized
-        self._clicks = dict(tools.last_click)
 
     def tearDown(self):
 
@@ -74,8 +73,7 @@ class SessionResetTests(unittest.TestCase):
         heightmap._virgin_written = self._virgin
         trackhammer._search_ran = self._search
         trackhammer._initialized = self._init
-        tools.last_click.clear()
-        tools.last_click.update(self._clicks)
+        tools.reset_log_state()
 
     def test_reset_drops_the_previous_run(self):
 

@@ -272,7 +272,6 @@ def scatter_placables():
         distribute(sector_data)
         placing(index)
     placing.finish()
-    tools.stopwatch_click("submodule", "Props scattered")
 
 
 def distribute(sector_data):
@@ -615,12 +614,11 @@ def compile_sectors_to_brushes():
         compiling(index)
 
     compiling.finish()
-    done = (
-        "Brushes and displacements ready"
+    tools.result(
+        "brushes and displacements"
         if emit_displacements
-        else "Brushes ready, no heightmap"
+        else "brushes, no heightmap"
     )
-    tools.stopwatch_click("submodule", done)
 
 
 def create_scenery_block(sector_data):

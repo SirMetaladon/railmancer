@@ -864,14 +864,14 @@ def link_directly_connected_diverging_stands():
         )
 
     if linked:
-        print(
+        tools.note(
             "Linked "
             f"{len(linked)} switch-stand pair"
             f"{'' if len(linked) == 1 else 's'} "
             "whose diverging legs connect directly."
         )
     for lever, names in ambiguous:
-        print(
+        tools.warning(
             f"Left {lever} unlinked: diverging legs connect to more than one "
             f"switch ({', '.join(names)})."
         )
@@ -889,7 +889,7 @@ def link_directly_connected_diverging_stands():
             shown = ", ".join(
                 f"{pair['from']}->{pair['to']}" for pair in xover_linked
             )
-            print(f"Xover stands linked: {shown}.")
+            tools.note(f"Xover stands linked: {shown}.")
         if xover_unlinked:
-            print("Xover stands not linked: " + ", ".join(xover_unlinked) + ".")
+            tools.note("Xover stands not linked: " + ", ".join(xover_unlinked) + ".")
     return linked

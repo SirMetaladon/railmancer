@@ -793,7 +793,7 @@ def consolidate_inplace(*, smooth_grade: bool = False) -> ConsolidateStats:
     consolidated, stats = consolidate_props(mdl_entities, smooth_grade=smooth_grade)
     entities[:] = others + consolidated
     rebuild_track_lines(entities)
-    print(
+    tools.note(
         f"Straights {stats.straight_before} -> {stats.straight_after}, "
         f"{stats.runs_merged} runs merged."
     )

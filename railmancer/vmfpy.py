@@ -705,7 +705,7 @@ def synthesize_entities(Entities):
             }}"""
 
     writing.finish()
-    print(f"Formatted {len(Entities)} entities into {len(EntityString)} characters.")
+    tools.result(f"{len(Entities)} entities, {len(EntityString)} characters")
 
     return EntityString
 
@@ -722,7 +722,7 @@ def synthesize_brushes():
         writing(index + 1)
     writing.finish()
 
-    print(f"Formatted {len(Brushes)} brushes into {len(BrushString)} characters.")
+    tools.result(f"{len(Brushes)} brushes, {len(BrushString)} characters")
 
     return BrushString
 
@@ -806,7 +806,7 @@ def synthesize_brush_entities():
                 f"""\nentity\n{{\n"id" "{get_ID()}"\n{brush(Object)}}}"""
             )
 
-    print(
+    tools.note(
         f"Formatted {len(Brush_Entites)} brush-entities into {len(BrushEntityString)} characters."
     )
 
@@ -2026,21 +2026,19 @@ def write_to_vmf(filename):
 
             with open(full_file_path, "w", encoding="utf-8") as file:
                 file.write(content)
-            print(f"File saved successfully: {full_file_path}")
+            tools.note(f"File saved successfully: {full_file_path}")
             return True
         except Exception as exc:
             # The map is already built. Say so, and do not raise.
-            line = "!" * 72
-            message = (
-                f"\n{line}\n"
-                f"VMF WRITE FAILED: {full_file_path}\n"
-                f"{exc}\n"
-                "The map was built. The file was not saved.\n"
-                f"{line}\n"
-            )
-            print(message, flush=True)
+            tools.warning(f"VMF WRITE FAILED: {full_file_path}")
+            tools.warning(str(exc))
+            tools.warning("The map was built. The file was not saved.")
             try:
-                sys.stderr.write(message)
+                sys.stderr.write(
+                    f"VMF WRITE FAILED: {full_file_path}\n"
+                    f"{exc}\n"
+                    "The map was built. The file was not saved.\n"
+                )
                 sys.stderr.flush()
             except Exception:
                 pass

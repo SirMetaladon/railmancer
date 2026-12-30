@@ -163,11 +163,15 @@ def new_sector(x, y, floor, ceiling):
     sector_id = f"{sector_lookup}x{floor_real}"
 
     if (ceiling_real - floor_real) < minimum:
-        print("Sector squashed against the top or bottom of the level at " + sector_id)
+        tools.warning(
+            "Sector squashed against the top or bottom of the level at " + sector_id
+        )
         return False
 
     if Sectors.get(sector_id, False) != False:
-        print("Duplicate Block/floor combination detected! Ignoring: " + sector_id)
+        tools.warning(
+            "Duplicate Block/floor combination detected! Ignoring: " + sector_id
+        )
         return False
 
     if sector_lookup_grid.get(sector_lookup, False):
@@ -228,7 +232,6 @@ def link():
     break_corkscrews()
     record_diagonal_corners()
 
-    tools.stopwatch_click("submodule", "Sectors linked")
 
 
 def corkscrew_link_clearance(left, right, slot, buckets):
@@ -354,14 +357,14 @@ def break_corkscrews():
                 corkscrew_errors += 1
                 corner_x = max(item[0]["x"] for item in links) * size
                 corner_y = max(item[0]["y"] for item in links) * size
-                print(
-                    "!!! CORKSCREW ERROR !!! build continues, this corner stays pinched."
-                )
-                print(
-                    f"  corner {tools.format_vector((corner_x, corner_y))} "
-                    f"(map units). "
-                    f"stacked {start['id']} floor {start['floor'] * 16} ceiling {start['ceiling'] * 16}; "
-                    f"{current['id']} floor {current['floor'] * 16} ceiling {current['ceiling'] * 16}."
+                tools.warning(
+                    "!!! CORKSCREW ERROR !!! build continues, this corner stays pinched.",
+                    (
+                        f"corner {tools.format_vector((corner_x, corner_y))} "
+                        f"(map units). "
+                        f"stacked {start['id']} floor {start['floor'] * 16} ceiling {start['ceiling'] * 16}; "
+                        f"{current['id']} floor {current['floor'] * 16} ceiling {current['ceiling'] * 16}.",
+                    ),
                 )
                 continue
 
@@ -379,9 +382,7 @@ def break_corkscrews():
             )
 
     if breaks:
-        print(f"Corkscrew breaks ({len(breaks)}):")
-        for line in breaks:
-            print(f"  {line}")
+        tools.details(f"Corkscrew breaks ({len(breaks)}):", breaks)
 
 
 def sectors_share_a_wall(first, second):
@@ -680,15 +681,15 @@ def measure_wall_clearance(curves=None, sources=None):
 def _print_clearance_omissions(stats):
 
     # Always printed. A zero here is a result, not a blank line to skip.
-    print(
+    tools.note(
         f"  excluded: {stats['excluded']} handmade points "
         f"whose nearest wall is the map edge"
     )
-    print(f"  outside every sector: {len(stats['missed'])}")
+    tools.note(f"  outside every sector: {len(stats['missed'])}")
     for point in stats["missed"][:WALL_WORST]:
-        print(f"    {tools.format_vector(point)}")
+        tools.note(f"    {tools.format_vector(point)}")
     if len(stats["missed"]) > WALL_WORST:
-        print(f"    ... {len(stats['missed']) - WALL_WORST} more")
+        tools.note(f"    ... {len(stats['missed']) - WALL_WORST} more")
 
 
 def _format_worst_wall(item):
@@ -703,38 +704,38 @@ def report_wall_clearance(curves=None):
     # Printed after sectors are linked. Same numbers as check_wall_clearance.py.
     stats = measure_wall_clearance(curves)
     if stats["count"] == 0:
-        print("Wall clearance: no sampled track points")
+        tools.note("Wall clearance: no sampled track points")
         _print_clearance_omissions(stats)
         return stats
 
-    print("Wall clearance, track centerline " "(rails sit about half a gauge closer):")
-    print(
+    tools.note("Wall clearance, track centerline " "(rails sit about half a gauge closer):")
+    tools.note(
         f"  {stats['count']} points   "
         f"min {stats['min']:.0f}   p1 {stats['p1']:.0f}   "
         f"p5 {stats['p5']:.0f}   median {stats['median']:.0f}   "
         f"mean {stats['mean']:.1f}   max {stats['max']:.0f}"
     )
-    print(f"  under {WALL_COLLISION}: {stats['under']}")
-    print(
+    tools.note(f"  under {WALL_COLLISION}: {stats['under']}")
+    tools.note(
         f"  unlinked cardinal crossings: {stats['crossings']} "
         f"({stats['pairs']} sector pairs)"
     )
     for left_id, right_id in stats["crossing_pairs"][:WALL_WORST]:
-        print(f"    {left_id}  {right_id}")
+        tools.note(f"    {left_id}  {right_id}")
     if stats["pairs"] > WALL_WORST:
-        print(f"    ... {stats['pairs'] - WALL_WORST} more pairs")
-    print(
+        tools.note(f"    ... {stats['pairs'] - WALL_WORST} more pairs")
+    tools.note(
         f"  corkscrew breaks: {stats['corkscrew_breaks']}   "
         f"errors: {stats['corkscrew_errors']}"
     )
     _print_clearance_omissions(stats)
-    print(
+    tools.note(
         "  histogram: "
         + " | ".join(f"{label} {count}" for label, count in stats["histogram"])
     )
-    print("  worst:")
+    tools.note("  worst:")
     for item in stats["worst"]:
-        print(
+        tools.note(
             f"    {item['distance']:.1f}  {item['sector']}  "
             f"{item['source']}  {_format_worst_wall(item)} "
             f"{tools.format_vector((item['x'], item['y'], item['z']))}"
@@ -893,8 +894,6 @@ def build_fit():
         fitting(fit_index)
 
     fitting.finish()
-
-    tools.stopwatch_click("submodule", "Sectors fitted")
 
 
 def _grid_column_indexes():
@@ -1063,12 +1062,12 @@ def fill_scenery(spawn_box=None):
     manhattan = int(cfg.get("sector_scenery_manhattan"))
     neighbors_needed = int(cfg.get("sector_scenery_neighbors"))
     if manhattan <= 0 and neighbors_needed <= 0:
-        tools.stopwatch_click("submodule", "Scenery sectors skipped")
+        tools.result("skipped")
         return 0
 
     occupied = _occupied_columns()
     if not occupied:
-        tools.stopwatch_click("submodule", "Scenery sectors skipped")
+        tools.result("skipped")
         return 0
 
     spawn_box = _spawn_box_for_fill(spawn_box)
@@ -1110,7 +1109,7 @@ def fill_scenery(spawn_box=None):
             added += 1
     filling.finish()
 
-    tools.stopwatch_click("submodule", f"Scenery sectors filled ({added})")
+    tools.result(f"added {added}")
     return added
 
 
@@ -1142,9 +1141,7 @@ def drop_unlinked_scenery():
             link()
 
     if dropped:
-        tools.stopwatch_click(
-            "submodule", f"Unlinked scenery sectors dropped ({dropped})"
-        )
+        tools.result(f"dropped {dropped} unlinked scenery")
     return dropped
 
 
@@ -1445,7 +1442,6 @@ def merge_edges():
 
     # Alias floor, ceiling, and height across linked walls.
     merge_grids(_HEIGHT_GRIDS)
-    tools.stopwatch_click("submodule", "Edges merged")
 
 
 def apply_algorithm_to_grid(oldgrid, algorithm, adjust):
@@ -1696,11 +1692,11 @@ def blur_min_max_grids(iterations=None):
     spreading.finish()
 
     if not settled and limit:
-        print(
+        tools.warning(
             f"Floor/ceiling spread hit the {limit}-pass cap before the slope settled."
         )
 
-    tools.stopwatch_click("submodule", f"Floor and ceiling spread ({passes} passes)")
+    tools.result(f"{passes} passes")
 
 
 def blur_heightmap_grid(announce=True):
@@ -1724,7 +1720,7 @@ def blur_heightmap_grid(announce=True):
     blur_grid("height", 1, cut_down_outliers)
 
     if announce:
-        tools.stopwatch_click("submodule", "Smoothed heightmap")
+        tools.note("Smoothed heightmap")
 
 
 def distance_to_line(pos, sector_data=None):

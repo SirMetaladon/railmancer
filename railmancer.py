@@ -1,6 +1,5 @@
 import os
 import random
-import time
 from railmancer import (
     profile,
     heightmap,
@@ -39,21 +38,40 @@ def main():
     trackpack_directory = settings.get("track_library")
     vmf_input_path = settings.get("vmf_input")
     output_dir = settings.get("vmf_output_dir")
-    print(f"input: {vmf_input_path})
-    print(f"output dir: {output_dir})
+    output_path = os.path.join(output_dir, output_vmf)
+    tools.start_run(output_path)
+    tools.note(f"input: {vmf_input_path}")
+    tools.note(f"output dir: {output_dir}")
 
-    # Starts a few stopwatches for showing time progression.
-    tools.stopwatch_click("total", "Start!")
-    tools.stopwatch_click("submodule", "Start!")
+    wrote = False
+    failed = False
+    try:
+        wrote = _run_pipeline(
+            trackpack_directory, vmf_input_path, output_vmf, output_path
+        )
+    except KeyboardInterrupt:
+        failed = True
+        raise
+    except Exception:
+        failed = True
+        raise
+    finally:
+        tools.end_run(wrote=bool(wrote) and not failed, path=output_path, failed=failed)
+
+
+def _run_pipeline(trackpack_directory, vmf_input_path, output_vmf, output_path):
+
+    wrote = False
 
     # Needs config.json. Leaves the cfg values every later stage reads.
     with tools.stage("Reading config"):
         cfg.initialize("railmancer/config.json")
+        tools.configure_log()
 
     # Needs the .mdl folder or the built-in manifest. Leaves the track library.
     with tools.stage("Building the track library"):
         track.build_track_library(trackpack_directory, ".mdl")
-    print(f"Track library: {track.library_source}")
+    tools.note(f"Track library: {track.library_source}")
 
     # Needs the input VMF. Leaves imported props and the base map. Empty path starts bare.
     with tools.stage("Importing the VMF"):
@@ -657,7 +675,7 @@ def main():
         heightmap.generate_virgin_terrain()
 
     # Needs the height grids. Leaves the carved surface. Safe to skip; compile then builds shells only.
-    with tools.stage("Contours"):
+    with tools.stage("Cutting Contours"):
         heightmap.cut_and_fill_sector_heightmaps()
 
     # Needs the height grids. Leaves a blurred grid inside the same envelope. Safe to skip.
@@ -690,20 +708,20 @@ def main():
 
     # Needs the brushes and entities left above. Leaves the VMF file.
     # Compile brush, entity, and brushentity data into a VMF text file and save.
-    output_path = os.path.join(output_dir, output_vmf)
     with tools.stage("Writing the VMF"):
         wrote = vmfpy.write_to_vmf(output_vmf)
-
-    started = tools.last_click.get("total")
-    tools.stopwatch_click("total", "Railmancer Finished")
-    finished = 0.0 if started is None else time.time() - started
-    print(
-        f"summary: {'wrote' if wrote else 'did not write'} {output_path}; "
-        f"{track.library_source or 'no track library'} "
-        f"({tools.display_time(finished)})"
-    )
+    if not wrote:
+        tools.warning(f"did not write {output_path}")
+    return wrote
 
 
 if __name__ == "__main__":
-    print(f"RAILMANCER ACTIVATED ({tools.display_time(0)})")
-    main()
+    tools.note(f"RAILMANCER ACTIVATED")
+    try:
+        main()
+    except KeyboardInterrupt:
+        tools.end_run(failed=True)
+        raise
+    except Exception:
+        tools.end_run(failed=True)
+        raise

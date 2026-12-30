@@ -200,8 +200,7 @@ def announce_incomplete():
                 "Hit the attempt limit while still searching. "
                 "The file is only the longest stub, not a finished mainline."
             )
-    line = "!" * 72
-    print(f"\n{line}\nTRACKHAMMER {kind} at {miles} miles. {reason}\n{line}\n")
+    tools.warning(f"TRACKHAMMER {kind} at {miles} miles. {reason}")
 
 
 def _clearance_failure(points):
@@ -273,30 +272,21 @@ def print_travel_summary():
     deep = float(search_stats.get("deepest_rewind") or 0.0)
     deep_steps = int(search_stats.get("deepest_steps") or 0)
     step_word = "step" if deep_steps == 1 else "steps"
-    print("Trackhammer travel")
-    print(
-        f"  placements {search_stats.get('placements', 0)}"
-        f"  rejections {search_stats.get('rejected', 0)}"
-    )
-    print(
-        f"  rejections by reason: border {border},"
-        f" height table {height}, other {other}"
-    )
-    print(
-        f"  backtracks {search_stats.get('backtracks', 0)}"
+    items = [
+        f"placements {search_stats.get('placements', 0)}"
+        f"  rejections {search_stats.get('rejected', 0)}",
+        f"rejections by reason: border {border},"
+        f" height table {height}, other {other}",
+        f"backtracks {search_stats.get('backtracks', 0)}"
         f"  deepest rewind {round(tools.miles(deep), 3)} mi"
-        f" ({deep_steps} {step_word})"
-    )
-    print(
-        f"  root returns {search_stats.get('root_returns', 0)}"
-        f"  root refills {search_stats.get('root_refills', 0)}"
-    )
-    print(
-        f"  backstop hits {search_stats.get('backstop_hits', 0)}"
+        f" ({deep_steps} {step_word})",
+        f"root returns {search_stats.get('root_returns', 0)}"
+        f"  root refills {search_stats.get('root_refills', 0)}",
+        f"backstop hits {search_stats.get('backstop_hits', 0)}"
         f"  backstop refills {search_stats.get('backstop_refills', 0)}"
-        f"  backstop resets {search_stats.get('backstop_resets', 0)}"
-    )
-    print(f"  farthest {farthest} mi  final {final} mi")
+        f"  backstop resets {search_stats.get('backstop_resets', 0)}",
+        f"farthest {farthest} mi  final {final} mi",
+    ]
     spots = [
         spot
         for spot in (search_stats.get("trouble") or {}).values()
@@ -305,14 +295,16 @@ def print_travel_summary():
     spots.sort(key=lambda spot: spot["n"], reverse=True)
     shown = spots[:5]
     if not shown:
-        print("  trouble: none")
+        items.append("trouble: none")
+        tools.details("Trackhammer travel", items)
         return
-    print("  trouble (by backtracks):")
+    items.append("trouble (by backtracks):")
     for spot in shown:
-        print(
-            f"    {spot['miles']} mi near ({spot['x']}, {spot['y']}):"
+        items.append(
+            f"{spot['miles']} mi near {tools.format_vector((spot['x'], spot['y']))}:"
             f" {spot['n']} backtracks, mostly {_dominant_reason(spot.get('reasons') or {})}"
         )
+    tools.details("Trackhammer travel", items)
 
 
 # From a set of real coordinates, get a block ID in exclusion block space and return a list of the nearest 2x2 of blocks in a list
@@ -464,7 +456,9 @@ def exclude_existing():
 
     current_points = lines.get_all_track_points()
     new_blocks = blocks_new(current_points)
-    print(f"Imported {len(current_points)} points, created {len(new_blocks)} blocks.")
+    tools.note(
+        f"Imported {len(current_points)} points, created {len(new_blocks)} blocks."
+    )
 
 
 # For this specific point, does the 2x2 of closest blocks contain any reserved blocks? If so, this space is not legal.
@@ -694,7 +688,7 @@ def generate_selection_of_possible_tracks(node, count, current_run={}):
     options.sort(key=_mild_key, reverse=True)
 
     if len(options) == 0:
-        print("Failed to find selection: ", node, count, current_run)
+        tools.warning(f"Failed to find selection: {node} {count} {current_run}")
 
     return options
 
@@ -823,7 +817,7 @@ def display_blocks_in_vmf():
             ]
         )
 
-    print(f"Added {len(HeightTable)} height-mode block markers.")
+    tools.note(f"Added {len(HeightTable)} height-mode block markers.")
 
 
 # From the block queue, push up to the block that corresponds with the standoff length, forward or backward, then return the current step
@@ -833,7 +827,7 @@ def update_blocks(current_steps, blocks_step):
 
     if blocks_step >= len(current_steps):
 
-        print("This should not be possible!")
+        tools.warning("This should not be possible!")
         return blocks_step
 
     else:
@@ -903,12 +897,13 @@ def generation_process(
     # that just ran out.
     quantum = float(BlockHorizontal)
     progress_margin = float(Block_Standoff_Distance)
-    print(
+    tools.note(
         "Started permutation: "
         f"quantum {quantum}, margin {progress_margin}, "
         f"candidates {candidates_to_generate} "
         f"(legacy distance {backtrack_distance} unused)"
     )
+    searching = tools.progress("Trackhammer search")
 
     global debug_overall_count, logLength, search_stats, _search_ran
 
@@ -936,12 +931,23 @@ def generation_process(
 
         if debug_overall_count % debug_reporting_interval == 0:
             logLength = max(logLength, round(tools.miles(new_length), 3))
-            print(
-                f"\n{len(steps[0]["candidate_tracks"])} base candidates,"
-                f"{len(steps)} current steps, "
-                f"{round(tools.miles(new_length), 3)} miles, "
-                f"{len(current_step['candidate_tracks'])} current candidates, "
-                f"{len(HeightTable)} blocks."
+            miles_now = round(tools.miles(new_length), 3)
+            farthest = round(
+                tools.miles(float(search_stats.get("farthest") or 0.0)), 3
+            )
+            rejected = int(search_stats.get("rejected", 0))
+            backtracks = int(search_stats.get("backtracks", 0))
+            if halt_requested():
+                pace = "halting"
+            elif miles_now + 0.001 < farthest:
+                pace = "rewinding"
+            elif farthest > 0 and miles_now + 0.001 < logLength:
+                pace = "stuck"
+            else:
+                pace = "progressing"
+            searching.status(
+                f"{miles_now} mi, farthest {farthest} mi, "
+                f"{rejected} rejected, {backtracks} backtracks, {pace}"
             )
         debug_overall_count += 1
 
@@ -1275,7 +1281,7 @@ def generation_process(
         try:
             zone = switches.zone_length(before, after, node[1], join)
         except switches.SwitchGeometryError as exc:
-            print(exc)
+            tools.warning(str(exc))
             return False
 
         span = (max(before[0], after[0]), max(before[1], after[1]))
@@ -1432,11 +1438,9 @@ def generation_process(
             search_stats["placements"] += 1
             new_run_id = determine_current_run_id(new_length)
             if current_step["current_run_id"] != new_run_id:
-                print(
-                    "Went over a boundary!",
-                    result_node,
-                    new_run_id,
-                    current_step["current_run_id"],
+                tools.warning(
+                    "Went over a boundary! "
+                    f"{result_node} {new_run_id} {current_step['current_run_id']}"
                 )
             steps.extend(
                 new_step(
@@ -1481,6 +1485,7 @@ def generation_process(
         announce_incomplete()
         print_travel_summary()
         seal_written_blocks(steps, longest_fail)
+        searching.finish()
         return longest_fail
 
     def _keep_partial(halted=False, backstop=False):
@@ -1489,10 +1494,7 @@ def generation_process(
         # later stages write that partial mainline into the VMF.
         report = longest_fail if longest_fail else steps
         reached = 0 if not report else round(tools.miles(report[-1]["length"]), 3)
-        print(
-            "Longest usable section loaded: ",
-            reached,
-        )
+        tools.note(f"Longest usable section loaded: {reached}")
         search_stats["stuck"] = 1
         if halted:
             search_stats["halted"] = 1
@@ -1502,6 +1504,7 @@ def generation_process(
         announce_incomplete()
         print_travel_summary()
         seal_written_blocks(steps, report)
+        searching.finish()
         return report
 
     # START OF PROCESS
@@ -1576,19 +1579,15 @@ def generation_process(
 
         return _keep_partial(halted=halt_requested())
 
-    sec = tools.stopwatch_click(
-        "trackhammer",
-        f"{candidates_to_generate}, {logLength}",
-    )
-
-    print(
+    tools.note(
         f"Trackhammer finished normally: "
-        f"{round(steps[-1]["length"]/(12*5280),2)} length, {sec} seconds."
+        f"{round(steps[-1]['length']/(12*5280),2)} miles"
     )
 
     _remember(steps)
     print_travel_summary()
     seal_written_blocks(steps, steps)
+    searching.finish()
     return steps
 
 
@@ -1608,7 +1607,6 @@ def create_rail_path(start_node, cumulative_track_profile, rollbacks=None, candi
     global _in_variation_loop
 
     ensure_initialized()
-    tools.stopwatch_click("trackhammer")
 
     # Clear the start cell and the cell one block ahead, so rails already
     # sitting on the first step do not block the main.
@@ -1646,7 +1644,6 @@ def create_rail_path(start_node, cumulative_track_profile, rollbacks=None, candi
     finally:
         _in_variation_loop = False
 
-    tools.stopwatch_click("submodule", "Track path complete")
     return steps_found
 
 
@@ -1678,13 +1675,11 @@ def generate_mainline(
 
     cumulative_track_profile = aggregate_track_profile(simple_track_profile)
 
-    print(cumulative_track_profile)
-
-    print(
+    tools.note(
         "Began working on generating "
         + str(round(tools.miles(cumulative_track_profile[-1][1]), 3))
-        + " mile mainline :",
-        start_node,
+        + " mile mainline at "
+        + tools.format_vector(start_node[0])
     )
 
     from railmancer import halt_ui
@@ -1709,4 +1704,3 @@ def generate_mainline(
 
     markers.place(steps_found, warps)
 
-    tools.stopwatch_click("submodule", "Pathfinder data written")

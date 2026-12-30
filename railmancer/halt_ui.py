@@ -53,7 +53,9 @@ def request_halt_from_ide():
         return False
     trackhammer.request_halt()
     if not _announced:
-        print(HALTING, flush=True)
+        from railmancer import tools
+
+        tools.warning(HALTING)
         _announced = True
         _set_status(HALTING)
     return True
@@ -288,7 +290,9 @@ def watching():
     _running = True
     _announced = False
     _f8_was_down = False
-    print(HINT, flush=True)
+    from railmancer import tools
+
+    tools.note(HINT)
     trackhammer.set_halt_pump(pump)
     _open_window()
 
