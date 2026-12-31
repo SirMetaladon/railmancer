@@ -1,0 +1,196 @@
+Route preview
+
+# S3 Pemberton -> Lillooet, prototype MP95.3 to MP160.0 (northbound, increasing MP).
+# HAND-CONNECTION POINT: S3 starts at prototype MP95.3, just after Pemberton's last switch
+# ("merges back to 1 track"). Pemberton MP94.8-95.3 is hand-built.
+# Source: "Squamish sub mile-by-mile from video notes" (mid-1996). Left/right are in the direction of increasing MP.
+# Sidings are fixed at 0.4 map miles. "N miles" is a prototype-mile weight that flexes to fit.
+# Map mileposts get re-measured later with the hand-built track counted (LATER TODO).
+# Needs PR #50 (route_builder signaling fix) merged.
+
+target 6.3 miles    start milepost 0    ladder step 0.024242 miles (1536 units)    merge on
+milepost is the solved end of the segment, not the prototype mile in the comment. A warp sits at the start. Ladders are not part of it.
+
+segment                                                                                                                                 tracks  mode         weight  miles   milepost  params
+MP95.3 to MP99.7: Pemberton to Mt. Currie (ballast pit spur MP97.7 left for hand work)                                                  (0, 0)  flex         4.4     0.2423  0.2423    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (1, 0), 1 step, 0.0242 miles
+MP99.7: Mt. Currie pole spur, side not in doc; left and flat as the hand Mainline has it; stub, dark                                    (1, 0)  fixed        -       0.1000  0.3423    min_radius=2 flat signaling=(0, 0)
+MP99.8 to MP105.8: Mt. Currie to Creekside                                                                                              (0, 0)  flex         6       0.3304  0.6727    min_radius=2 min_grade=1 max_grade=2 join="stub"
+  ladder (0, 0) -> (2, 0), 2 steps, 0.0485 miles
+MP105.8 to MP106.2: Creekside siding + 3rd track, LEFT per doc (hand Mainline: right, 3rd track at the far end: check); 3rd track dark  (2, 0)  fixed        -       0.1200  0.7927    min_radius=2 min_grade=1 max_grade=2 signaling=(1, 0)
+  ladder (2, 0) -> (1, 0), 1 step, 0.0242 miles
+MP106.2 to MP107.2: Creekside siding, left                                                                                              (1, 0)  fixed        -       0.2800  1.0727    min_radius=2 min_grade=1 max_grade=2
+  ladder (1, 0) -> (0, 0), 1 step, 0.0242 miles
+MP107.2 to MP111.9: Creekside to Birken                                                                                                 (0, 0)  flex         4.7     0.2588  1.3315    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (0, 1), 1 step, 0.0242 miles
+MP111.9 to MP113.3: Birken siding, right                                                                                                (0, 1)  fixed        -       0.4000  1.7315    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 1) -> (0, 0), 1 step, 0.0242 miles
+MP113.3 to MP122.3: Birken to D'Arcy (abandoned Gates Lake stub MP113.8-114.1 not built)                                                (0, 0)  flex         9       0.4956  2.2271    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (0, 1), 1 step, 0.0242 miles
+MP122.3 to MP123.1: D'Arcy siding, right                                                                                                (0, 1)  fixed        -       0.2500  2.4771    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 1) -> (0, 2), 1 step, 0.0242 miles
+MP123.1 to MP123.6: D'Arcy 3rd track, right (both end MP123.6); 3rd track dark                                                          (0, 2)  fixed        -       0.1500  2.6271    min_radius=2 min_grade=1 max_grade=2 signaling=(0, 1)
+  ladder (0, 2) -> (0, 0), 2 steps, 0.0485 miles
+MP123.6 to MP130.4: Anderson Lake (tunnel MP125.6, deep cut MP127.8)                                                                    (0, 0)  flex         6.8     0.3744  3.0015    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (1, 0), 1 step, 0.0242 miles
+MP130.4 to MP130.8: McGillivray siding, LEFT per doc (hand Mainline: right: check)                                                      (1, 0)  fixed        -       0.4000  3.4015    min_radius=2 min_grade=1 max_grade=2
+  ladder (1, 0) -> (0, 0), 1 step, 0.0242 miles
+MP130.8 to MP138.9: McGillivray to Seton Portage                                                                                        (0, 0)  flex         8.1     0.4460  3.8475    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (1, 0), 1 step, 0.0242 miles
+MP138.9 to MP139.0: Seton Portage siding, left                                                                                          (1, 0)  fixed        -       0.0500  3.8975    min_radius=2 min_grade=1 max_grade=2
+  ladder (1, 0) -> (2, 0), 1 step, 0.0242 miles
+MP139.0 to MP139.5: Seton 2nd track, left; gap MP139.3-139.4 (trailer dock) cut by hand; 2nd track dark (to confirm)                    (2, 0)  fixed        -       0.1500  4.0475    min_radius=2 min_grade=1 max_grade=2 signaling=(1, 0)
+  ladder (2, 0) -> (1, 0), 1 step, 0.0242 miles
+MP139.5 to MP140.2: Seton Portage siding, left                                                                                          (1, 0)  fixed        -       0.2000  4.2475    min_radius=2 min_grade=1 max_grade=2
+  ladder (1, 0) -> (0, 0), 1 step, 0.0242 miles
+MP140.2 to MP141.1: Seton tunnel MP140.3-141.0                                                                                          (0, 0)  clamped min  0.9     0.0500  4.2975    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (0, 1), 1 step, 0.0242 miles
+MP141.1 to MP141.2: BC Hydro generating station stub, right; stub end north; dark                                                       (0, 1)  fixed        -       0.1000  4.3975    min_radius=2 min_grade=1 max_grade=2 signaling=(0, 0)
+MP141.2 to MP148.7: Seton Lake                                                                                                          (0, 0)  flex         7.5     0.4130  4.8105    min_radius=2 min_grade=1 max_grade=2 join={"left": "switch", "right": "stub"}
+  ladder (0, 0) -> (0, 1), 1 step, 0.0242 miles
+MP148.7 to MP148.8: Retakit siding, right                                                                                               (0, 1)  fixed        -       0.0500  4.8605    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 1) -> (0, 2), 1 step, 0.0242 miles
+MP148.8 to MP149.1: Retakit 2nd track, right (dark)                                                                                     (0, 2)  fixed        -       0.1000  4.9605    min_radius=2 min_grade=1 max_grade=2 signaling=(0, 1)
+  ladder (0, 2) -> (0, 1), 1 step, 0.0242 miles
+MP149.1 to MP149.9: Retakit siding, right                                                                                               (0, 1)  fixed        -       0.2500  5.2105    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 1) -> (0, 0), 1 step, 0.0242 miles
+MP149.9 to MP160.0: Retakit to Lillooet                                                                                                 (0, 0)  flex         10.1    0.5562  5.7667    min_radius=2 min_grade=1 max_grade=2
+MP160.0 on: Lillooet, hand-made (not generated)                                                                                         -       handbuilt    -       -       -         not in the run
+
+fixed total     2.6000
+flex total      3.1667
+ladder total    0.5333
+grand total     6.3000    target 6.3000
+compression     0.0551 map miles per weight
+# HAND-CONNECTION POINT: S3 ends here at prototype MP160.0 ("end of geometry, start of handmade Lillooet track").
+
+Paste into railmancer.py
+------------------------
+# S3 Pemberton -> Lillooet, prototype MP95.3 to MP160.0 (northbound, increasing MP).
+# HAND-CONNECTION POINT: S3 starts at prototype MP95.3, just after Pemberton's last switch
+# ("merges back to 1 track"). Pemberton MP94.8-95.3 is hand-built.
+# Source: "Squamish sub mile-by-mile from video notes" (mid-1996). Left/right are in the direction of increasing MP.
+# Sidings are fixed at 0.4 map miles. "N miles" is a prototype-mile weight that flexes to fit.
+# Map mileposts get re-measured later with the hand-built track counted (LATER TODO).
+# Needs PR #50 (route_builder signaling fix) merged.
+
+# trackhammer.generate_mainline(start_node, Mainline)
+# Miles are plain track. Switch ladders are not included.
+Mainline = [
+    [  # MP95.3 to MP99.7: Pemberton to Mt. Currie (ballast pit spur MP97.7 left for hand work)
+        (0, 0),
+        0.242285,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP99.7: Mt. Currie pole spur, side not in doc; left and flat as the hand Mainline has it; stub, dark
+        (1, 0),
+        0.1,
+        {"min_radius": 2, "flat": True, "signaling": (0, 0)},
+    ],
+    [  # MP99.8 to MP105.8: Mt. Currie to Creekside
+        (0, 0),
+        0.330389,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": "stub"},
+    ],
+    [  # MP105.8 to MP106.2: Creekside siding + 3rd track, LEFT per doc (hand Mainline: right, 3rd track at the far end: check); 3rd track dark
+        (2, 0),
+        0.12,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (1, 0)},
+    ],
+    [  # MP106.2 to MP107.2: Creekside siding, left
+        (1, 0),
+        0.28,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP107.2 to MP111.9: Creekside to Birken
+        (0, 0),
+        0.258804,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP111.9 to MP113.3: Birken siding, right
+        (0, 1),
+        0.4,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP113.3 to MP122.3: Birken to D'Arcy (abandoned Gates Lake stub MP113.8-114.1 not built)
+        (0, 0),
+        0.495583,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP122.3 to MP123.1: D'Arcy siding, right
+        (0, 1),
+        0.25,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP123.1 to MP123.6: D'Arcy 3rd track, right (both end MP123.6); 3rd track dark
+        (0, 2),
+        0.15,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (0, 1)},
+    ],
+    [  # MP123.6 to MP130.4: Anderson Lake (tunnel MP125.6, deep cut MP127.8)
+        (0, 0),
+        0.374441,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP130.4 to MP130.8: McGillivray siding, LEFT per doc (hand Mainline: right: check)
+        (1, 0),
+        0.4,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP130.8 to MP138.9: McGillivray to Seton Portage
+        (0, 0),
+        0.446025,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP138.9 to MP139.0: Seton Portage siding, left
+        (1, 0),
+        0.05,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP139.0 to MP139.5: Seton 2nd track, left; gap MP139.3-139.4 (trailer dock) cut by hand; 2nd track dark (to confirm)
+        (2, 0),
+        0.15,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (1, 0)},
+    ],
+    [  # MP139.5 to MP140.2: Seton Portage siding, left
+        (1, 0),
+        0.2,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP140.2 to MP141.1: Seton tunnel MP140.3-141.0
+        (0, 0),
+        0.05,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP141.1 to MP141.2: BC Hydro generating station stub, right; stub end north; dark
+        (0, 1),
+        0.1,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (0, 0)},
+    ],
+    [  # MP141.2 to MP148.7: Seton Lake
+        (0, 0),
+        0.412986,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": {"left": "switch", "right": "stub"}},
+    ],
+    [  # MP148.7 to MP148.8: Retakit siding, right
+        (0, 1),
+        0.05,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP148.8 to MP149.1: Retakit 2nd track, right (dark)
+        (0, 2),
+        0.1,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (0, 1)},
+    ],
+    [  # MP149.1 to MP149.9: Retakit siding, right
+        (0, 1),
+        0.25,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP149.9 to MP160.0: Retakit to Lillooet
+        (0, 0),
+        0.556154,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+]
+# HAND-CONNECTION POINT: S3 ends here at prototype MP160.0 ("end of geometry, start of handmade Lillooet track").

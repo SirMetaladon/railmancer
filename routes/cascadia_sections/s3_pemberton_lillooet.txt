@@ -1,0 +1,90 @@
+# S3 Pemberton -> Lillooet, prototype MP95.3 to MP160.0 (northbound, increasing MP).
+# HAND-CONNECTION POINT: S3 starts at prototype MP95.3, just after Pemberton's last switch
+# ("merges back to 1 track"). Pemberton MP94.8-95.3 is hand-built.
+# Source: "Squamish sub mile-by-mile from video notes" (mid-1996). Left/right are in the direction of increasing MP.
+# Sidings are fixed at 0.4 map miles. "N miles" is a prototype-mile weight that flexes to fit.
+# Map mileposts get re-measured later with the hand-built track counted (LATER TODO).
+# Needs PR #50 (route_builder signaling fix) merged.
+
+target_miles = 6.3
+siding_miles = 0.4
+start_milepost = 0
+default_min_miles = 0.05
+merge = true
+min_radius = 2
+min_grade = 1
+max_grade = 2
+
+# MP95.3 to MP99.7: Pemberton to Mt. Currie (ballast pit spur MP97.7 left for hand work)
+4.4 miles 1 track
+
+# MP99.7: Mt. Currie pole spur, side not in doc; left and flat as the hand Mainline has it; stub, dark
+(1,0) fixed=0.1 flat signaling=(0,0)
+
+# MP99.8 to MP105.8: Mt. Currie to Creekside
+6 miles 1 track join=stub
+
+# MP105.8 to MP106.2: Creekside siding + 3rd track, LEFT per doc (hand Mainline: right, 3rd track at the far end: check); 3rd track dark
+(2,0) fixed=0.12 signaling=(1,0)
+
+# MP106.2 to MP107.2: Creekside siding, left
+(1,0) fixed=0.28
+
+# MP107.2 to MP111.9: Creekside to Birken
+4.7 miles 1 track
+
+# MP111.9 to MP113.3: Birken siding, right
+(0,1) fixed=0.4
+
+# MP113.3 to MP122.3: Birken to D'Arcy (abandoned Gates Lake stub MP113.8-114.1 not built)
+9 miles 1 track
+
+# MP122.3 to MP123.1: D'Arcy siding, right
+(0,1) fixed=0.25
+
+# MP123.1 to MP123.6: D'Arcy 3rd track, right (both end MP123.6); 3rd track dark
+(0,2) fixed=0.15 signaling=(0,1)
+
+# MP123.6 to MP130.4: Anderson Lake (tunnel MP125.6, deep cut MP127.8)
+6.8 miles 1 track
+
+# MP130.4 to MP130.8: McGillivray siding, LEFT per doc (hand Mainline: right: check)
+(1,0) fixed=0.4
+
+# MP130.8 to MP138.9: McGillivray to Seton Portage
+8.1 miles 1 track
+
+# MP138.9 to MP139.0: Seton Portage siding, left
+(1,0) fixed=0.05
+
+# MP139.0 to MP139.5: Seton 2nd track, left; gap MP139.3-139.4 (trailer dock) cut by hand; 2nd track dark (to confirm)
+(2,0) fixed=0.15 signaling=(1,0)
+
+# MP139.5 to MP140.2: Seton Portage siding, left
+(1,0) fixed=0.2
+
+# MP140.2 to MP141.1: Seton tunnel MP140.3-141.0
+0.9 miles 1 track
+
+# MP141.1 to MP141.2: BC Hydro generating station stub, right; stub end north; dark
+(0,1) fixed=0.1 signaling=(0,0)
+
+# MP141.2 to MP148.7: Seton Lake
+7.5 miles 1 track join_right=stub
+
+# MP148.7 to MP148.8: Retakit siding, right
+(0,1) fixed=0.05
+
+# MP148.8 to MP149.1: Retakit 2nd track, right (dark)
+(0,2) fixed=0.1 signaling=(0,1)
+
+# MP149.1 to MP149.9: Retakit siding, right
+(0,1) fixed=0.25
+
+# MP149.9 to MP160.0: Retakit to Lillooet
+10.1 miles 1 track
+
+# MP160.0 on: Lillooet, hand-made (not generated)
+handbuilt
+
+# HAND-CONNECTION POINT: S3 ends here at prototype MP160.0 ("end of geometry, start of handmade Lillooet track").

@@ -1,0 +1,224 @@
+Route preview
+
+# S2 Squamish -> Pemberton, from the end of Squamish to Pemberton MP94.8 (northbound, increasing MP).
+# HAND-CONNECTION POINT: S2 starts at the end of Squamish, which is where Metaladon's hand-built
+# track ends (Squamish Yard, its left yard lead, and about 0.4 miles he hand-made after the double
+# track). No mileage adjustment; the whole line gets re-mileposted later.
+# Source: "Squamish sub mile-by-mile from video notes" (mid-1996). Left/right are in the direction of increasing MP.
+# Sidings are fixed at 0.4 map miles. "N miles" is a prototype-mile weight that flexes to fit.
+# Map mileposts get re-measured later with the hand-built track counted (LATER TODO).
+# Needs PR #50 (route_builder signaling fix) merged.
+
+target 5.2 miles    start milepost 0    ladder step 0.024242 miles (1536 units)    merge on
+milepost is the solved end of the segment, not the prototype mile in the comment. A warp sits at the start. Ladders are not part of it.
+
+segment                                                                                                                                                                                                                   tracks  mode       weight  miles   milepost  params
+Squamish yard exit to MP49.1: to Cheakamus (truss bridge MP41.8)                                                                                                                                                          (0, 0)  flex       7.6     0.3920  0.3920    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (0, 1), 1 step, 0.0242 miles
+MP49.1 to MP50.1: Cheakamus / Paradise Valley siding, right                                                                                                                                                               (0, 1)  fixed      -       0.1500  0.5420    min_radius=2 min_grade=1 max_grade=2
+MP50.1: tanker spur(s) on the far right: two extra tracks, right, 0.1 long, stub ends south, / merge back into the siding track at the north (per Metaladon; placement within the siding is a guess); the two stubs dark  (0, 3)  fixed      -       0.1000  0.6420    min_radius=2 min_grade=1 max_grade=2 join={"left": "switch", "right": "stub"} signaling=(0, 1)
+  ladder (0, 3) -> (0, 1), 2 steps, 0.0485 miles
+MP50.1 to MP50.7: Cheakamus / Paradise Valley siding, right                                                                                                                                                               (0, 1)  fixed      -       0.1500  0.7920    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 1) -> (0, 0), 1 step, 0.0242 miles
+MP50.7 to MP59.0: Cheakamus canyon                                                                                                                                                                                        (0, 0)  flex       8.3     0.4281  1.2200    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (1, 0), 1 step, 0.0242 miles
+MP59.0 to MP59.4: Garibaldi siding, LEFT per doc (confirmed by Metaladon)                                                                                                                                                 (1, 0)  fixed      -       0.1200  1.3400    min_radius=2 min_grade=1 max_grade=2
+  ladder (1, 0) -> (2, 0), 1 step, 0.0242 miles
+MP59.4 to MP59.8: Garibaldi middle track, left (dark)                                                                                                                                                                     (2, 0)  fixed      -       0.1300  1.4700    min_radius=2 min_grade=1 max_grade=2 signaling=(1, 0)
+  ladder (2, 0) -> (1, 0), 1 step, 0.0242 miles
+MP59.8 to MP60.3: Garibaldi siding, left                                                                                                                                                                                  (1, 0)  fixed      -       0.1500  1.6200    min_radius=2 min_grade=1 max_grade=2
+  ladder (1, 0) -> (0, 0), 1 step, 0.0242 miles
+MP60.3 to MP66.7: Garibaldi to Whistler                                                                                                                                                                                   (0, 0)  flex       6.4     0.3301  1.9501    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (0, 1), 1 step, 0.0242 miles
+MP66.7 to MP67.8: Whistler siding, right                                                                                                                                                                                  (0, 1)  fixed      -       0.3000  2.2501    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 1) -> (0, 2), 1 step, 0.0242 miles
+MP67.8 to MP68.0: Whistler 3rd track, right (dark)                                                                                                                                                                        (0, 2)  fixed      -       0.0500  2.3001    min_radius=2 min_grade=1 max_grade=2 signaling=(0, 1)
+  ladder (0, 2) -> (0, 1), 1 step, 0.0242 miles
+MP68.0 to MP68.1: Whistler siding back to double track briefly before the siding ends (kept per Metaladon)                                                                                                                (0, 1)  fixed      -       0.0500  2.3501    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 1) -> (0, 0), 1 step, 0.0242 miles
+MP68.1 to MP74.5: Whistler to Alta Lake (no video MP71.8-72.6)                                                                                                                                                            (0, 0)  flex       6.4     0.3301  2.6802    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (0, 1), 1 step, 0.0242 miles
+MP74.5 to MP74.8: Alta Lake MOW stub, RIGHT per doc (confirmed by Metaladon); stub end north (dark)                                                                                                                       (0, 1)  fixed      -       0.1000  2.7802    min_radius=2 min_grade=1 max_grade=2 signaling=(0, 0)
+MP74.8 to MP76.7: Alta Lake to Mons                                                                                                                                                                                       (0, 0)  flex       1.9     0.0980  2.8782    min_radius=2 min_grade=1 max_grade=2 join={"left": "switch", "right": "stub"}
+  ladder (0, 0) -> (0, 1), 1 step, 0.0242 miles
+MP76.7 to MP77.6: Mons siding, right                                                                                                                                                                                      (0, 1)  fixed      -       0.3000  3.1782    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 1) -> (0, 3), 2 steps, 0.0485 miles
+MP77.6 to MP78.1: Mons tanker (77.6-77.7) + MOW stub (77.9-78.0), right, as the hand Mainline does it; tanker and MOW tracks dark                                                                                         (0, 3)  fixed      -       0.1000  3.2782    min_radius=2 min_grade=1 max_grade=2 signaling=(0, 1)
+MP78.0 to MP78.1: Mons siding rejoins; the tanker and MOW tracks stub out here (the hand Mainline's end piece)                                                                                                            (0, 1)  fixed      -       0.0200  3.2982    min_radius=2 min_grade=1 max_grade=2 join={"left": "switch", "right": "stub"}
+  ladder (0, 1) -> (0, 0), 1 step, 0.0242 miles
+MP78.1 to MP82.3: Mons to MP82                                                                                                                                                                                            (0, 0)  flex       4.2     0.2166  3.5148    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (0, 1), 1 step, 0.0242 miles
+MP82.3 to MP82.4: MOW stub, right; stub end north (the end the doc calls 'stub'); dark                                                                                                                                    (0, 1)  fixed      -       0.1000  3.6148    min_radius=2 min_grade=1 max_grade=2 signaling=(0, 0)
+MP82.4 to MP83.9: to the destroyed siding                                                                                                                                                                                 (0, 0)  flex       5.5     0.2837  3.8985    min_radius=2 min_grade=1 max_grade=2 join={"left": "switch", "right": "stub"}
+MP83.9 to MP84.2: destroyed siding, right: disconnected siding with stub ends both ends (per Metaladon; length 0.1 assumed); dark                                                                                         (0, 1)  fixed      -       0.1000  3.9985    min_radius=2 min_grade=1 max_grade=2 join={"left": "switch", "right": "stub"} signaling=(0, 0)
+MP84.2 to MP89.7: to Tisdall                                                                                                                                                                                              (0, 0)  flex       1.5     0.0774  4.0758    min_radius=2 min_grade=1 max_grade=2 join={"left": "switch", "right": "stub"}
+  ladder (0, 0) -> (0, 1), 1 step, 0.0242 miles
+MP89.7 to MP90.5: Tisdall siding, right                                                                                                                                                                                   (0, 1)  fixed      -       0.2200  4.2958    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 1) -> (0, 2), 1 step, 0.0242 miles
+MP90.5 to MP90.7: Tisdall MOW tie track, right (dark)                                                                                                                                                                     (0, 2)  fixed      -       0.0700  4.3658    min_radius=2 min_grade=1 max_grade=2 signaling=(0, 1)
+  ladder (0, 2) -> (0, 1), 1 step, 0.0242 miles
+MP90.7 to MP91.1: Tisdall siding, right                                                                                                                                                                                   (0, 1)  fixed      -       0.1100  4.4758    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 1) -> (0, 0), 1 step, 0.0242 miles
+MP91.1 to MP94.8: Tisdall to Pemberton                                                                                                                                                                                    (0, 0)  flex       3.7     0.1908  4.6667    min_radius=2 min_grade=1 max_grade=2
+MP94.8 to MP95.3: Pemberton yard and wye, hand-built from the mid-1980s diagram (not generated)                                                                                                                           -       handbuilt  -       0.5000  -         not in the run
+
+fixed total     2.3200
+flex total      2.3467
+ladder total    0.5333
+grand total     5.2000    target 5.2000
+compression     0.0516 map miles per weight
+# HAND-CONNECTION POINT: S2 ends here at prototype MP94.8, just before Pemberton's first switch.
+# Pemberton (wye, siding, stubs, station, MP94.8-95.3) is hand-built. S3 starts after it.
+
+Paste into railmancer.py
+------------------------
+# S2 Squamish -> Pemberton, from the end of Squamish to Pemberton MP94.8 (northbound, increasing MP).
+# HAND-CONNECTION POINT: S2 starts at the end of Squamish, which is where Metaladon's hand-built
+# track ends (Squamish Yard, its left yard lead, and about 0.4 miles he hand-made after the double
+# track). No mileage adjustment; the whole line gets re-mileposted later.
+# Source: "Squamish sub mile-by-mile from video notes" (mid-1996). Left/right are in the direction of increasing MP.
+# Sidings are fixed at 0.4 map miles. "N miles" is a prototype-mile weight that flexes to fit.
+# Map mileposts get re-measured later with the hand-built track counted (LATER TODO).
+# Needs PR #50 (route_builder signaling fix) merged.
+
+# trackhammer.generate_mainline(start_node, Mainline)
+# Miles are plain track. Switch ladders are not included.
+Mainline = [
+    [  # Squamish yard exit to MP49.1: to Cheakamus (truss bridge MP41.8)
+        (0, 0),
+        0.391971,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP49.1 to MP50.1: Cheakamus / Paradise Valley siding, right
+        (0, 1),
+        0.15,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP50.1: tanker spur(s) on the far right: two extra tracks, right, 0.1 long, stub ends south, / merge back into the siding track at the north (per Metaladon; placement within the siding is a guess); the two stubs dark
+        (0, 3),
+        0.1,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": {"left": "switch", "right": "stub"}, "signaling": (0, 1)},
+    ],
+    [  # MP50.1 to MP50.7: Cheakamus / Paradise Valley siding, right
+        (0, 1),
+        0.15,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP50.7 to MP59.0: Cheakamus canyon
+        (0, 0),
+        0.428073,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP59.0 to MP59.4: Garibaldi siding, LEFT per doc (confirmed by Metaladon)
+        (1, 0),
+        0.12,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP59.4 to MP59.8: Garibaldi middle track, left (dark)
+        (2, 0),
+        0.13,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (1, 0)},
+    ],
+    [  # MP59.8 to MP60.3: Garibaldi siding, left
+        (1, 0),
+        0.15,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP60.3 to MP66.7: Garibaldi to Whistler
+        (0, 0),
+        0.330081,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP66.7 to MP67.8: Whistler siding, right
+        (0, 1),
+        0.3,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP67.8 to MP68.0: Whistler 3rd track, right (dark)
+        (0, 2),
+        0.05,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (0, 1)},
+    ],
+    [  # MP68.0 to MP68.1: Whistler siding back to double track briefly before the siding ends (kept per Metaladon)
+        (0, 1),
+        0.05,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP68.1 to MP74.5: Whistler to Alta Lake (no video MP71.8-72.6)
+        (0, 0),
+        0.330081,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP74.5 to MP74.8: Alta Lake MOW stub, RIGHT per doc (confirmed by Metaladon); stub end north (dark)
+        (0, 1),
+        0.1,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (0, 0)},
+    ],
+    [  # MP74.8 to MP76.7: Alta Lake to Mons
+        (0, 0),
+        0.097993,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": {"left": "switch", "right": "stub"}},
+    ],
+    [  # MP76.7 to MP77.6: Mons siding, right
+        (0, 1),
+        0.3,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP77.6 to MP78.1: Mons tanker (77.6-77.7) + MOW stub (77.9-78.0), right, as the hand Mainline does it; tanker and MOW tracks dark
+        (0, 3),
+        0.1,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (0, 1)},
+    ],
+    [  # MP78.0 to MP78.1: Mons siding rejoins; the tanker and MOW tracks stub out here (the hand Mainline's end piece)
+        (0, 1),
+        0.02,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": {"left": "switch", "right": "stub"}},
+    ],
+    [  # MP78.1 to MP82.3: Mons to MP82
+        (0, 0),
+        0.216615,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP82.3 to MP82.4: MOW stub, right; stub end north (the end the doc calls 'stub'); dark
+        (0, 1),
+        0.1,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (0, 0)},
+    ],
+    [  # MP82.4 to MP83.9: to the destroyed siding
+        (0, 0),
+        0.283663,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": {"left": "switch", "right": "stub"}},
+    ],
+    [  # MP83.9 to MP84.2: destroyed siding, right: disconnected siding with stub ends both ends (per Metaladon; length 0.1 assumed); dark
+        (0, 1),
+        0.1,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": {"left": "switch", "right": "stub"}, "signaling": (0, 0)},
+    ],
+    [  # MP84.2 to MP89.7: to Tisdall
+        (0, 0),
+        0.077363,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "join": {"left": "switch", "right": "stub"}},
+    ],
+    [  # MP89.7 to MP90.5: Tisdall siding, right
+        (0, 1),
+        0.22,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP90.5 to MP90.7: Tisdall MOW tie track, right (dark)
+        (0, 2),
+        0.07,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (0, 1)},
+    ],
+    [  # MP90.7 to MP91.1: Tisdall siding, right
+        (0, 1),
+        0.11,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP91.1 to MP94.8: Tisdall to Pemberton
+        (0, 0),
+        0.190828,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+]
+# HAND-CONNECTION POINT: S2 ends here at prototype MP94.8, just before Pemberton's first switch.
+# Pemberton (wye, siding, stubs, station, MP94.8-95.3) is hand-built. S3 starts after it.

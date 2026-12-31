@@ -1,0 +1,127 @@
+Route preview
+
+# S1 Vancouver -> Squamish, prototype MP3 to MP39.3 (northbound, increasing MP).
+# Source: "Squamish sub mile-by-mile from video notes" (line as of mid-1996) from MP13.8,
+# routes/lionsgate_to_squamish.txt for MP3-13.8. Left/right are in the direction of increasing MP.
+# Sidings are fixed at 0.4 map miles. "N miles" is a prototype-mile weight that flexes to fit.
+# No warps: Metaladon places warps (including Furry Creek) by hand.
+# Map mileposts get re-measured later with the hand-built track counted (LATER TODO).
+# Needs PR #50 (route_builder signaling fix) merged.
+
+target 3.5 miles    start milepost 0    ladder step 0.024242 miles (1536 units)    merge on
+milepost is the solved end of the segment, not the prototype mile in the comment. A warp sits at the start. Ladders are not part of it.
+
+segment                                                                                                  tracks  mode         weight  miles   milepost  params
+MP3 to MP8: Ambleside                                                                                    (0, 0)  flex         5       0.3093  0.3093    min_radius=2 min_grade=1 max_grade=2
+MP8 to MP11: Horseshoe Bay                                                                               (0, 0)  flex         3       0.1856  0.4949    min_radius=2 min_grade=1 max_grade=2
+MP11: Horseshoe Bay Tunnel (kept from the hand profile)                                                  (0, 0)  fixed        -       0.2500  0.7449    min_radius=2 min_grade=1 max_grade=2 straight_only
+MP11.6 to MP18.9: Brunswick approach (video starts MP13.8)                                               (0, 0)  flex         7.3     0.4516  1.1966    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (1, 0), 1 step, 0.0242 miles
+MP18.9 to MP20.3: Brunswick Siding, left                                                                 (1, 0)  fixed        -       0.4000  1.5966    min_radius=2 min_grade=1 max_grade=2
+  ladder (1, 0) -> (0, 0), 1 step, 0.0242 miles
+MP20.3 to MP20.4: Brunswick Tunnel, straight (0.1 fixed per Metaladon)                                   (0, 0)  fixed        -       0.1000  1.6966    min_radius=2 min_grade=1 max_grade=2 straight_only
+MP20.4 to MP25.6: Brunswick to Porteau                                                                   (0, 0)  flex         5.2     0.3217  2.0183    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 0) -> (0, 1), 1 step, 0.0242 miles
+MP25.6 to MP26.1: Porteau siding, right                                                                  (0, 1)  fixed        -       0.2500  2.2683    min_radius=2 min_grade=1 max_grade=2
+  ladder (0, 1) -> (0, 2), 1 step, 0.0242 miles
+MP26.1 to MP26.4: Porteau 2nd track right + station platform MP26.3 (both end MP26.4); 2nd track dark    (0, 2)  fixed        -       0.1500  2.4183    min_radius=2 min_grade=1 max_grade=2 signaling=(0, 1)
+  ladder (0, 2) -> (0, 0), 2 steps, 0.0485 miles
+MP26.4 to MP28.0: Porteau to Furry Creek                                                                 (0, 0)  flex         1.6     0.0990  2.5173    min_radius=2 min_grade=1 max_grade=2
+MP28.0: FURRY CREEK BRIDGE (truss). Straight; Metaladon builds the bridge by hand. Warp placed by hand.  (0, 0)  fixed        -       0.0500  2.5673    min_radius=2 min_grade=1 max_grade=2 straight_only
+MP28.0 to MP28.6: Furry Creek to tunnel                                                                  (0, 0)  clamped min  0.6     0.0500  2.6173    min_radius=2 min_grade=1 max_grade=2
+MP28.6 to MP29.0: straight tunnel (doc says straight)                                                    (0, 0)  clamped min  0.4     0.1000  2.7173    min_radius=2 min_grade=1 max_grade=2 straight_only
+MP29.0 to MP39.3: Britannia Beach to Squamish                                                            (0, 0)  flex         10.3    0.6372  3.3545    min_radius=2 min_grade=1 max_grade=2
+MP39.3 to MP41.1: Squamish Yard, premade (not generated)                                                 -       handbuilt    -       1.8000  -         not in the run
+
+fixed total     1.2000
+flex total      2.1545
+ladder total    0.1455
+grand total     3.5000    target 3.5000
+compression     0.0645 map miles per weight
+merged          14 segments into 13 runs
+# HAND-CONNECTION POINT: S1 ends here at prototype MP39.3 ("track entering Squamish").
+# Squamish Yard (MP39.3-41.1, plus the left yard lead to MP41.5) is hand-built. S2 starts after it.
+# Metaladon: he hand-made about 0.4 miles of track after the double track (yard lead) ends, to help the system get out of the yard.
+
+Paste into railmancer.py
+------------------------
+# S1 Vancouver -> Squamish, prototype MP3 to MP39.3 (northbound, increasing MP).
+# Source: "Squamish sub mile-by-mile from video notes" (line as of mid-1996) from MP13.8,
+# routes/lionsgate_to_squamish.txt for MP3-13.8. Left/right are in the direction of increasing MP.
+# Sidings are fixed at 0.4 map miles. "N miles" is a prototype-mile weight that flexes to fit.
+# No warps: Metaladon places warps (including Furry Creek) by hand.
+# Map mileposts get re-measured later with the hand-built track counted (LATER TODO).
+# Needs PR #50 (route_builder signaling fix) merged.
+
+# trackhammer.generate_mainline(start_node, Mainline)
+# Miles are plain track. Switch ladders are not included.
+Mainline = [
+    [  # MP3 to MP8: Ambleside + MP8 to MP11: Horseshoe Bay
+        (0, 0),
+        0.494949,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP11: Horseshoe Bay Tunnel (kept from the hand profile)
+        (0, 0),
+        0.25,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "straight_only": True},
+    ],
+    [  # MP11.6 to MP18.9: Brunswick approach (video starts MP13.8)
+        (0, 0),
+        0.451641,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP18.9 to MP20.3: Brunswick Siding, left
+        (1, 0),
+        0.4,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP20.3 to MP20.4: Brunswick Tunnel, straight (0.1 fixed per Metaladon)
+        (0, 0),
+        0.1,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "straight_only": True},
+    ],
+    [  # MP20.4 to MP25.6: Brunswick to Porteau
+        (0, 0),
+        0.321717,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP25.6 to MP26.1: Porteau siding, right
+        (0, 1),
+        0.25,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP26.1 to MP26.4: Porteau 2nd track right + station platform MP26.3 (both end MP26.4); 2nd track dark
+        (0, 2),
+        0.15,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "signaling": (0, 1)},
+    ],
+    [  # MP26.4 to MP28.0: Porteau to Furry Creek
+        (0, 0),
+        0.09899,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP28.0: FURRY CREEK BRIDGE (truss). Straight; Metaladon builds the bridge by hand. Warp placed by hand.
+        (0, 0),
+        0.05,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "straight_only": True},
+    ],
+    [  # MP28.0 to MP28.6: Furry Creek to tunnel
+        (0, 0),
+        0.05,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+    [  # MP28.6 to MP29.0: straight tunnel (doc says straight)
+        (0, 0),
+        0.1,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2, "straight_only": True},
+    ],
+    [  # MP29.0 to MP39.3: Britannia Beach to Squamish
+        (0, 0),
+        0.637247,
+        {"min_radius": 2, "min_grade": 1, "max_grade": 2},
+    ],
+]
+# HAND-CONNECTION POINT: S1 ends here at prototype MP39.3 ("track entering Squamish").
+# Squamish Yard (MP39.3-41.1, plus the left yard lead to MP41.5) is hand-built. S2 starts after it.
+# Metaladon: he hand-made about 0.4 miles of track after the double track (yard lead) ends, to help the system get out of the yard.
