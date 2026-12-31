@@ -7,7 +7,7 @@ python3 -m pip install -r requirements.txt
 python3 -m pip install pytest
 ```
 
-Tests: `pytest -q`, or one file such as `pytest -q tests/test_settings.py`. The same suite is `python3 -W error::DeprecationWarning -m unittest discover -s tests`.
+Tests: `pytest -q`, or one file such as `pytest -q tests/test_vmf_write.py`. The suite covers only temperamental systems. Other checks are short real runs. The same suite is `python3 -W error::DeprecationWarning -m unittest discover -s tests`.
 
 ## Where paths go
 
@@ -94,7 +94,7 @@ Skipping the track library, the hammer prepare step, encoding lines, or fitting 
 - `vmfparse.py` — reads an existing VMF so the write can keep it and add to it.
 - `tools.py` — stage lines, the stopwatch, and progress counts.
 - `profile.py` — optional `cProfile` around a stage. The calls in `railmancer.py` are commented out.
-- `joincheck.py` — checks that track ends meet. Used by `check_track_vmf.py` and the geometry tests.
+- `joincheck.py` — checks that track ends meet. Used by `check_track_vmf.py`.
 - `trackends.py` — places a matching track end and car stop on each open rail end. Off when `cap_open_track_ends_enabled` is false.
 - `straight_catalog.py` — stock straight lengths for the consolidator.
 

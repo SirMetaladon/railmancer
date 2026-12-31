@@ -15,6 +15,8 @@ Machine paths are not in git. Copy `railmancer/settings.example.json` to `railma
 
 ## Tests
 
+Tests exist only for deliberately chosen temperamental systems: things that break silently and are tedious to check by eye. Do not add a test with every change. Verification otherwise comes from the remaining targeted tests and short real runs.
+
 Quiet full suite:
 
 ```bash
@@ -24,10 +26,10 @@ pytest -q
 One module:
 
 ```bash
-pytest -q tests/test_displacement_count.py
+pytest -q tests/test_vmf_write.py
 ```
 
-Run the tests for the modules you touched, then this full suite once. Pipe a long run to a file and read the summary or the tail, not the whole log. The same tests are `python3 -W error::DeprecationWarning -m unittest discover -s tests`.
+When a change touches a kept temperamental system, run that module, then this full suite once. Pipe a long run to a file and read the summary or the tail, not the whole log. The same tests are `python3 -W error::DeprecationWarning -m unittest discover -s tests`.
 
 ## Modules
 
