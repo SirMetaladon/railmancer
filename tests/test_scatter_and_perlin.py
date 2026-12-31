@@ -7,6 +7,7 @@ Perlin replaces the `noise` package: same call, deterministic from `base`.
 
 import math
 import os
+import random
 import sys
 import types
 import unittest
@@ -132,20 +133,18 @@ class ScatterTests(unittest.TestCase):
         data["kdtree"] = None
         return data
 
-    def _one_model(self, exclusion, clearance=None, weight=1):
+    def _one_model(self, wall=80, track=80, base=20, weight=1):
 
         models = terrain.biome()["models"]
         models.clear()
-        model = {
+        models["models/test/tree.mdl"] = {
             "weight": weight,
-            "exclusion_radius": exclusion,
-            "base_radius": 20,
+            "clearance_from_full_sector_walls": wall,
+            "clearance_from_track": track,
+            "base_radius": base,
             "steepness": 999,
             "grouping": "tree",
         }
-        if clearance is not None:
-            model["wall_clearance"] = clearance
-        models["models/test/tree.mdl"] = model
 
     def _flat_heights(self):
 
@@ -158,14 +157,13 @@ class ScatterTests(unittest.TestCase):
     def test_full_wall_keeps_the_box_inside_and_props_keep_their_spacing(self):
 
         # East side is a real neighbor, so that edge is not a sky wall.
-        # The other three are. No wall_clearance is set, so clearance is
-        # exclusion_radius plus the 16-unit sky brush. base_radius stays 20
-        # so a fallback to the stump would let props sit closer than this.
+        # The other three are. Wall clearance is 80 plus the 16-unit sky
+        # brush. Spacing uses the smaller base_radius of 20.
         west = self._sector(0, 0)
         east = self._sector(1, 0)
         west["neighbors"][1] = east["id"]
         east["neighbors"][3] = west["id"]
-        self._one_model(exclusion=80)
+        self._one_model(wall=80, track=80, base=20)
         self._flat_heights()
         compile.scatter_placables()
         props = [prop for prop in self._props() if prop["sector_id"] == west["id"]]
@@ -182,7 +180,7 @@ class ScatterTests(unittest.TestCase):
             self.assertLess(x, SIZE)
         for i, a in enumerate(positions):
             for b in positions[i + 1 :]:
-                self.assertGreaterEqual(math.hypot(a[0] - b[0], a[1] - b[1]), 80)
+                self.assertGreaterEqual(math.hypot(a[0] - b[0], a[1] - b[1]), 20)
         self.assertEqual(len(positions), len(set(positions)))
 
         vmfpy.Entities.clear()
@@ -218,7 +216,7 @@ class ScatterTests(unittest.TestCase):
         self.terrain["density_edge_multiplier"] = 0
         self.terrain["density_edge_width"] = 0
         self.terrain["density_edge_cutoff"] = 0
-        self._one_model(exclusion=1)
+        self._one_model(wall=1, track=1, base=1)
         counts = []
         for seed in range(40):
             self.terrain["seed"] = seed
@@ -235,12 +233,16 @@ class ScatterTests(unittest.TestCase):
         self.assertLess(mean, 2.2)
         self.assertGreater(max(counts), 1)
 
-    def test_full_wall_rejects_inside_exclusion_radius_without_wall_clearance(self):
+    def test_full_wall_rejects_inside_clearance_from_full_sector_walls(self):
 
-        # Fallback path: no bounds, hull, bbox, or wall_clearance. The
-        # clearance is exclusion_radius, not the smaller base_radius.
+        # No bounds, hull, or bbox. The wall clearance is the per-model
+        # clearance_from_full_sector_walls, not base_radius or track clearance.
         sector = self._sector(0, 0)
-        model = {"exclusion_radius": 200, "base_radius": 40}
+        model = {
+            "clearance_from_full_sector_walls": 200,
+            "clearance_from_track": 40,
+            "base_radius": 40,
+        }
         clearance = compile._horizontal_extent(model, self.terrain)
         self.assertEqual(clearance, 200)
         need = 200 + 16
@@ -254,13 +256,10 @@ class ScatterTests(unittest.TestCase):
         # A linked side is a partial wall. The same inset is not required.
         sector["neighbors"][1] = "east-id"
         self.assertTrue(compile._clears_full_walls(SIZE - 10, mid, sector, clearance))
-        # An explicit wall_clearance still wins over exclusion_radius.
+        # A missing per-model key falls back to the terrain wall_clearance.
         self.assertEqual(
-            compile._horizontal_extent(
-                {"exclusion_radius": 200, "base_radius": 40, "wall_clearance": 50},
-                self.terrain,
-            ),
-            50,
+            compile._horizontal_extent({"base_radius": 40}, self.terrain),
+            64,
         )
 
     def test_open_diagonal_keeps_the_canopy_and_boosts_the_corner(self):
@@ -309,3 +308,125 @@ class ScatterTests(unittest.TestCase):
         self.assertAlmostEqual(inside, 1.0)
         self.assertGreater(near, inside + 1.0)
         self.assertEqual(cutoff, 0.0)
+
+    def test_spacing_follows_base_radius(self):
+
+        # Wall and track clearances stay large. Two props may sit closer
+        # than those values, but not closer than base_radius. The larger of
+        # the two stumps is the gap, same comparison as before.
+        self.terrain["maximum_models_per_1kx1k"] = 400
+        self.terrain["density_edge_multiplier"] = 0
+        self.terrain["density_edge_width"] = 0
+        sector = self._sector(0, 0)
+        sector["neighbors"] = ["n", "e", "s", "w"]
+        self._one_model(wall=400, track=400, base=40)
+        self._flat_heights()
+        compile.scatter_placables()
+        positions = [prop["pos"][:2] for prop in self._props()]
+        self.assertGreater(len(positions), 8)
+        closest = None
+        for i, a in enumerate(positions):
+            for b in positions[i + 1 :]:
+                gap = math.hypot(a[0] - b[0], a[1] - b[1])
+                self.assertGreaterEqual(gap, 40)
+                closest = gap if closest is None else min(closest, gap)
+        self.assertIsNotNone(closest)
+        self.assertLess(closest, 400)
+
+        spacing = compile._Spacing()
+        spacing.add(0.0, 0.0, 40.0)
+        # The gap is the larger of the two base_radius values.
+        self.assertTrue(spacing.blocks(30.0, 0.0, 20.0))
+        self.assertFalse(spacing.blocks(50.0, 0.0, 20.0))
+
+    def test_wall_and_track_clearances_act_independently(self):
+
+        sector = self._sector(0, 0)
+        mid = SIZE * 0.5
+        sector["points"] = [(float(x), mid, 0.0) for x in range(0, SIZE + 1, 16)]
+        sectors.build_kdtree_for_sector(sector)
+        rng = random.Random(1)
+        hard = float(self.terrain["tree_hard_distance"])
+
+        wide_wall = {
+            "clearance_from_full_sector_walls": 200,
+            "clearance_from_track": 20,
+            "base_radius": 20,
+        }
+        self.assertEqual(compile._horizontal_extent(wide_wall, self.terrain), 200)
+        self.assertFalse(compile._clears_full_walls(200, mid, sector, 200))
+        self.assertTrue(compile._clears_full_walls(216, mid, sector, 200))
+        # Track keep-out is clearance_from_track plus tree_hard_distance.
+        self.assertTrue(
+            compile._track_blocks(mid, mid + 20 + hard, wide_wall, sector, self.terrain, rng)
+        )
+        self.assertFalse(
+            compile._track_blocks(
+                mid, mid + 20 + hard + 1, wide_wall, sector, self.terrain, rng
+            )
+        )
+
+        wide_track = {
+            "clearance_from_full_sector_walls": 20,
+            "clearance_from_track": 200,
+            "base_radius": 20,
+        }
+        self.assertEqual(compile._horizontal_extent(wide_track, self.terrain), 20)
+        self.assertTrue(compile._clears_full_walls(36, 36, sector, 20))
+        self.assertFalse(compile._clears_full_walls(35, 36, sector, 20))
+        self.assertTrue(
+            compile._track_blocks(mid, mid + 200 + hard, wide_track, sector, self.terrain, rng)
+        )
+        self.assertFalse(
+            compile._track_blocks(
+                mid, mid + 200 + hard + 1, wide_track, sector, self.terrain, rng
+            )
+        )
+
+        # Scatter: a large wall clearance does not push props off the track
+        # by that same amount, and a large track clearance does not push
+        # them off the wall by that same amount.
+        self.terrain["maximum_models_per_1kx1k"] = 400
+        self.terrain["density_edge_multiplier"] = 0
+        self.terrain["density_edge_width"] = 0
+        self.terrain["tree_fade_distance"] = 128
+
+        def scatter_with(wall, track):
+            sectors.Sectors.clear()
+            sectors.sector_lookup_grid.clear()
+            vmfpy.Entities.clear()
+            data = self._sector(0, 0)
+            data["points"] = [(float(x), mid, 0.0) for x in range(0, SIZE + 1, 16)]
+            sectors.build_kdtree_for_sector(data)
+            self._one_model(wall=wall, track=track, base=20)
+            self._flat_heights()
+            compile.scatter_placables()
+            return [prop["pos"][:2] for prop in self._props()]
+
+        wall_heavy = scatter_with(200, 20)
+        self.assertGreater(len(wall_heavy), 5)
+        wall_need = 200 + 16
+        track_need = 20 + hard
+        nearest_track = None
+        for x, y in wall_heavy:
+            self.assertGreaterEqual(x, wall_need)
+            self.assertGreaterEqual(y, wall_need)
+            self.assertGreaterEqual(SIZE - x, wall_need)
+            self.assertGreaterEqual(SIZE - y, wall_need)
+            dist = abs(y - mid)
+            self.assertGreater(dist, track_need)
+            nearest_track = dist if nearest_track is None else min(nearest_track, dist)
+        self.assertLess(nearest_track, wall_need)
+
+        track_heavy = scatter_with(20, 200)
+        self.assertGreater(len(track_heavy), 5)
+        wall_need = 20 + 16
+        track_need = 200 + hard
+        nearest_wall = None
+        for x, y in track_heavy:
+            dist_track = abs(y - mid)
+            self.assertGreater(dist_track, track_need)
+            edge = min(x, y, SIZE - x, SIZE - y)
+            self.assertGreaterEqual(edge, wall_need)
+            nearest_wall = edge if nearest_wall is None else min(nearest_wall, edge)
+        self.assertLess(nearest_wall, track_need)
