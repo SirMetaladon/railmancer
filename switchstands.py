@@ -24,10 +24,6 @@ def main():
     vmf_input_path = settings.get("switchstands_vmf_input")
     print(f"input: {vmf_input_path}")
 
-    # Starts a few stopwatches for showing time progression.
-    tools.stopwatch_click("total", "Start!")
-    tools.stopwatch_click("submodule", "Start!")
-
     # Initializes CFG parameters for use elsewhere
     cfg.initialize("railmancer/config.json")
 
@@ -46,8 +42,6 @@ def main():
 
     # Compile brush, entity, and brushentity data into a VMF text file and save.
     vmfpy.write_to_vmf("switchstands_output.vmf")
-
-    tools.stopwatch_click("total", "Railmancer Finished")
 
 
 if __name__ == "__main__":

@@ -434,7 +434,7 @@ def apply(map_name, output_dir=None, props=None, library=None):
     root = data_directory(output_dir)
     write_files(root, map_name, result)
     counts = result["counts"]
-    print(
+    tools.note(
         "ABS signalling: "
         f"{counts['blocks']} blocks, {counts['signals']} signals, "
         f"{counts['nodes']} nodes, {counts['paths']} paths."
@@ -443,7 +443,7 @@ def apply(map_name, output_dir=None, props=None, library=None):
     _place_signal_attempt_frogs()
     problems = validate(result)
     for problem in problems:
-        print(f"ABS signalling: {problem}")
+        tools.warning(f"ABS signalling: {problem}")
     return result
 
 
@@ -460,17 +460,19 @@ def _print_warnings(warnings):
         else:
             other.append(warning)
     for warning in other:
-        print(warning)
+        tools.warning(warning)
     if not fallback:
         return
-    print(
-        f"Dwarf fallbacks ({len(fallback)}): no clear mast or dwarf; "
-        "placed a dwarf on the engineer's right at the start distance."
-    )
+    items = []
     for warning in fallback:
         head, tail = warning.split(marker, 1)
         entrance = head.split("Interlocking entrance ", 1)[-1].rstrip(": ")
-        print(f"  entrance {entrance}, {tail}")
+        items.append(f"entrance {entrance}, {tail}")
+    tools.details(
+        f"Dwarf fallbacks ({len(fallback)}): no clear mast or dwarf; "
+        "placed a dwarf on the engineer's right at the start distance.",
+        items,
+    )
 
 
 def _visgroup_member_spans(text, visgroup_name):
@@ -3950,7 +3952,7 @@ def _place_signal_attempt_frogs():
         vmfpy.frog(origin, visgroup=vmfpy.VISGROUP_SIGNAL_ATTEMPTS)
         count += 1
     elapsed = time.perf_counter() - started
-    print(f"Signal Attempts: {count} frogs ({tools.display_time(elapsed)})")
+    tools.note(f"Signal Attempts: {count} frogs ({tools.display_time(elapsed)})")
     return count
 
 

@@ -429,7 +429,7 @@ On: those pairs share a lever throw. Off: every stand keeps its own lever, and p
 
 5 seconds.
 
-On a terminal, a stage updates its own timed line in place once it has been running this long, and a countable step shows `[done/total]` on that same line. A redirected log prints only the final timed line. 0 starts the live update immediately.
+On a terminal, the current step updates its own timed line in place once it has been running this long. A countable step shows `[done/total]` on that line. Nested steps keep their own indented lines. A redirected log prints only the final timed lines. 0 starts the live update immediately.
 
 `cfg.py` clamps it to a float from 0 to 3600. Default if missing: 5.
 
@@ -444,6 +444,16 @@ How often a terminal rewrites the live operation line after the first update. A 
 `cfg.py` clamps it to a float from 0.1 to 3600. Default if missing: 5.
 
 Up: fewer heartbeat lines. Down: more frequent proof that a long stage is still running. It does not change what the stage builds.
+
+### `console_log_save_final_lines_beside_output_vmf`
+
+true.
+
+When this is true, Railmancer writes the final console lines to a `.log` file beside the output VMF, using the same base name. Live in-place rewrites are not saved. The file is flushed as each final line is printed. A missing key stays on.
+
+Same flag reading as `build_sheds_enabled` (`cfg.py`). Off: the run still prints to the console and does not write that log.
+
+On: `railmancer_512.vmf` also leaves `railmancer_512.log` in the output folder. Off: no log file.
 
 ### `signal_system`
 

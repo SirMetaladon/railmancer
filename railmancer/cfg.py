@@ -24,8 +24,7 @@ def resolve_config_path(path):
 
 def _loud(title, detail):
 
-    line = "!" * 72
-    print(f"\n{line}\n{title}: {detail}\n{line}")
+    tools.warning(f"{title}: {detail}")
 
 
 def initialize(path: str):
@@ -109,7 +108,7 @@ def initialize(path: str):
     poll_distance = CFG["line_maximum_poll_point_distance"]
     worst_gap = 2 * poll_distance
     if (worst_gap / 2) * 1.5 > CFG["sector_corkscrew_track_clearance"]:
-        print(
+        tools.warning(
             "WARNING: sector_corkscrew_track_clearance "
             f"({CFG['sector_corkscrew_track_clearance']}) is below 1.5 * half the "
             "worst track-sample gap. line_maximum_poll_point_distance is "
@@ -172,6 +171,10 @@ def initialize(path: str):
     # every interval. 5 and 5 keep a long wait visible without flooding.
     take_float("console_log_progress_heartbeat_after_seconds", 5.0, 0.0, 3600)
     take_float("console_log_progress_heartbeat_interval_seconds", 5.0, 0.1, 3600)
+    # Final console lines saved beside the output VMF. Missing stays on.
+    CFG["console_log_save_final_lines_beside_output_vmf"] = _flag(
+        CFG.get("console_log_save_final_lines_beside_output_vmf", True), True
+    )
 
     # Milepost prop. The track manifest does not list it.
     model = CFG.get("milepost_model", "")
@@ -312,7 +315,7 @@ def initialize(path: str):
         CFG["noise_floor_ceiling_spillover_slope"] * CFG["noise_grid_node_spacing"]
     )
 
-    tools.stopwatch_click("submodule", "Config ready")
+    tools.configure_log()
 
     return CFG
 

@@ -69,7 +69,7 @@ def cap_open_ends(entities=None):
     """
 
     if not enabled():
-        print("open track ends: capping is off")
+        tools.note("open track ends: capping is off")
         return []
 
     if entities is None:
@@ -102,7 +102,7 @@ def cap_open_ends(entities=None):
             continue
         placed = _place_cap(end)
         if placed is None:
-            print(
+            tools.warning(
                 "open track end at "
                 f"{_fmt_pos(end['pos'])} heading {end['direction']} "
                 "has no matching end_ang piece"
@@ -113,7 +113,7 @@ def cap_open_ends(entities=None):
         capping(cap_index)
     capping.finish()
 
-    print(
+    tools.note(
         f"Capped {len(placements)} open track ends"
         + (f"; {skipped} already had a track end piece" if skipped else "")
         + "."
@@ -139,9 +139,9 @@ def _print_placements(placements):
             groups.append((key, []))
         groups[index[key]][1].append(placed)
     for (end_model, bumper_model, yaw), items in groups:
-        print(f"  {end_model} / {bumper_model}, yaw {yaw} ({len(items)}):")
+        tools.note(f"  {end_model} / {bumper_model}, yaw {yaw} ({len(items)}):")
         for placed in items:
-            print(
+            tools.note(
                 f"    {_fmt_pos(placed['end_pos'])} "
                 f"bumper {_fmt_pos(placed['bumper_pos'])}"
             )

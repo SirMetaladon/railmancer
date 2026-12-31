@@ -259,7 +259,7 @@ def encode_lines():
         _track_tree = None
         _track_points = []
         _track_owners = []
-        tools.stopwatch_click("submodule", "Lines encoded")
+        tools.result("no curves")
         return
 
     sampled_points = []
@@ -284,8 +284,6 @@ def encode_lines():
     encoding.finish()
 
     _rebuild_track_tree()
-
-    tools.stopwatch_click("submodule", "Lines encoded")
 
 
 def track_tree():
@@ -364,11 +362,9 @@ def get_terrain_points_from_sample(points_to_analyze):
     pts = np.array(points_to_analyze)  # shape (n, 3)
 
     if not hasattr(pts, "ndim") or pts.ndim != 2:
-        print(
-            "DEBUG: pts has wrong shape",
-            type(pts),
-            getattr(pts, "shape", None),
-            repr(pts)[:500],
+        tools.warning(
+            "DEBUG: pts has wrong shape "
+            f"{type(pts)} {getattr(pts, 'shape', None)}"
         )
 
     xy = pts[:, :2]  # (x, y)

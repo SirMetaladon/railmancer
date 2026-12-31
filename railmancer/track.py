@@ -71,7 +71,7 @@ def get_heading(raw_direction):
     elif raw_direction == "7lt":
         return (1, -4, 0)
     else:
-        print(raw_direction)
+        tools.warning(f"Unknown track direction {raw_direction}")
 
 
 def direction_to_angle(Direction) -> float:
@@ -95,7 +95,7 @@ def direction_to_angle(Direction) -> float:
         return 90 - 14 * Handedness
 
     else:
-        print(Direction)
+        tools.warning(f"Unknown track direction {Direction}")
         return 0
 
 
@@ -109,7 +109,9 @@ def determine_length(StartDirection, EndDirection, Radius):
     Length = round(Radius * math.pi * Degrees / 180, 2)
 
     if Length == 0:
-        print("Failed determine length?", StartDirection, EndDirection, Radius)
+        tools.warning(
+            f"Failed determine length? {StartDirection} {EndDirection} {Radius}"
+        )
 
     return Length
 
@@ -571,7 +573,7 @@ def process_file(model, announce=True):
     # is noise. The VMF import leaves announce on, so a model that is actually
     # in the map still reports itself.
     if announce:
-        print(f"No track-processing support for {model}")
+        tools.warning(f"No track-processing support for {model}")
 
     return []
 
@@ -605,7 +607,9 @@ def build_track_library(directory, extension):
 
                 model = model_path_from_file(root, file)
                 if model is None:
-                    print(f"Track library: skipped {file}; path has no models folder.")
+                    tools.warning(
+                        f"Track library: skipped {file}; path has no models folder."
+                    )
                     continue
 
                 track_data = process_file(model, announce=False)
@@ -622,26 +626,21 @@ def build_track_library(directory, extension):
 
     if track_model_library:
         library_source = f"scanned {directory} ({len(track_model_library)} pieces)"
-        tools.stopwatch_click("submodule", "Track library ready")
         return
 
-    line = "!" * 72
     if directory and os.path.isdir(directory):
         why = f"{directory} contained no track pieces."
     else:
         why = f"{directory} is missing."
-    print(f"\n{line}")
-    print(f"TRACK LIBRARY: {why}")
-    print(
+    tools.warning(f"TRACK LIBRARY: {why}")
+    tools.warning(
         "Using the built-in library (data/trakpak3_models.json) "
         "instead of scanning the folder."
     )
-    print(line)
     from railmancer.trakpak_manifest import install_manifest_library
 
     installed = install_manifest_library()
     library_source = f"built-in manifest ({installed} pieces)"
-    tools.stopwatch_click("submodule", "Track library ready")
 
 
 def _as_routes(track_objects):
@@ -936,13 +935,13 @@ def _as_track_length(distance):
     value = float(distance)
     nearest = int(round(value))
     if abs(value - nearest) > 1e-6:
-        print(distance)
+        tools.warning(str(distance))
         raise ValueError(f"track length {distance} is not a whole number")
     if nearest < 0:
-        print(nearest)
+        tools.warning(str(nearest))
         raise ValueError(f"track length {nearest} is negative")
     if nearest % 16 != 0:
-        print(nearest)
+        tools.warning(str(nearest))
         raise ValueError(f"track length {nearest} is not a multiple of 16")
     return nearest
 
@@ -1303,8 +1302,6 @@ def decompose_length_to_straights(target):
         random.shuffle(output)
         return output
 
-    print("processing", target)
-
     def create_new_card(current_state, new_piece, target):
         """Create a new state with the given piece added."""
         new_total = current_state[0] + new_piece
@@ -1313,7 +1310,7 @@ def decompose_length_to_straights(target):
         return (new_total, new_pieces), heuristic
 
     if target % 16 != 0:
-        print(f"Not divisible! length: {target}")
+        tools.warning(f"Not divisible! length: {target}")
         return []
 
     lengths = [
@@ -1340,7 +1337,7 @@ def decompose_length_to_straights(target):
     # search forever, because every piece overshoots and the queue never
     # empties. Stop before that, and never enqueue an overshoot.
     if target < lengths[0]:
-        print(f"Invalid decomposition length: {target}")
+        tools.warning(f"Invalid decomposition length: {target}")
         return []
 
     # Initialize the starting state
@@ -1366,7 +1363,7 @@ def decompose_length_to_straights(target):
         return cards[0][0][1]
 
     else:
-        print(f"Invalid decomposition length: {target}")
+        tools.warning(f"Invalid decomposition length: {target}")
         return []
 
 

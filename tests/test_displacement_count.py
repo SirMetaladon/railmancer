@@ -54,7 +54,6 @@ class DisplacementSkipTests(unittest.TestCase):
             for key in ("noise_grid_per_sector", "displacement_target_size")
         }
         self._ready = heightmap._surface_ready
-        self._clicks = dict(tools.last_click)
         sectors.Sectors.clear()
         sectors.sector_lookup_grid.clear()
         vmfpy.Brushes.clear()
@@ -66,8 +65,7 @@ class DisplacementSkipTests(unittest.TestCase):
 
         cfg.CFG.update(self._cfg)
         heightmap._surface_ready = self._ready
-        tools.last_click.clear()
-        tools.last_click.update(self._clicks)
+        tools.reset_log_state()
         sectors.Sectors.clear()
         sectors.sector_lookup_grid.clear()
         vmfpy.Brushes.clear()

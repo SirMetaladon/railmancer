@@ -138,7 +138,7 @@ def reprocess_raw_data(raw_ents, stand_levers=None):
         rebuilding(index)
     rebuilding.finish()
     if kept:
-        print(
+        tools.note(
             f"Kept {kept} turnout"
             f"{'' if kept == 1 else 's'} that already "
             f"{'has' if kept == 1 else 'have'} a stand."
@@ -296,11 +296,8 @@ def import_track(path):
         return [], []
 
     if not os.path.isfile(path):
-        line = "!" * 72
-        print(f"\n{line}")
-        print(f"INPUT VMF NOT FOUND: {path}")
-        print("The import was skipped. Fix vmf_input or RAILMANCER_VMF_INPUT.")
-        print(line)
+        tools.warning(f"INPUT VMF NOT FOUND: {path}")
+        tools.warning("The import was skipped. Fix vmf_input or RAILMANCER_VMF_INPUT.")
         reserved_lever_names.clear()
         vmfpy.clear_base_map()
         return [], []
@@ -310,12 +307,9 @@ def import_track(path):
         with open(path, "r", encoding="utf-8", newline="") as file:
             content = file.read()
     except OSError as exc:
-        line = "!" * 72
-        print(f"\n{line}")
-        print(f"COULD NOT READ INPUT VMF: {path}")
-        print(exc)
-        print("The import was skipped.")
-        print(line)
+        tools.warning(f"COULD NOT READ INPUT VMF: {path}")
+        tools.warning(str(exc))
+        tools.warning("The import was skipped.")
         reserved_lever_names.clear()
         vmfpy.clear_base_map()
         return [], []
@@ -361,7 +355,7 @@ def import_track(path):
             verts3 = []
 
             if not vertices:
-                print(brush)
+                tools.warning("Imported brush has no vertices")
 
             vertices = [(x, y, z + 35) for x, y, z in vertices]
             min_z = min(z for _, _, z in vertices)
@@ -390,7 +384,6 @@ def import_track(path):
     # already names a stand stays in the file, with that stand.
     vmfpy.set_base_map(content, consumed_spans, kept_spans=kept_spans)
 
-    print(f"Imported {path}, {len(raw_ents)} entities.")
-    tools.stopwatch_click("submodule", "Import complete")
+    tools.note(f"Imported {path}, {len(raw_ents)} entities.")
 
     reprocess_raw_data(raw_ents, stand_levers)
