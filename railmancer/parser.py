@@ -47,7 +47,11 @@ def add_entity_to_new_map(Entity, Data, keep=False):
         vmfpy.add_entity(Entity)
 
         switches.add_switch_stand(
-            Pos, Entity["ang"][1], Data[0]["StartDirection"], lever_id
+            Pos,
+            Entity["ang"][1],
+            Data[0]["StartDirection"],
+            lever_id,
+            Entity["mdl"],
         )
 
     # The prop is in the map, so each curve can name it. encode_lines
@@ -313,6 +317,16 @@ def import_track(path):
         reserved_lever_names.clear()
         vmfpy.clear_base_map()
         return [], []
+
+    # Kept stands stay in this text. Correct the model before spans are
+    # measured: left and right filenames are not the same length.
+    if switches.kept_stand_correction_enabled():
+        content, swaps = switches.correct_switch_stand_models(content)
+        if swaps:
+            tools.note(
+                f"Corrected {len(swaps)} kept switch stand "
+                f"model{'' if len(swaps) == 1 else 's'}."
+            )
 
     sections = vmfparse.split_vmf_text(content)
 

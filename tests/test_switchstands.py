@@ -200,7 +200,9 @@ class SwitchStandTests(unittest.TestCase):
         self.assertEqual(stand[2]["lever"], lever)
         self.assertEqual(stand[1]["visgroup"], vmfpy.VISGROUP_SWITCH_STANDS)
         self.assertEqual(gravel[1]["visgroup"], vmfpy.VISGROUP_SWITCH_STANDS)
-        self.assertIn("bethlehem_51a_right", stand[1]["mdl"])
+        # Right-hand siding: first candidate is the straight side, so left.
+        self.assertIn("bethlehem_51a_left", stand[1]["mdl"])
+        self.assertIn("bethlehem_51a_right", stand[2]["mdl"])
         self.assertIn("ballast_pile_switch", gravel[1]["mdl"])
 
         start = track.track_model_library[switch["mdl"]]["StartDirection"]

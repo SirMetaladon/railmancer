@@ -425,6 +425,32 @@ Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
 
 On: those pairs share a lever throw. Off: every stand keeps its own lever, and placement is unchanged either way.
 
+### `switch_stand_model_for_the_candidate_on_the_diverging_side`
+
+`models/trakpak3_us/switchstands/bethlehem_51a_right.mdl`
+
+The stand model used on the candidate that sits on the turnout's diverging side (`switches.py`). Collapse later keeps one of the two candidates. A wye, or any switch with no clear left or right hand, uses this model on both candidates.
+
+`cfg.py` replaces a missing, blank, or non-text value with this same path.
+
+### `switch_stand_model_for_the_candidate_on_the_straight_side`
+
+`models/trakpak3_us/switchstands/bethlehem_51a_left.mdl`
+
+The stand model used on the candidate that sits on the turnout's straight side (`switches.py`). The left-hand stand points toward the diverging rail from that side.
+
+`cfg.py` replaces a missing, blank, or non-text value with this same path.
+
+### `correct_kept_switch_stand_model_hand_to_match_the_side_of_the_turnout`
+
+true.
+
+When this is true, regenerating a map swaps only the model of a kept `tp3_switch_lever_anim` whose hand does not match the side of its turnout (`parser.import_track`, `switches.correct_switch_stand_models`). The stand is matched by lever name. Position, angles, name, and every other key stay. `standmodels.py` applies the same correction to a finished VMF and writes a new file.
+
+Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
+
+On: a kept stand on the diverging side uses the right-hand model, and a kept stand on the straight side uses the left-hand model. Off: a kept stand stays exactly as it was written.
+
 ### `console_log_progress_heartbeat_after_seconds`
 
 5 seconds.

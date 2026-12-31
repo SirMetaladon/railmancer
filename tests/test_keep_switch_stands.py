@@ -3,8 +3,9 @@
 A stand is matched to a turnout by lever name: the switch ``lever`` and
 the stand ``targetname``. The kept switch and stand stay as they were,
 including a ``_dv`` model, ``linked_stand``, and a hand-placed origin.
-Only a turnout with no stand of that name is rebuilt, with a new stand.
-A newly assigned lever does not reuse a kept name.
+When the kept-stand correction is on, only a wrong-hand stand model is
+swapped. Only a turnout with no stand of that name is rebuilt, with a new
+stand. A newly assigned lever does not reuse a kept name.
 """
 
 import os
@@ -32,6 +33,7 @@ SWITCH_MN = (
 SWITCH_DV = SWITCH_MN[: -len("_mn.mdl")] + "_dv.mdl"
 STRAIGHT = "models/trakpak3_rsg/straights/s4096_0fw_0pg_+4096x00000x0000.mdl"
 STAND = "models/trakpak3_us/switchstands/bethlehem_51a_right.mdl"
+STAND_LEFT = "models/trakpak3_us/switchstands/bethlehem_51a_left.mdl"
 GRAVEL = "models/trakpak3_common/ballast/ballast_pile_switch.mdl"
 
 
@@ -158,7 +160,8 @@ class KeepSwitchStandTests(unittest.TestCase):
         self.assertEqual(stand["origin"], "10.5 -20.25 174.5")
         self.assertEqual(stand["angles"], "0 12 0")
         self.assertEqual(stand["linked_stand"], "other")
-        self.assertEqual(stand["model"], STAND)
+        # Hand-placed on the straight side of this left-hand siding.
+        self.assertEqual(stand["model"], STAND_LEFT)
 
         self.assertEqual(gravel[0]["id"], "12")
         self.assertEqual(gravel[0]["origin"], "8 -4 192")
