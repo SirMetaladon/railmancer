@@ -203,6 +203,15 @@ def initialize(path: str):
         CFG.get("link_switch_stands_of_directly_connected_diverging_legs", True),
         True,
     )
+    CFG["correct_kept_switch_stand_model_hand_to_match_the_side_of_the_turnout"] = (
+        _flag(
+            CFG.get(
+                "correct_kept_switch_stand_model_hand_to_match_the_side_of_the_turnout",
+                True,
+            ),
+            True,
+        )
+    )
     # Each placed track piece adds its world-box corners, and a point in
     # every sector column that box overlaps, to the sector fit. False
     # leaves the fit on the sampled centerline only.

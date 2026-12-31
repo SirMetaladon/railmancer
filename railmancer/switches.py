@@ -12,6 +12,7 @@ Extended models, where both legs are the same length, are ignored.
 
 import json
 import os
+import re
 
 import numpy as np
 
@@ -563,7 +564,150 @@ def _place_layout(
             )
 
 
-def add_switch_stand(position, yaw, start_direction, lever_id):
+# Right-hand stand on the diverging side, left-hand stand on the straight side.
+_STAND_RIGHT = "models/trakpak3_us/switchstands/bethlehem_51a_right.mdl"
+_STAND_LEFT = "models/trakpak3_us/switchstands/bethlehem_51a_left.mdl"
+_KEPT_STAND_CORRECTION_KEY = (
+    "correct_kept_switch_stand_model_hand_to_match_the_side_of_the_turnout"
+)
+_MODEL_KEY = re.compile(r'("model"\s+")([^"]*)(")')
+
+
+def kept_stand_correction_enabled():
+
+    if not cfg.CFG:
+        return True
+    return cfg._flag(cfg.CFG.get(_KEPT_STAND_CORRECTION_KEY, True), True)
+
+
+def turnout_hand(model):
+    """'left' or 'right' when the switch filename names one diverging side."""
+
+    path = str(model or "").replace("\\", "/").lower()
+    if "/switches/wyes/" in path:
+        return None
+    tokens = path.rsplit("/", 1)[-1].replace(".mdl", "").split("_")
+    if "left" in tokens and "right" not in tokens:
+        return "left"
+    if "right" in tokens and "left" not in tokens:
+        return "right"
+    return None
+
+
+def stand_candidate_models(model):
+    """Models for the two collapse candidates, local -Y then local +Y.
+
+    A left-hand turnout diverges toward -Y, a right-hand turnout toward +Y.
+    The diverging side uses the right-hand stand. The straight side uses the
+    left-hand stand. No clear hand keeps the right-hand stand on both.
+    """
+
+    hand = turnout_hand(model)
+    if hand == "left":
+        return _STAND_RIGHT, _STAND_LEFT
+    if hand == "right":
+        return _STAND_LEFT, _STAND_RIGHT
+    return _STAND_RIGHT, _STAND_RIGHT
+
+
+def _xyz(text):
+
+    parts = str(text or "").split()
+    if len(parts) < 3:
+        return None
+    try:
+        return (float(parts[0]), float(parts[1]), float(parts[2]))
+    except ValueError:
+        return None
+
+
+def correct_switch_stand_models(text):
+    """Set each kept stand to the candidate model for the side it sits on.
+
+    Match by lever name. Only the model value changes. A wye, or a stand
+    with no matching turnout, is left alone. Returns ``(new_text, swaps)``.
+    """
+
+    from railmancer import vmfparse
+
+    if not text:
+        return text, []
+
+    switches_by_lever = {}
+    stands = []
+    for block in vmfparse.parse_blocks(text):
+        if block.name != "entity" or block.close_brace < 0:
+            continue
+        start = vmfparse.line_start(text, block.start)
+        end = block.close_brace + 1
+        keys = vmfparse.read_keys(text[start:end])
+        model = keys.get("model") or ""
+        if keys.get("classname") == "tp3_switch_lever_anim":
+            stands.append((start, end, keys))
+            continue
+        lever = keys.get("lever")
+        if "switches" not in model.replace("\\", "/") or not lever:
+            continue
+        if str(lever) in switches_by_lever:
+            continue
+        origin = _xyz(keys.get("origin"))
+        angles = _xyz(keys.get("angles"))
+        data = track.process_file(model, announce=False) if origin and angles else None
+        if not data:
+            continue
+        switches_by_lever[str(lever)] = {
+            "model": model,
+            "origin": origin,
+            "yaw": float(angles[1]),
+            "start": data[0]["StartDirection"],
+        }
+
+    swaps = []
+    pieces = []
+    cursor = 0
+    for start, end, keys in stands:
+        switch = switches_by_lever.get(str(keys.get("targetname") or ""))
+        stand_pos = _xyz(keys.get("origin"))
+        if switch is None or stand_pos is None or turnout_hand(switch["model"]) is None:
+            continue
+        angle = switch["yaw"] + track.direction_to_angle(switch["start"])
+        local = tools.rot3(
+            np.asarray(stand_pos, dtype=float) - np.asarray(switch["origin"], dtype=float),
+            -angle,
+        )
+        if abs(float(local[1])) < 1e-6:
+            continue
+        models = stand_candidate_models(switch["model"])
+        wanted = models[0] if float(local[1]) < 0 else models[1]
+        current = keys.get("model") or ""
+        if current == wanted:
+            continue
+        body, count = _MODEL_KEY.subn(
+            lambda match: match.group(1) + wanted + match.group(3),
+            text[start:end],
+            count=1,
+        )
+        if count != 1:
+            continue
+        pieces.append(text[cursor:start])
+        pieces.append(body)
+        cursor = end
+        swaps.append(
+            {
+                "lever": str(keys.get("targetname")),
+                "origin": keys.get("origin"),
+                "old": current,
+                "new": wanted,
+            }
+        )
+
+    if not swaps:
+        return text, []
+    pieces.append(text[cursor:])
+    return "".join(pieces), swaps
+
+
+def add_switch_stand(position, yaw, start_direction, lever_id, model=None):
 
     # Two-option stand and gravel. Collapse keeps the side farther from the rails.
     # Same offsets the importer has always used, including siding and hammer switches.
@@ -580,15 +724,17 @@ def add_switch_stand(position, yaw, start_direction, lever_id):
     GravelPos1 = np.add(position, tools.rot3(np.array([-110, 0, 0]), StandAngle))
     GravelPos2 = np.add(position, tools.rot3(np.array([-110, 0, 0]), StandAngle))
     # models/trakpak3_us/switchstands/bethlehem_51a_right.mdl
+    # models/trakpak3_us/switchstands/bethlehem_51a_left.mdl
     # models/trakpak3_us/switchstands/racor_112e_right.mdl
     # models/trakpak3_common/ballast/ballast_pile_switch.mdl
+    StandMdl1, StandMdl2 = stand_candidate_models(model)
 
     vmfpy.add_entity(
         [
             ["collapse", StandPos1, StandPos2],
             {
                 "pos": StandPos1,
-                "mdl": "models/trakpak3_us/switchstands/bethlehem_51a_right.mdl",
+                "mdl": StandMdl1,
                 "ang": (0, StandAngle, 0),
                 "lever": lever_id,
                 "classname": "tp3_switch_lever_anim",
@@ -596,7 +742,7 @@ def add_switch_stand(position, yaw, start_direction, lever_id):
             },
             {
                 "pos": StandPos2,
-                "mdl": "models/trakpak3_us/switchstands/bethlehem_51a_right.mdl",
+                "mdl": StandMdl2,
                 "ang": (0, 180 + StandAngle, 0),
                 "lever": lever_id,
                 "classname": "tp3_switch_lever_anim",
@@ -676,7 +822,9 @@ def _mark_switches(
             lines.SOURCE_TRACKHAMMER,
             owner=id(switch_ent),
         )
-        add_switch_stand(position, yaw, spec["StartDirection"], lever_id)
+        add_switch_stand(
+            position, yaw, spec["StartDirection"], lever_id, spec["mn"]
+        )
         mark(switch["track"], origin_s)
         mark(switch["track"], main_s)
         mark(switch["div_track"], div_s)

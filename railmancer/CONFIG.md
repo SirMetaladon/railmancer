@@ -425,6 +425,12 @@ Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
 
 On: those pairs share a lever throw. Off: every stand keeps its own lever, and placement is unchanged either way.
 
+### `correct_kept_switch_stand_model_hand_to_match_the_side_of_the_turnout`
+
+true.
+
+When this is true, regenerating a map sets a kept stand to the same left or right model a new stand on that side would get (`switches.correct_switch_stand_models`). Only the model changes. A missing key stays on. Off: a kept stand stays exactly as it was written.
+
 ### `console_log_progress_heartbeat_after_seconds`
 
 5 seconds.
