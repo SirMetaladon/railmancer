@@ -65,7 +65,7 @@ Standalone: `switchstands.py`, `signals.py`, `mileposts.py`, `check_track_vmf.py
 
 Keep the change as small as the task. Do not refactor unrelated code. On an investigation, stop and report in the PR instead of exploring.
 
-No multi-seed sweeps. No full-map pipeline runs unless Metaladon asks. For a quick look at output, use the small cutout map Metaladon uploads for that run. It is not stored in the repo. `python3 check_wall_clearance.py path/to/cutout.vmf` fits and links that file and does not lay a mainline.
+No multi-seed sweeps. No full-map pipeline runs unless Metaladon asks. For a quick look at output, use the small cutout map Metaladon uploads for that run. It is not stored in the repo. `python3 check_wall_clearance.py path/to/cutout.vmf` inserts ground hints, fits and links that file, and does not lay a mainline.
 
 Never commit a private VMF. That includes cutouts, uploads, generated maps, and anything under `vmf inputs/`. Never commit TrakPak3 reference Lua files.
 

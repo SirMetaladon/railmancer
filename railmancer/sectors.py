@@ -743,6 +743,351 @@ def report_wall_clearance(curves=None):
     return stats
 
 
+# Sky-wall brushes are 16 units thick, on the inside of the sector edge.
+# Same thickness compile.py uses when it writes those brushes.
+_WALL_BRUSH_THICKNESS = 16
+_LOADING_GAUGE_SWITCH = (
+    "stop_compile_when_sector_wall_brush_intersects_track_loading_gauge"
+)
+_LOADING_GAUGE_HEIGHT = "loading_gauge_height_above_the_rail_for_sector_wall_brushes"
+
+
+def loading_gauge_envelope():
+
+    # Lateral half-width is the same distance the fitter uses to keep a
+    # rail off a sector edge. Depth below the rail is the floor margin.
+    # Height above the rail is the loading-gauge headroom.
+    return {
+        "half_width": float(cfg.get("sector_minimum_track_to_edge_distance")),
+        "depth": float(cfg.get("sector_minimum_track_depth")),
+        "height": float(cfg.get(_LOADING_GAUGE_HEIGHT)),
+    }
+
+
+def _wall_brush_box(sector, slot, z0, z1):
+
+    # Matches vmfpy.wall: 16 units on the inside of this sector's edge,
+    # spanning the sector, from z0 to z1.
+    size = cfg.get("sector_real_size")
+    x0 = sector["x"] * size
+    y0 = sector["y"] * size
+    thick = _WALL_BRUSH_THICKNESS
+    if slot == 0:
+        xmin, xmax, ymin, ymax = x0, x0 + size, y0 + size - thick, y0 + size
+    elif slot == 1:
+        xmin, xmax, ymin, ymax = x0 + size - thick, x0 + size, y0, y0 + size
+    elif slot == 2:
+        xmin, xmax, ymin, ymax = x0, x0 + size, y0, y0 + thick
+    else:
+        xmin, xmax, ymin, ymax = x0, x0 + thick, y0, y0 + size
+    return (xmin, xmax, ymin, ymax, min(z0, z1), max(z0, z1))
+
+
+def sector_wall_brushes():
+
+    # Same full and partial walls compile.create_scenery_block writes.
+    # An unlinked side is a full wall from this sector's floor to its
+    # ceiling. A linked side gets a lower partial wall when the neighbor
+    # floor is higher, and an upper partial wall when the neighbor
+    # ceiling is lower. A fully open link writes no wall.
+    walls = []
+    for sector in Sectors.values():
+        real_floor = sector["floor"] * 16
+        real_ceiling = sector["ceiling"] * 16
+        for slot in range(4):
+            other_id = neighbor_id(sector, slot)
+            other = Sectors.get(other_id) if other_id else None
+            if other is None:
+                walls.append(
+                    {
+                        "sector": sector,
+                        "other": None,
+                        "slot": slot,
+                        "kind": "full",
+                        "box": _wall_brush_box(
+                            sector, slot, real_floor, real_ceiling
+                        ),
+                    }
+                )
+                continue
+            nearby_floor = other["floor"] * 16
+            nearby_ceiling = other["ceiling"] * 16
+            if nearby_floor > real_floor:
+                walls.append(
+                    {
+                        "sector": sector,
+                        "other": other,
+                        "slot": slot,
+                        "kind": "partial",
+                        "box": _wall_brush_box(
+                            sector, slot, real_floor, nearby_floor
+                        ),
+                    }
+                )
+            if nearby_ceiling < real_ceiling:
+                walls.append(
+                    {
+                        "sector": sector,
+                        "other": other,
+                        "slot": slot,
+                        "kind": "partial",
+                        "box": _wall_brush_box(
+                            sector, slot, nearby_ceiling, real_ceiling
+                        ),
+                    }
+                )
+    return walls
+
+
+def _segment_hits_box(start, end, box):
+
+    # Slab test. A degenerate segment is a point-in-box test.
+    xmin, xmax, ymin, ymax, zmin, zmax = box
+    dx = end[0] - start[0]
+    dy = end[1] - start[1]
+    dz = end[2] - start[2]
+    t0 = 0.0
+    t1 = 1.0
+    for origin, delta, lo, hi in (
+        (start[0], dx, xmin, xmax),
+        (start[1], dy, ymin, ymax),
+        (start[2], dz, zmin, zmax),
+    ):
+        if abs(delta) < 1e-12:
+            if origin < lo or origin > hi:
+                return False, None
+            continue
+        inv = 1.0 / delta
+        enter = (lo - origin) * inv
+        leave = (hi - origin) * inv
+        if enter > leave:
+            enter, leave = leave, enter
+        if enter > t0:
+            t0 = enter
+        if leave < t1:
+            t1 = leave
+        if t0 > t1:
+            return False, None
+    hit_t = t0
+    point = (
+        start[0] + dx * hit_t,
+        start[1] + dy * hit_t,
+        start[2] + dz * hit_t,
+    )
+    return True, point
+
+
+def _expand_wall_for_gauge(box, envelope):
+
+    # Axis-aligned envelope, same X/Y expansion the sector fitter uses.
+    # A rail hits the wall when the centerline hits this expanded box:
+    # XY grown by the half-width, Z grown down by the headroom and up
+    # by the floor depth.
+    half = envelope["half_width"]
+    depth = envelope["depth"]
+    height = envelope["height"]
+    xmin, xmax, ymin, ymax, zmin, zmax = box
+    return (
+        xmin - half,
+        xmax + half,
+        ymin - half,
+        ymax + half,
+        zmin - height,
+        zmax + depth,
+    )
+
+
+def _sector_span_text(sector):
+
+    if sector is None:
+        return "none"
+    return (
+        f"{sector['id']} floor {sector['floor'] * 16} "
+        f"ceiling {sector['ceiling'] * 16}"
+    )
+
+
+def _loading_gauge_cause(wall, point, envelope):
+
+    sector = wall["sector"]
+    other = wall["other"]
+    rail_z = point[2]
+    gauge_top = rail_z + envelope["height"]
+    gauge_bottom = rail_z - envelope["depth"]
+    if other is None:
+        dx, dy = _SLOT_NUDGE[wall["slot"]]
+        column = sector_lookup_grid.get(
+            f"{sector['x'] + dx}x{sector['y'] + dy}", False
+        )
+        neighbor = None
+        if column:
+            containing = []
+            for other_id in column:
+                candidate = Sectors[other_id]
+                if (
+                    candidate["floor"] * 16 < rail_z
+                    and candidate["ceiling"] * 16 > rail_z
+                ):
+                    containing.append(candidate)
+            pool = containing or [Sectors[other_id] for other_id in column]
+            neighbor = min(
+                pool,
+                key=lambda candidate: abs(candidate["floor"] - sector["floor"]),
+            )
+        if neighbor is not None:
+            floor_gap = abs(sector["floor"] - neighbor["floor"]) * 16
+            deep = (
+                neighbor
+                if neighbor["floor"] < sector["floor"]
+                else sector
+                if sector["floor"] < neighbor["floor"]
+                else None
+            )
+            if (
+                deep is not None
+                and floor_gap > cfg.get("sector_connection_maximum_cliff")
+            ):
+                return (
+                    "a ground hint merged sectors so a deep sector's "
+                    "ceiling swallowed the track height, and the floor "
+                    f"gap {floor_gap:.0f} is past "
+                    "sector_connection_maximum_cliff so the sides stayed "
+                    "a full wall",
+                    "move or hide that ground hint",
+                    neighbor,
+                )
+            return (
+                "a full wall on an unlinked side cuts the loading gauge",
+                "link the sectors, or move the track so the gauge clears the wall",
+                neighbor,
+            )
+        return (
+            "a full wall on an unlinked side cuts the loading gauge",
+            "link the sectors, or move the track so the gauge clears the wall",
+            None,
+        )
+
+    hole_bottom = max(sector["floor"], other["floor"]) * 16
+    hole_top = min(sector["ceiling"], other["ceiling"]) * 16
+    if gauge_top > hole_top + 1e-6:
+        cause = (
+            "the partial-wall hole is too low for the loading gauge "
+            f"(hole top {hole_top:.0f}, gauge top {gauge_top:.0f})"
+        )
+    elif gauge_bottom < hole_bottom - 1e-6:
+        cause = (
+            "the partial-wall hole is too high for the loading gauge "
+            f"(hole bottom {hole_bottom:.0f}, gauge bottom {gauge_bottom:.0f})"
+        )
+    else:
+        cause = "the loading gauge clips a partial wall beside the hole"
+    floor_gap = abs(sector["floor"] - other["floor"]) * 16
+    if floor_gap > cfg.get("sector_connection_maximum_cliff"):
+        cause += (
+            "; a ground hint may have merged sectors so a deep sector's "
+            "ceiling swallowed the track height"
+        )
+        fix = "move or hide that ground hint"
+    else:
+        fix = (
+            "raise the lower ceiling, drop the higher floor, or move the "
+            "track so the gauge fits the hole"
+        )
+    return cause, fix, other
+
+
+def loading_gauge_wall_hits(curves=None):
+
+    # Each track piece is a sampled polyline. The envelope is swept along
+    # every segment and tested against the actual full and partial wall
+    # brushes. A hole that still fits the gauge is not a hit.
+    if curves is None:
+        curves, _sources = track_sample_curves()
+    envelope = loading_gauge_envelope()
+    walls = sector_wall_brushes()
+    hits = []
+    seen = set()
+    checking = tools.progress(
+        "Checking gauge", sum(max(len(curve) - 1, 1) for curve in curves) or 0
+    )
+    checked = 0
+    for curve in curves:
+        if len(curve) == 1:
+            segments = [(curve[0], curve[0])]
+        else:
+            segments = list(zip(curve, curve[1:]))
+        for start, end in segments:
+            checked += 1
+            checking(checked)
+            start = (float(start[0]), float(start[1]), float(start[2]))
+            end = (float(end[0]), float(end[1]), float(end[2]))
+            for wall in walls:
+                expanded = _expand_wall_for_gauge(wall["box"], envelope)
+                hit, point = _segment_hits_box(start, end, expanded)
+                if not hit:
+                    continue
+                cause, fix, other = _loading_gauge_cause(wall, point, envelope)
+                other_id = other["id"] if other is not None else None
+                pair = tuple(sorted(id_ for id_ in (wall["sector"]["id"], other_id) if id_))
+                key = (
+                    int(round(point[0])),
+                    int(round(point[1])),
+                    int(round(point[2])),
+                    pair,
+                    wall["kind"],
+                )
+                if key in seen:
+                    continue
+                seen.add(key)
+                hits.append(
+                    {
+                        "point": point,
+                        "sector": wall["sector"],
+                        "other": other if other is not None else wall["other"],
+                        "kind": wall["kind"],
+                        "cause": cause,
+                        "fix": fix,
+                    }
+                )
+    checking.finish()
+    hits.sort(key=lambda item: (item["point"][0], item["point"][1], item["point"][2]))
+    return hits
+
+
+def _format_loading_gauge_hit(hit):
+
+    point = tools.format_vector(hit["point"])
+    left = _sector_span_text(hit["sector"])
+    right = _sector_span_text(hit["other"])
+    return (
+        f"{point}  {left}  {right}  {hit['kind']} wall  "
+        f"{hit['cause']}. Fix: {hit['fix']}."
+    )
+
+
+def stop_if_wall_cuts_loading_gauge(curves=None):
+
+    # Near misses that do not intersect the envelope stay with
+    # report_wall_clearance. This stop is only a brush that cuts the gauge.
+    if not cfg.get(_LOADING_GAUGE_SWITCH):
+        tools.result("off")
+        return []
+    hits = loading_gauge_wall_hits(curves)
+    if not hits:
+        tools.result("clear")
+        return []
+    tools.warning(
+        "A sector wall brush cuts the track loading gauge. "
+        "Compile stopped before the VMF write.",
+        (),
+    )
+    tools.details(
+        f"Loading gauge blocked ({len(hits)}):",
+        [_format_loading_gauge_hit(hit) for hit in hits],
+    )
+    raise SystemExit(1)
+
+
 def get_expanded_points(startpoints, offset):
     expanded_points = []
 

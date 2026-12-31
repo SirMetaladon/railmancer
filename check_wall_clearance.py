@@ -8,6 +8,11 @@ of the totals, and the count is printed. Samples in no sector are counted
 on their own, not as a clearance of 0. This checker does not lay
 trackhammer track, so every curve it samples is handmade.
 
+Ground hints in the groundhints visgroup are inserted before the fit,
+the same way the map run does, so a hint that merges sectors is visible
+here. After the clearance report, the same loading-gauge wall check as
+the map run stops the checker when a wall brush cuts the gauge.
+
 Usage:
     python3 check_wall_clearance.py path/to/map.vmf
 """
@@ -33,11 +38,24 @@ def main(argv):
 
     parser.import_track(argv[1])
     lines.encode_lines()
-    sectors.build_fit()
-    sectors.fill_scenery()
-    sectors.link()
-    sectors.drop_unlinked_scenery()
-    sectors.report_wall_clearance()
+    # The map run inserts staged ground hints before the sector fit.
+    # Leaving them out hid hint-merged sectors from this checker.
+    with tools.stage("Inserting staged points"):
+        lines.insert_staged_points()
+    with tools.stage("Fitting sectors"):
+        sectors.build_fit()
+    with tools.stage("Filling scenery sectors"):
+        sectors.fill_scenery()
+    with tools.stage("Linking sectors"):
+        sectors.link()
+        sectors.drop_unlinked_scenery()
+    with tools.stage("Measuring wall clearance"):
+        sectors.report_wall_clearance()
+    with tools.stage("Checking the loading gauge"):
+        try:
+            sectors.stop_if_wall_cuts_loading_gauge()
+        except SystemExit:
+            return 1
     return 0
 
 

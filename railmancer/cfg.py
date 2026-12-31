@@ -62,6 +62,13 @@ def initialize(path: str):
         ["sector_minimum_height", 1824, 0, CFG["max_mapsize"]],
         ["sector_maximum_height", 4000, 0, CFG["max_mapsize"]],
         ["sector_minimum_track_depth", 128, 0, CFG["max_mapsize"]],
+        # Headroom of the loading-gauge box checked against sector wall brushes.
+        [
+            "loading_gauge_height_above_the_rail_for_sector_wall_brushes",
+            200,
+            0,
+            CFG["max_mapsize"],
+        ],
         ["sector_corkscrew_track_clearance", 250, 0, CFG["max_mapsize"]],
         ["sector_corkscrew_prefer_height", 0, 0, 1],
         # Real-unit floor gap past which two sectors do not share a wall.
@@ -209,6 +216,15 @@ def initialize(path: str):
     CFG["sector_fit_include_each_track_piece_bounding_box_eight_corners"] = _flag(
         CFG.get(
             "sector_fit_include_each_track_piece_bounding_box_eight_corners", True
+        ),
+        True,
+    )
+    # After sectors are linked, a wall brush that cuts the loading gauge
+    # stops the compile. False leaves that cut to the wall-clearance report.
+    CFG["stop_compile_when_sector_wall_brush_intersects_track_loading_gauge"] = _flag(
+        CFG.get(
+            "stop_compile_when_sector_wall_brush_intersects_track_loading_gauge",
+            True,
         ),
         True,
     )

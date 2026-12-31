@@ -155,6 +155,28 @@ No clamp in `cfg.py`. A missing key is an error on the fitter, not a default.
 
 Up: a rail further from the boundary still pulls in the next column, so more empty columns appear beside the track. Down: only a rail very close to the boundary pulls the next column, and the rail can sit closer to an outer wall. This does not move the rail. The wall-clearance report is separate.
 
+### `loading_gauge_height_above_the_rail_for_sector_wall_brushes`
+
+200 Hammer units.
+
+Headroom of the loading-gauge box checked against sector wall brushes after sectors are linked (`sectors.py`). The rest of that box reuses values already in this file: the box reaches `sector_minimum_track_to_edge_distance` from the rail in both X and Y, the same axis-aligned expansion the sector fitter uses, and `sector_minimum_track_depth` below the rail, the same floor margin that keeps a sector under the track. This key is only the missing height above the rail.
+
+The check sweeps that box along each sampled track piece and tests it against the actual wall brushes compile would write: a 16-unit-thick full wall on every unlinked side, and the lower and upper partial walls on a linked side whose neighbor floor or ceiling does not match. A partial-wall hole that still fits the box is not a hit. A brush that intersects the box stops the compile before the VMF is written, unless `stop_compile_when_sector_wall_brush_intersects_track_loading_gauge` is false. Distances that do not intersect stay with the wall-clearance report.
+
+`cfg.py` clamps the new height key with the other sector integers. Default if missing: 200.
+
+Up: a taller train box, so a lower partial-wall ceiling is more likely to stop the compile. Down: less headroom, and a shorter hole can still pass. 0 checks only the rail plane and the floor depth.
+
+### `stop_compile_when_sector_wall_brush_intersects_track_loading_gauge`
+
+true.
+
+When this is true, a sector wall brush that intersects the loading-gauge box stops the run before the VMF is written and prints one error list: the blocking `(x y z)`, both sectors with their floors and ceilings, the likely cause, and a suggested fix. When this is false that stage prints `off` and the compile continues. Near misses stay with the wall-clearance report either way.
+
+Same flag reading as `build_sheds_enabled` (`cfg.py`). A missing key stays on.
+
+On: a wall that would not let a train pass stops the compile. Off: the cut is left for the wall-clearance report and for Hammer.
+
 ### `sector_fit_include_each_track_piece_bounding_box_eight_corners`
 
 true.
