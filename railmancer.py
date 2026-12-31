@@ -39,8 +39,8 @@ def main():
     trackpack_directory = settings.get("track_library")
     vmf_input_path = settings.get("vmf_input")
     output_dir = settings.get("vmf_output_dir")
-    print(f"input: {vmf_input_path})
-    print(f"output dir: {output_dir})
+    print(f"input: {vmf_input_path}")
+    print(f"output dir: {output_dir}")
 
     # Starts a few stopwatches for showing time progression.
     tools.stopwatch_click("total", "Start!")
