@@ -647,6 +647,12 @@ def _run_pipeline(trackpack_directory, vmf_input_path, output_vmf, output_path):
     with tools.stage("Measuring wall clearance"):
         sectors.report_wall_clearance()
 
+    # Needs linked sectors, so full and partial wall brushes are known, and
+    # the track sample. A wall that cuts the loading gauge stops the run
+    # before the VMF is written. Off when the matching config switch is false.
+    with tools.stage("Checking the loading gauge"):
+        sectors.stop_if_wall_cuts_loading_gauge()
+
     # Needs sectors and the track sample. Leaves a point tree on each sector. The carve uses it.
     # Takes points and puts them in buckets for sector processing.
     with tools.stage("Assigning points to sectors"):

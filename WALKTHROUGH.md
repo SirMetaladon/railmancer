@@ -104,7 +104,7 @@ Skipping the track library, the hammer prepare step, encoding lines, or fitting 
 - `signals.py` — read an existing VMF and write a blank VMF of the signals only. `python3 signals.py` prompts for the input path and the compiled map name. Track hidden in Hammer is read. The input file is not modified.
 - `mileposts.py` — read an existing VMF and write a blank VMF of the finished mileposts only. `python3 mileposts.py` prompts for the input path. The input needs a `milepost path` visgroup. Track hidden in Hammer is read. The input file is not modified. An input that already has mileposts still gets a new blank set; those existing posts stay in the input and are not copied.
 - `check_track_vmf.py path/to/map.vmf` — every track end should meet another end. Use it after a hand edit or a consolidate.
-- `check_wall_clearance.py path/to/map.vmf` — fit and link that file and print centerline distance to the nearest wall. It does not lay a mainline.
+- `check_wall_clearance.py path/to/map.vmf` — insert ground hints, fit and link that file, print centerline distance to the nearest wall, and run the same loading-gauge wall check as the map run. It does not lay a mainline.
 - `tools/render_terrain.py` — pictures of a finished VMF's ground. Use it to look at a map without opening Hammer. `python3 tools/render_terrain.py map.vmf --out renders/`
 - `tools/scan_trakpak3.py` — refresh or check `data/trakpak3_models.json`. `--refresh` reads filenames from GitHub. `--local PATH` scans a folder. `--check` prints the current manifest. See `tools/README.md`.
 - `tools/consolidate_vmf_straights.py` — the same straight merge on a VMF that is not this run. `python3 tools/consolidate_vmf_straights.py map.vmf --smooth-grade -o map_merged.vmf`

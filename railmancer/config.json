@@ -12,6 +12,8 @@
   "sector_connection_maximum_cliff": 2000,
   "sector_minimum_track_to_edge_distance": 700,
   "sector_fit_include_each_track_piece_bounding_box_eight_corners": true,
+  "loading_gauge_height_above_the_rail_for_sector_wall_brushes": 200,
+  "stop_compile_when_sector_wall_brush_intersects_track_loading_gauge": true,
   "sector_scenery_manhattan": 1,
   "sector_scenery_neighbors": 3,
   "noise_floor_ceiling_spillover_slope": 2,
