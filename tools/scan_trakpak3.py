@@ -52,8 +52,7 @@ SWITCH_FOLDERS = (
     "doublejunctions",
 )
 
-# Pieces named by tests/test_hand_fixed_route.py on the parallel-track
-# branch. That file is not on this branch, so the list is copied here.
+# Pieces from the hand-fixed 2-left, 0-right route.
 HAND_FIXED_ROUTE = [
     "models/trakpak3_rsg/straights/s2048_0fw_312pg_+2048x00000x+064up.mdl",
     "models/trakpak3_rsg/arcs/r8192/a0fw_4lt_left_311pg_+5920x-2400x+204up.mdl",

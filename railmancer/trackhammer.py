@@ -11,7 +11,6 @@ logLength: float = 0
 
 # Height mode: one absolute rail height per horizontal cell. No lists.
 HeightTable: dict = {}
-_border_override = None
 
 
 def _fresh_stats():
@@ -137,11 +136,10 @@ def _mild_key(model):
 def reset_session():
 
     global HeightTable, search_stats, debug_overall_count, logLength
-    global _border_override, _initialized, _search_ran, _last_reject_reason
+    global _initialized, _search_ran, _last_reject_reason
     global _halt_pump, _in_variation_loop
 
     HeightTable = {}
-    _border_override = None
     debug_overall_count = 0
     logLength = 0.0
     search_stats = _fresh_stats()
@@ -730,18 +728,9 @@ def corridor_is_blocked(origin, direction, heading, mode, distance):
 def point_inside_border(point_xy):
 
     # Same integer square test iterate_backbone used to call directly.
-    # A benchmark can install a predicate (rectangle, L) without touching that test.
     x = int(point_xy[0])
     y = int(point_xy[1])
-    if _border_override is not None:
-        return bool(_border_override((x, y)))
     return tools.within2d((x, y), TEST.get("trackhammer_border"))
-
-
-def set_border_override(predicate):
-
-    global _border_override
-    _border_override = predicate
 
 
 def clear_occupied():
@@ -877,7 +866,6 @@ def initialize():
     _initialized = True
 
     clear_occupied()
-    set_border_override(None)
 
     # Generate a mapping for finding the closest point relative to an existing point.
     # required for exclusion to work

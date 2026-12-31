@@ -34,8 +34,8 @@ def is_running():
 
 def handle_halt_key(key, running=None):
 
-    # Headless tests call this with the same names the window and the
-    # terminal listener use. A press while Trackhammer is idle is ignored.
+    # The window and the terminal listener share this. A press while
+    # Trackhammer is idle is ignored.
     if running is None:
         running = _running
     if not running:

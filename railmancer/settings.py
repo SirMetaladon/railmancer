@@ -26,7 +26,7 @@ from railmancer import tools
 _DIR = os.path.dirname(os.path.abspath(__file__))
 LOCAL_PATH = os.path.join(_DIR, "settings.local.json")
 
-# Kept equal to settings.example.json. tests/test_settings.py checks that.
+# Kept equal to settings.example.json.
 DEFAULTS = {
     "track_library": (
         "C:/Program Files (x86)/Steam/steamapps/common/GarrysMod/"
