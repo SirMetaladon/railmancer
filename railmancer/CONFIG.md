@@ -169,21 +169,21 @@ On: a large curve whose model reaches into a neighboring column gets a sector th
 
 1. A count of orthogonal grid steps, not Hammer units.
 
-After sectors are fitted and before they are linked, an empty column inside the sector grid is filled with trackless scenery sectors when its Manhattan distance to the nearest already fitted column is at most this value (`sectors.py` `fill_scenery`). Distance 1 is the four orthogonal neighbors. Diagonals count as 2. Occupancy is the originally fitted columns only, in one pass, so a newly filled column does not pull in the next ring. A filled column copies elevation bands from its occupied neighbors and stacks them with the same split and cap as `build_fit`. The spawn room blocks only its own height range. After linking, a scenery sector that linked to nothing is dropped.
+After sectors are fitted and before they are linked, free vertical space inside the sector grid is filled with trackless scenery sectors when its Manhattan distance to the nearest already fitted sector at that same height is at most this value (`sectors.py` `fill_scenery`). Distance 1 is the four orthogonal neighbors. Diagonals count as 2. The check runs at each elevation band, so a column that already holds a sector can still receive another sector above, below, or between the ones it has. Occupancy is the originally fitted sectors only, in one pass, so a newly filled sector does not pull in the next ring. A filled band copies its floor from the fitted neighbors at that height, stays on the 16-unit grid, and uses the same split and cap as `build_fit` so the new sector can link to those neighbors. Existing sectors are not moved or overlapped. The spawn room blocks only its own height range. After linking, a scenery sector that linked to nothing is dropped.
 
 `cfg.py` clamps it to an integer from 0 to 32. Default if missing: 1. 0 turns this knob off. The other knob can still fill a column.
 
-Up: scenery reaches further from the track, and the sealed scene walls sit further out. Down toward 1: only columns that touch a fitted column. 0 leaves this test off.
+Up: scenery reaches further from the track, and the sealed scene walls sit further out. Down toward 1: only free bands that touch a fitted sector at that height. 0 leaves this test off.
 
 ### `sector_scenery_neighbors`
 
 3. A count of the four orthogonal neighbors.
 
-The same fill also takes an empty in-window column when at least this many of its four orthogonal neighbors already have a fitted sector. A hole such as a column surrounded by track qualifies here even if the Manhattan knob is off. Either knob is enough. Occupancy is still the originally fitted columns, counted once.
+The same fill also takes a free band when at least this many of its four orthogonal neighbors already have a fitted sector at that height. A hole such as a column surrounded by track qualifies here even if the Manhattan knob is off. Either knob is enough. Occupancy is still the originally fitted sectors at that level, counted once.
 
 `cfg.py` clamps it to an integer from 0 to 4. Default if missing: 3. 0 turns this knob off. With both scenery knobs at 0 the sector map matches a run with no fill.
 
-Up toward 4: only columns boxed in on every side. Down toward 1: any empty column that touches a fitted sector, which is the same set Manhattan 1 already fills. 0 leaves this test off.
+Up toward 4: only free bands boxed in on every side at that height. Down toward 1: any free band that touches a fitted sector at that height, which is the same set Manhattan 1 already fills. 0 leaves this test off.
 
 ### `noise_floor_ceiling_spillover_slope`
 
