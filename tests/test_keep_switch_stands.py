@@ -3,9 +3,9 @@
 A stand is matched to a turnout by lever name: the switch ``lever`` and
 the stand ``targetname``. The kept switch and stand stay as they were,
 including a ``_dv`` model, ``linked_stand``, and a hand-placed origin.
-When the kept-stand correction is on, only a wrong-hand stand model is
-swapped. Only a turnout with no stand of that name is rebuilt, with a new
-stand. A newly assigned lever does not reuse a kept name.
+When the kept-stand correction is on, only the stand model may change.
+Only a turnout with no stand of that name is rebuilt, with a new stand.
+A newly assigned lever does not reuse a kept name.
 """
 
 import os

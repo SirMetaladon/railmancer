@@ -564,144 +564,53 @@ def _place_layout(
             )
 
 
-# Defaults match the two Bethlehem models. Config can name another pair.
-_STAND_MODEL_DIVERGING = (
-    "models/trakpak3_us/switchstands/bethlehem_51a_right.mdl"
-)
-_STAND_MODEL_STRAIGHT = (
-    "models/trakpak3_us/switchstands/bethlehem_51a_left.mdl"
-)
-_STAND_MODEL_DIVERGING_KEY = (
-    "switch_stand_model_for_the_candidate_on_the_diverging_side"
-)
-_STAND_MODEL_STRAIGHT_KEY = (
-    "switch_stand_model_for_the_candidate_on_the_straight_side"
-)
+# Right-hand stand on the diverging side, left-hand stand on the straight side.
+_STAND_RIGHT = "models/trakpak3_us/switchstands/bethlehem_51a_right.mdl"
+_STAND_LEFT = "models/trakpak3_us/switchstands/bethlehem_51a_left.mdl"
 _KEPT_STAND_CORRECTION_KEY = (
     "correct_kept_switch_stand_model_hand_to_match_the_side_of_the_turnout"
 )
 _MODEL_KEY = re.compile(r'("model"\s+")([^"]*)(")')
 
 
-def _config_model(key, default):
-
-    if not cfg.CFG:
-        return default
-    value = cfg.CFG.get(key, default)
-    if not isinstance(value, str) or not value.strip():
-        return default
-    return value.strip()
-
-
-def stand_model_on_diverging_side():
-
-    return _config_model(_STAND_MODEL_DIVERGING_KEY, _STAND_MODEL_DIVERGING)
-
-
-def stand_model_on_straight_side():
-
-    return _config_model(_STAND_MODEL_STRAIGHT_KEY, _STAND_MODEL_STRAIGHT)
-
-
 def kept_stand_correction_enabled():
 
-    # Missing config, or a run that has not loaded it, keeps the default on.
     if not cfg.CFG:
         return True
     return cfg._flag(cfg.CFG.get(_KEPT_STAND_CORRECTION_KEY, True), True)
 
 
 def turnout_hand(model):
-    """'left' or 'right' when the switch filename names one diverging side.
-
-    A wye names both legs and no single diverging side, so it returns None.
-    """
+    """'left' or 'right' when the switch filename names one diverging side."""
 
     path = str(model or "").replace("\\", "/").lower()
     if "/switches/wyes/" in path:
         return None
-    name = path.rsplit("/", 1)[-1]
-    stem = name[:-4] if name.endswith(".mdl") else name
-    tokens = stem.split("_")
-    left = "left" in tokens
-    right = "right" in tokens
-    if left and not right:
+    tokens = path.rsplit("/", 1)[-1].replace(".mdl", "").split("_")
+    if "left" in tokens and "right" not in tokens:
         return "left"
-    if right and not left:
+    if "right" in tokens and "left" not in tokens:
         return "right"
     return None
 
 
 def stand_candidate_models(model):
-    """Models for the two collapse candidates, first then second.
+    """Models for the two collapse candidates, local -Y then local +Y.
 
-    The first candidate sits on local -Y of the stand frame, the second on
-    local +Y. At heading 0 the rail runs toward -X, so -Y is the left of
-    travel and +Y is the right. A left-hand turnout diverges toward -Y, a
-    right-hand turnout toward +Y. The candidate on the diverging side uses
-    the right-hand stand, which points at that diverging rail. The candidate
-    on the straight side uses the left-hand stand, which points across at
-    the same diverging rail. A model with no clear hand keeps the right-hand
-    stand on both candidates.
+    A left-hand turnout diverges toward -Y, a right-hand turnout toward +Y.
+    The diverging side uses the right-hand stand. The straight side uses the
+    left-hand stand. No clear hand keeps the right-hand stand on both.
     """
 
-    diverging = stand_model_on_diverging_side()
-    straight = stand_model_on_straight_side()
     hand = turnout_hand(model)
     if hand == "left":
-        return diverging, straight
+        return _STAND_RIGHT, _STAND_LEFT
     if hand == "right":
-        return straight, diverging
-    return diverging, diverging
+        return _STAND_LEFT, _STAND_RIGHT
+    return _STAND_RIGHT, _STAND_RIGHT
 
 
-def stand_model_hand(model):
-    """'left' or 'right' when the stand filename ends in that hand."""
-
-    name = str(model or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
-    if name.endswith("_left.mdl"):
-        return "left"
-    if name.endswith("_right.mdl"):
-        return "right"
-    return None
-
-
-def model_with_stand_hand(model, hand):
-    """Same stand path with the trailing left/right hand swapped."""
-
-    text = str(model or "")
-    lower = text.lower()
-    if lower.endswith("_left.mdl"):
-        return text[: -len("_left.mdl")] + f"_{hand}.mdl"
-    if lower.endswith("_right.mdl"):
-        return text[: -len("_right.mdl")] + f"_{hand}.mdl"
-    return None
-
-
-def stand_local_y(stand_pos, switch_pos, yaw, start_direction):
-    """Stand offset on the local Y of the stand frame. Negative is candidate 1."""
-
-    angle = float(yaw) + track.direction_to_angle(start_direction)
-    delta = np.asarray(stand_pos, dtype=float) - np.asarray(switch_pos, dtype=float)
-    local = tools.rot3(delta, -angle)
-    return float(local[1])
-
-
-def expected_stand_model_hand(turnout, local_y):
-    """Stand-model hand for a stand on this side of the turnout.
-
-    local_y < 0 is the first candidate side, local_y > 0 the second.
-    """
-
-    if turnout not in ("left", "right") or abs(float(local_y)) < 1e-6:
-        return None
-    on_diverging = (turnout == "left" and local_y < 0) or (
-        turnout == "right" and local_y > 0
-    )
-    return "right" if on_diverging else "left"
-
-
-def _parse_xyz(text):
+def _xyz(text):
 
     parts = str(text or "").split()
     if len(parts) < 3:
@@ -712,29 +621,11 @@ def _parse_xyz(text):
         return None
 
 
-def _replace_entity_model(block, new_model):
-
-    replaced, count = _MODEL_KEY.subn(
-        lambda match: match.group(1) + new_model + match.group(3),
-        block,
-        count=1,
-    )
-    if count != 1:
-        return block
-    return replaced
-
-
 def correct_switch_stand_models(text):
-    """Swap a kept stand's model when it is the wrong hand for its side.
+    """Set each kept stand to the candidate model for the side it sits on.
 
-    A stand is matched to a turnout by lever name, the same rule the keep
-    path uses: the switch ``lever`` and the stand ``targetname``. Only the
-    model value changes. Position, angles, name, and every other key stay.
-    A wye, a stand with no matching turnout, or a model that is not a
-    left/right stand is left alone.
-
-    Returns ``(new_text, swaps)``. Each swap is a dict with the lever,
-    origin, old model, and new model.
+    Match by lever name. Only the model value changes. A wye, or a stand
+    with no matching turnout, is left alone. Returns ``(new_text, swaps)``.
     """
 
     from railmancer import vmfparse
@@ -742,31 +633,26 @@ def correct_switch_stand_models(text):
     if not text:
         return text, []
 
-    blocks = vmfparse.parse_blocks(text)
     switches_by_lever = {}
     stands = []
-    for block in blocks:
+    for block in vmfparse.parse_blocks(text):
         if block.name != "entity" or block.close_brace < 0:
             continue
         start = vmfparse.line_start(text, block.start)
         end = block.close_brace + 1
-        body = text[start:end]
-        keys = vmfparse.read_keys(body)
-        classname = keys.get("classname")
+        keys = vmfparse.read_keys(text[start:end])
         model = keys.get("model") or ""
-        if classname == "tp3_switch_lever_anim":
+        if keys.get("classname") == "tp3_switch_lever_anim":
             stands.append((start, end, keys))
             continue
-        if "switches" not in model.replace("\\", "/"):
-            continue
         lever = keys.get("lever")
-        if not lever or str(lever) in switches_by_lever:
+        if "switches" not in model.replace("\\", "/") or not lever:
             continue
-        origin = _parse_xyz(keys.get("origin"))
-        angles = _parse_xyz(keys.get("angles"))
-        if origin is None or angles is None:
+        if str(lever) in switches_by_lever:
             continue
-        data = track.process_file(model, announce=False)
+        origin = _xyz(keys.get("origin"))
+        angles = _xyz(keys.get("angles"))
+        data = track.process_file(model, announce=False) if origin and angles else None
         if not data:
             continue
         switches_by_lever[str(lever)] = {
@@ -774,51 +660,49 @@ def correct_switch_stand_models(text):
             "origin": origin,
             "yaw": float(angles[1]),
             "start": data[0]["StartDirection"],
-            "hand": turnout_hand(model),
         }
 
     swaps = []
-    replacements = []
-    for start, end, keys in stands:
-        lever = keys.get("targetname")
-        switch = switches_by_lever.get(str(lever) if lever else "")
-        if switch is None or switch["hand"] is None:
-            continue
-        stand_pos = _parse_xyz(keys.get("origin"))
-        if stand_pos is None:
-            continue
-        current = keys.get("model") or ""
-        current_hand = stand_model_hand(current)
-        if current_hand is None:
-            continue
-        local_y = stand_local_y(
-            stand_pos, switch["origin"], switch["yaw"], switch["start"]
-        )
-        wanted = expected_stand_model_hand(switch["hand"], local_y)
-        if wanted is None or wanted == current_hand:
-            continue
-        new_model = model_with_stand_hand(current, wanted)
-        if not new_model or new_model == current:
-            continue
-        replacements.append((start, end, _replace_entity_model(text[start:end], new_model)))
-        swaps.append(
-            {
-                "lever": str(lever),
-                "origin": keys.get("origin"),
-                "old": current,
-                "new": new_model,
-            }
-        )
-
-    if not replacements:
-        return text, []
-    replacements.sort(key=lambda item: item[0])
     pieces = []
     cursor = 0
-    for start, end, body in replacements:
+    for start, end, keys in stands:
+        switch = switches_by_lever.get(str(keys.get("targetname") or ""))
+        stand_pos = _xyz(keys.get("origin"))
+        if switch is None or stand_pos is None or turnout_hand(switch["model"]) is None:
+            continue
+        angle = switch["yaw"] + track.direction_to_angle(switch["start"])
+        local = tools.rot3(
+            np.asarray(stand_pos, dtype=float) - np.asarray(switch["origin"], dtype=float),
+            -angle,
+        )
+        if abs(float(local[1])) < 1e-6:
+            continue
+        models = stand_candidate_models(switch["model"])
+        wanted = models[0] if float(local[1]) < 0 else models[1]
+        current = keys.get("model") or ""
+        if current == wanted:
+            continue
+        body, count = _MODEL_KEY.subn(
+            lambda match: match.group(1) + wanted + match.group(3),
+            text[start:end],
+            count=1,
+        )
+        if count != 1:
+            continue
         pieces.append(text[cursor:start])
         pieces.append(body)
         cursor = end
+        swaps.append(
+            {
+                "lever": str(keys.get("targetname")),
+                "origin": keys.get("origin"),
+                "old": current,
+                "new": wanted,
+            }
+        )
+
+    if not swaps:
+        return text, []
     pieces.append(text[cursor:])
     return "".join(pieces), swaps
 
