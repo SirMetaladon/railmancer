@@ -193,7 +193,7 @@ class SceneryFillTests(unittest.TestCase):
         self.assertTrue(any(upper["neighbors"]))
         self.assertGreaterEqual(added, 2)
 
-    def test_does_not_fill_a_column_that_already_has_a_sector(self):
+    def test_does_not_fill_a_level_that_already_has_a_sector(self):
 
         planted = self._plant(0, 0, LOW_FLOOR, LOW_CEILING)
         neighbor = self._plant(1, 0, LOW_FLOOR, LOW_CEILING)
@@ -202,6 +202,80 @@ class SceneryFillTests(unittest.TestCase):
         self._fill_link_drop()
         self.assertEqual(self._column_ids(0, 0), [planted["id"]])
         self.assertEqual(self._column_ids(1, 0), [neighbor["id"]])
+
+    def test_fills_free_space_below_a_sector_in_an_occupied_column(self):
+
+        neighbor = self._plant(0, 0, LOW_FLOOR, LOW_CEILING)
+        high = self._plant(1, 0, 6000, 11200)
+        cfg.CFG["sector_scenery_manhattan"] = 1
+        cfg.CFG["sector_scenery_neighbors"] = 0
+        added, dropped = self._fill_link_drop()
+        self.assertEqual(dropped, 0)
+        self.assertGreaterEqual(added, 1)
+        self.assertEqual(high["floor"] * 16, 6000)
+        self.assertEqual(high["ceiling"] * 16, 11200)
+        filled = [
+            sectors.Sectors[sector_id]
+            for sector_id in self._column_ids(1, 0)
+            if sector_id != high["id"]
+        ]
+        self.assertEqual(len(filled), 1)
+        scenery = filled[0]
+        self.assertEqual(scenery["floor"] * 16, LOW_FLOOR)
+        self.assertLessEqual(scenery["ceiling"] * 16, 6000 - 32)
+        self.assertGreaterEqual(
+            (scenery["ceiling"] - scenery["floor"]) * 16,
+            cfg.get("sector_minimum_height"),
+        )
+        self.assertTrue(sectors.sectors_are_connected(scenery, neighbor))
+        self.assertTrue(any(scenery["neighbors"]))
+        self.assertEqual(scenery["floor"] * 16 % 16, 0)
+        self.assertEqual(scenery["ceiling"] * 16 % 16, 0)
+
+    def test_fills_a_gap_between_sectors_in_an_occupied_column(self):
+
+        low = self._plant(1, 0, LOW_FLOOR, STACK_LOW_CEILING)
+        high = self._plant(1, 0, 6000, 11200)
+        neighbor = self._plant(0, 0, 2000, 4000)
+        cfg.CFG["sector_scenery_manhattan"] = 1
+        cfg.CFG["sector_scenery_neighbors"] = 0
+        added, dropped = self._fill_link_drop()
+        self.assertEqual(dropped, 0)
+        self.assertGreaterEqual(added, 1)
+        self.assertEqual(low["floor"] * 16, LOW_FLOOR)
+        self.assertEqual(high["floor"] * 16, 6000)
+        filled = [
+            sectors.Sectors[sector_id]
+            for sector_id in self._column_ids(1, 0)
+            if sector_id not in (low["id"], high["id"])
+        ]
+        self.assertEqual(len(filled), 1)
+        scenery = filled[0]
+        self.assertEqual(scenery["floor"] * 16, 2000)
+        self.assertGreaterEqual(scenery["floor"] * 16, STACK_LOW_CEILING + 32)
+        self.assertLessEqual(scenery["ceiling"] * 16, 6000 - 32)
+        self.assertTrue(sectors.sectors_are_connected(scenery, neighbor))
+        self.assertTrue(any(scenery["neighbors"]))
+
+    def test_level_neighbor_count_ignores_neighbors_at_another_height(self):
+
+        self._plant(1, 0, 6000, 11200)
+        self._plant(0, 0, LOW_FLOOR, LOW_CEILING)
+        self._plant(2, 0, LOW_FLOOR, LOW_CEILING)
+        self._plant(1, 1, 6000, 11200)
+        self._plant(1, -1, 6000, 11200)
+        cfg.CFG["sector_scenery_manhattan"] = 0
+        cfg.CFG["sector_scenery_neighbors"] = 3
+        self._fill_link_drop()
+        filled = [
+            sectors.Sectors[sector_id]
+            for sector_id in self._column_ids(1, 0)
+            if sectors.Sectors[sector_id].get("scenery")
+        ]
+        self.assertFalse(
+            filled,
+            "two low neighbors must not fill the low band when the neighbor knob needs three",
+        )
 
     def test_stays_inside_the_sector_grid_window(self):
 

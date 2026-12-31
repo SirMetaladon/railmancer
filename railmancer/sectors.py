@@ -1,4 +1,4 @@
-import math, random
+import math, os, random
 from railmancer import tools, cfg, lines, vmfpy, terrain
 from scipy.spatial import KDTree
 import numpy as np
@@ -865,6 +865,112 @@ def stack_column_from_heights(sector_x, sector_y, point_heights):
     )
 
 
+def _track_piece_scale(entity):
+
+    raw = entity.get("uniformscale")
+    if raw is None or raw == "":
+        raw = entity.get("modelscale")
+    if raw is None or raw == "":
+        return 1.0
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def _world_aabb_corners(box):
+
+    corners = []
+    for x in (box[0], box[3]):
+        for y in (box[1], box[4]):
+            for z in (box[2], box[5]):
+                corners.append([x, y, z])
+    return corners
+
+
+def _aabb_column_points(box):
+    """One point in each sector column the world box overlaps.
+
+    The eight corners land in the corner columns. A box wider than one
+    sector also covers columns those corners miss, including the middle
+    of a large curve. Each point sits inside both the box and the column,
+    at the box floor and the box ceiling.
+    """
+
+    size = cfg.get("sector_real_size")
+    if size <= 0:
+        return []
+    # A face that sits on a sector line belongs to the column below it.
+    # Nudge the far edge back so a box that only touches the line does
+    # not claim the next column.
+    x0 = math.floor(box[0] / size)
+    y0 = math.floor(box[1] / size)
+    x1 = math.floor((box[3] - 1e-6) / size) if box[3] > box[0] else x0
+    y1 = math.floor((box[4] - 1e-6) / size) if box[4] > box[1] else y0
+    points = []
+    for sector_x in range(x0, x1 + 1):
+        for sector_y in range(y0, y1 + 1):
+            x = min(max(box[0], sector_x * size + size * 0.5), box[3])
+            y = min(max(box[1], sector_y * size + size * 0.5), box[4])
+            points.append([x, y, box[2]])
+            points.append([x, y, box[5]])
+    return points
+
+
+def track_piece_bounding_box_corners():
+    """Fit points from each placed track piece's world bounding box.
+
+    The local studio box comes from ``model_bounds``. The placed, rotated
+    piece is wrapped in a world axis-aligned box. The eight corners of
+    that box are added, and so is one point in every sector column the
+    box overlaps, because a large box's corners miss the columns between
+    them. A model that cannot be opened adds nothing, so that piece still
+    fits from the centerline alone.
+    """
+
+    from railmancer import model_bounds
+
+    overrides = {}
+    config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+    try:
+        overrides = model_bounds.load_override_file(config_path)
+    except (OSError, ValueError):
+        overrides = {}
+    index = model_bounds.ModelIndex(
+        mounts=model_bounds.mounts_from_settings(),
+        cache_path=model_bounds.default_cache_path(),
+        overrides=overrides,
+    )
+    corners = []
+    opened = 0
+    total = 0
+    try:
+        for entity in vmfpy.Entities:
+            if not isinstance(entity, dict):
+                continue
+            model = entity.get("mdl") or ""
+            if "trakpak3_rsg" not in model.replace("\\", "/"):
+                continue
+            origin = entity.get("pos")
+            angles = entity.get("ang")
+            if origin is None or angles is None:
+                continue
+            total += 1
+            bounds = index.bounds_for(model)
+            if bounds is None:
+                continue
+            opened += 1
+            world = model_bounds.world_aabb(
+                bounds.aabb, origin, angles, _track_piece_scale(entity)
+            )
+            corners.extend(_world_aabb_corners(world))
+            corners.extend(_aabb_column_points(world))
+    finally:
+        index.save()
+    print(f"Track piece bounding boxes: {opened} of {total} pieces")
+    return corners
+
+
 def build_fit():
 
     # Takes all points, makes buckets representing new possible sectors, expands and creates sectors as needed.
@@ -877,6 +983,8 @@ def build_fit():
     points = get_expanded_points(
         lines.get_all_track_points(), sector_minimum_track_to_edge_distance
     )
+    if cfg.get("sector_fit_include_each_track_piece_bounding_box_eight_corners"):
+        points = points + track_piece_bounding_box_corners()
 
     sector_height_buckets = sort_points_to_sector_grid_buckets(points, sectors_per_map)
     fitted = list(sector_height_buckets.values())
@@ -986,20 +1094,302 @@ def _elevation_bands(source_sectors):
     return bands
 
 
-def _opening_heights_for_column(x, y, occupied):
+def _fitted_sectors_by_column(fitted_sectors):
+
+    by_column = {}
+    for sector in fitted_sectors:
+        by_column.setdefault((sector["x"], sector["y"]), []).append(sector)
+    return by_column
+
+
+def _sector_in_band(sector, band):
+
+    limit = cfg.get("sector_minimum_height")
+    return any(
+        abs(sector["floor"] - other["floor"]) * 16 <= limit for other in band
+    )
+
+
+def _columns_at_band(band, fitted_sectors):
+
+    occupied = set()
+    for sector in fitted_sectors:
+        if _sector_in_band(sector, band):
+            occupied.add((sector["x"], sector["y"]))
+    return occupied
+
+
+def _tight_elevation_bands(source_sectors):
+
+    # Occupied columns use a tighter grouping than _elevation_bands. A
+    # chain of floors can otherwise glue a lower neighbor onto a sector
+    # this column already has, and the free space under that sector is
+    # skipped. A sector joins the current band only while its floor stays
+    # within sector_minimum_height of that band's lowest floor.
+    ordered = sorted(
+        source_sectors, key=lambda sector: (sector["floor"], sector["ceiling"])
+    )
+    limit = cfg.get("sector_minimum_height")
+    bands = []
+    for sector in ordered:
+        if (
+            bands
+            and abs(sector["floor"] - bands[-1][0]["floor"]) * 16 <= limit
+        ):
+            bands[-1].append(sector)
+        else:
+            bands.append([sector])
+    return bands
+
+
+def _columns_near_floor(floor, fitted_sectors):
+
+    limit = cfg.get("sector_minimum_height")
+    occupied = set()
+    for sector in fitted_sectors:
+        if abs(sector["floor"] - floor) * 16 <= limit:
+            occupied.add((sector["x"], sector["y"]))
+    return occupied
+
+
+def _source_pool_columns(x, y, fitted_columns, manhattan, neighbors_needed):
+
+    # Columns whose fitted sectors can seed a band here. Manhattan looks
+    # out to its own radius. The neighbor knob only needs the four sides.
+    pool = set()
+    for ox, oy in fitted_columns:
+        dist = abs(x - ox) + abs(y - oy)
+        if dist == 0:
+            continue
+        if manhattan > 0 and dist <= manhattan:
+            pool.add((ox, oy))
+        if neighbors_needed > 0 and dist == 1:
+            pool.add((ox, oy))
+    return pool
+
+
+def _band_source_sectors(x, y, band, occupied_level, fitted_by_column):
 
     source = []
-    for sx, sy in _height_source_columns(x, y, occupied):
-        source.extend(_column_sectors(sx, sy))
+    for sx, sy in _height_source_columns(x, y, occupied_level):
+        for sector in fitted_by_column.get((sx, sy), ()):
+            if _sector_in_band(sector, band):
+                source.append(sector)
+    return source
+
+
+def _opening_height_for_band(band):
+
+    track_depth = cfg.get("sector_minimum_track_depth")
+    floor_real = min(sector["floor"] for sector in band) * 16
+    return floor_real + track_depth
+
+
+def _qualifying_bands_for_column(
+    x, y, fitted_sectors, fitted_by_column, manhattan, neighbors_needed
+):
+
+    # One elevation band at a time. Occupancy is the originally fitted
+    # sectors at that level, so a column that already holds a higher stack
+    # can still fill a free band beside a lower neighbor.
+    fitted_columns = set(fitted_by_column)
+    pool = _source_pool_columns(
+        x, y, fitted_columns, manhattan, neighbors_needed
+    )
+    source = []
+    for column in pool:
+        source.extend(fitted_by_column.get(column, ()))
     if not source:
         return []
 
-    track_depth = cfg.get("sector_minimum_track_depth")
-    heights = []
-    for band in _elevation_bands(source):
-        floor_real = min(sector["floor"] for sector in band) * 16
-        heights.append(floor_real + track_depth)
-    return heights
+    occupied_here = (x, y) in fitted_by_column
+    bands = (
+        _tight_elevation_bands(source) if occupied_here else _elevation_bands(source)
+    )
+    qualifying = []
+    for band in bands:
+        band_floor = min(sector["floor"] for sector in band)
+        if occupied_here:
+            occupied_level = _columns_near_floor(band_floor, fitted_sectors)
+        else:
+            occupied_level = _columns_at_band(band, fitted_sectors)
+        if (x, y) in occupied_level:
+            continue
+        dist = _manhattan_to_occupied(x, y, occupied_level)
+        near = manhattan > 0 and dist is not None and dist <= manhattan
+        ringed = (
+            neighbors_needed > 0
+            and _orthogonal_occupied_count(x, y, occupied_level) >= neighbors_needed
+        )
+        if not (near or ringed):
+            continue
+        band_sources = _band_source_sectors(
+            x, y, band, occupied_level, fitted_by_column
+        )
+        if not band_sources:
+            continue
+        qualifying.append(band_sources)
+    qualifying.sort(key=lambda band: min(sector["floor"] for sector in band))
+    return qualifying
+
+
+def _stack_gap():
+
+    return cfg.get("sector_snap_grid") * 2
+
+
+def _snap_up(value, grid):
+
+    return int(math.ceil(value / grid) * grid)
+
+
+def _column_blocked_ranges(x, y):
+
+    blocked = []
+    for sector in _column_sectors(x, y):
+        z0 = sector["floor"] * 16
+        z1 = sector["ceiling"] * 16
+        if z1 < z0:
+            z0, z1 = z1, z0
+        blocked.append((z0, z1))
+    blocked.sort()
+    return blocked
+
+
+def _fit_bounds_into_column(x, y, floor, ceiling):
+
+    # Keep the proposed floor when it already sits in free space, so the
+    # new sector can share the neighbor's floor and link. If that floor is
+    # blocked, rise to the free band and drop the ceiling under whatever
+    # sector sits above. Stay on the snap grid and keep the stack gap.
+    snap = cfg.get("sector_snap_grid")
+    gap = _stack_gap()
+    minimum = cfg.get("sector_minimum_height")
+    changed = True
+    while changed:
+        changed = False
+        for z0, z1 in _column_blocked_ranges(x, y):
+            if not (floor < z1 + gap and ceiling > z0 - gap):
+                continue
+            if floor < z1 + gap and floor >= z0 - gap:
+                raised = _snap_up(z1 + gap, snap)
+                if raised != floor:
+                    floor = raised
+                    changed = True
+            if ceiling > z0 - gap and floor < z0:
+                lowered = tools.downtomult(z0 - gap, snap)
+                if lowered < ceiling:
+                    ceiling = lowered
+                    changed = True
+        if ceiling - floor < minimum:
+            return None
+    return floor, ceiling
+
+
+def _bounds_for_band(band, next_floor):
+
+    # Same floor, split, and cap as stack_column_from_heights, for one band.
+    opening = _opening_height_for_band(band)
+    floor, min_ceiling = _column_bounds_from_point(opening)
+    sector_maximum_height = cfg.get("sector_maximum_height")
+    snap = cfg.get("sector_snap_grid")
+    if next_floor is None:
+        ceiling = tools.downtomult(min_ceiling + sector_maximum_height, snap)
+        return floor, ceiling
+
+    under_next = math.floor(next_floor - snap * 2)
+    maximum_from_floor = min_ceiling + sector_maximum_height
+    ceiling = tools.downtomult(min(under_next, maximum_from_floor), snap)
+    return floor, ceiling
+
+
+def _candidate_links_to_sources(candidate, sources):
+
+    adjacent = [
+        source
+        for source in sources
+        if abs(source["x"] - candidate["x"]) + abs(source["y"] - candidate["y"]) == 1
+    ]
+    targets = adjacent or sources
+    return any(sectors_are_connected(candidate, source) for source in targets)
+
+
+def _would_steal_fitted_link(candidate, fitted_ids):
+
+    # link() gives each side to the connectable neighbor whose floor is
+    # closest. A scenery sector must not take a side that already belongs
+    # to a fitted sector in this column.
+    for dx, dy in _SLOT_NUDGE:
+        nx = candidate["x"] + dx
+        ny = candidate["y"] + dy
+        for other in _column_sectors(nx, ny):
+            if other["id"] not in fitted_ids:
+                continue
+            if not sectors_are_connected(other, candidate):
+                continue
+            best_key = None
+            for existing in _column_sectors(candidate["x"], candidate["y"]):
+                if existing["id"] == candidate["id"]:
+                    continue
+                if existing["id"] not in fitted_ids:
+                    continue
+                if not sectors_are_connected(other, existing):
+                    continue
+                key = (
+                    abs(other["floor"] - existing["floor"]),
+                    -_vertical_overlap(other, existing),
+                )
+                if best_key is None or key < best_key:
+                    best_key = key
+            if best_key is None:
+                continue
+            new_key = (
+                abs(other["floor"] - candidate["floor"]),
+                -_vertical_overlap(other, candidate),
+            )
+            if new_key < best_key:
+                return True
+    return False
+
+
+def _overlaps_other_in_column(sector):
+
+    gap = _stack_gap()
+    floor = sector["floor"] * 16
+    ceiling = sector["ceiling"] * 16
+    for other in _column_sectors(sector["x"], sector["y"]):
+        if other["id"] == sector["id"]:
+            continue
+        other_floor = other["floor"] * 16
+        other_ceiling = other["ceiling"] * 16
+        if floor < other_ceiling + gap and other_floor < ceiling + gap:
+            return True
+    return False
+
+
+def _try_add_scenery_sector(x, y, floor, ceiling, sources, fitted_ids):
+
+    fitted = _fit_bounds_into_column(x, y, floor, ceiling)
+    if fitted is None:
+        return None
+    floor, ceiling = fitted
+    before = set(Sectors)
+    new_sector(x, y, floor, ceiling)
+    created = set(Sectors) - before
+    if not created:
+        return None
+    sector_id = created.pop()
+    sector = Sectors[sector_id]
+    if _overlaps_other_in_column(sector):
+        _remove_sector(sector_id)
+        return None
+    if not _candidate_links_to_sources(sector, sources):
+        _remove_sector(sector_id)
+        return None
+    if _would_steal_fitted_link(sector, fitted_ids):
+        _remove_sector(sector_id)
+        return None
+    return sector_id
 
 
 def _spawn_box_for_fill(spawn_box):
@@ -1056,9 +1446,10 @@ def _remove_sector(sector_id):
 
 def fill_scenery(spawn_box=None):
 
-    # After fit, before link. Empty in-window columns fill when either knob
-    # qualifies them. Occupancy is the originally fitted columns only, in
-    # one pass. Both knobs at 0 leave the sector map unchanged.
+    # After fit, before link. Free vertical space beside fitted sectors
+    # fills when either knob qualifies that level. Occupancy is the
+    # originally fitted sectors only, in one pass. Both knobs at 0 leave
+    # the sector map unchanged. Existing sectors are never moved.
     manhattan = int(cfg.get("sector_scenery_manhattan"))
     neighbors_needed = int(cfg.get("sector_scenery_neighbors"))
     if manhattan <= 0 and neighbors_needed <= 0:
@@ -1070,37 +1461,54 @@ def fill_scenery(spawn_box=None):
         tools.result("skipped")
         return 0
 
+    fitted_ids = set(Sectors)
+    fitted_sectors = list(Sectors.values())
+    fitted_by_column = _fitted_sectors_by_column(fitted_sectors)
+
     spawn_box = _spawn_box_for_fill(spawn_box)
     columns = _grid_column_indexes()
     to_fill = []
     for x in columns:
         for y in columns:
-            if (x, y) in occupied:
-                continue
-            dist = _manhattan_to_occupied(x, y, occupied)
-            near = manhattan > 0 and dist is not None and dist <= manhattan
-            ringed = (
-                neighbors_needed > 0
-                and _orthogonal_occupied_count(x, y, occupied) >= neighbors_needed
+            bands = _qualifying_bands_for_column(
+                x,
+                y,
+                fitted_sectors,
+                fitted_by_column,
+                manhattan,
+                neighbors_needed,
             )
-            if near or ringed:
-                to_fill.append((x, y))
+            if bands:
+                to_fill.append((x, y, bands))
 
     added = 0
     filling = tools.progress("Filling scenery", len(to_fill))
-    for fill_index, (x, y) in enumerate(to_fill, 1):
+    for fill_index, (x, y, bands) in enumerate(to_fill, 1):
         filling(fill_index)
-        if sector_lookup_grid.get(f"{x}x{y}"):
-            continue
-        heights = _opening_heights_for_column(x, y, occupied)
-        if not heights:
-            continue
-        before = set(Sectors)
-        stack_column_from_heights(x, y, heights)
-        created = set(Sectors) - before
         hits_spawn = _column_hits_spawn(x, y, spawn_box)
+        created = []
+        if not sector_lookup_grid.get(f"{x}x{y}"):
+            heights = [_opening_height_for_band(band) for band in bands]
+            before = set(Sectors)
+            stack_column_from_heights(x, y, heights)
+            created = list(set(Sectors) - before)
+        else:
+            for index, band in enumerate(bands):
+                next_floor = None
+                if index + 1 < len(bands):
+                    next_floor = min(
+                        sector["floor"] for sector in bands[index + 1]
+                    ) * 16
+                floor, ceiling = _bounds_for_band(band, next_floor)
+                sector_id = _try_add_scenery_sector(
+                    x, y, floor, ceiling, band, fitted_ids
+                )
+                if sector_id:
+                    created.append(sector_id)
         for sector_id in created:
-            sector = Sectors[sector_id]
+            sector = Sectors.get(sector_id)
+            if not sector:
+                continue
             if hits_spawn and _sector_hits_spawn_height(sector, spawn_box):
                 _remove_sector(sector_id)
                 continue

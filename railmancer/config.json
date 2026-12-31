@@ -11,6 +11,7 @@
   "sector_corkscrew_prefer_height": 1,
   "sector_connection_maximum_cliff": 2000,
   "sector_minimum_track_to_edge_distance": 700,
+  "sector_fit_include_each_track_piece_bounding_box_eight_corners": true,
   "sector_scenery_manhattan": 1,
   "sector_scenery_neighbors": 3,
   "noise_floor_ceiling_spillover_slope": 2,
@@ -67,35 +68,40 @@
       "models": {
         "models/props_foliage/tree_pine06.mdl": {
           "weight": 15,
-          "exclusion_radius": 350,
+          "clearance_from_full_sector_walls": 350,
+          "clearance_from_track": 350,
           "base_radius": 40,
           "steepness": 2,
           "grouping": "tree"
         },
         "models/props_foliage/tree_pine04.mdl": {
           "weight": 15,
-          "exclusion_radius": 450,
+          "clearance_from_full_sector_walls": 450,
+          "clearance_from_track": 450,
           "base_radius": 50,
           "steepness": 2,
           "grouping": "tree"
         },
         "models/props_foliage/tree_pine05.mdl": {
           "weight": 15,
-          "exclusion_radius": 500,
+          "clearance_from_full_sector_walls": 500,
+          "clearance_from_track": 500,
           "base_radius": 60,
           "steepness": 2,
           "grouping": "tree"
         },
         "models/props_foliage/tree_pine_large.mdl": {
           "weight": 10,
-          "exclusion_radius": 650,
+          "clearance_from_full_sector_walls": 650,
+          "clearance_from_track": 650,
           "base_radius": 70,
           "steepness": 2,
           "grouping": "tree"
         },
         "models/props_wasteland/rockcliff_cluster01b.mdl":{
           "weight": 0,
-          "exclusion_radius": 500,
+          "clearance_from_full_sector_walls": 500,
+          "clearance_from_track": 500,
           "base_radius": 400,
           "min_steep": 0.6,
           "steepness": 2,
@@ -104,7 +110,8 @@
         },
         "models/props_wasteland/rockcliff_cluster02a.mdl":{
           "weight": 0,
-          "exclusion_radius": 300,
+          "clearance_from_full_sector_walls": 300,
+          "clearance_from_track": 300,
           "base_radius": 300,
           "min_steep": 0.6,
           "steepness": 2,
@@ -113,7 +120,8 @@
         },
         "models/props_wasteland/rockcliff_cluster02b.mdl":{
           "weight": 0,
-          "exclusion_radius": 300,
+          "clearance_from_full_sector_walls": 300,
+          "clearance_from_track": 300,
           "base_radius": 300,
           "min_steep": 0.6,
           "steepness": 2,
@@ -252,7 +260,8 @@
       "models": {
         "models/props_2fort/cow001_reference.mdl": {
           "weight": 1,
-          "exclusion_radius": 250,
+          "clearance_from_full_sector_walls": 250,
+          "clearance_from_track": 250,
           "base_radius": 250,
           "steepness": 0.1,
           "height_offset": 30
@@ -321,26 +330,30 @@
       "models": {
         "models/props_foliage/cactus01.mdl": {
           "weight": 1,
-          "exclusion_radius": 100,
+          "clearance_from_full_sector_walls": 100,
+          "clearance_from_track": 100,
           "base_radius": 15,
           "steepness": 3,
           "height_offset": 8
         },
         "models/props_foliage/shrub_03a.mdl": {
           "weight": 1,
-          "exclusion_radius": 30,
+          "clearance_from_full_sector_walls": 30,
+          "clearance_from_track": 30,
           "base_radius": 15,
           "steepness": 3,
           "height_offset": -4
         },"models/props_foliage/shrub_03b.mdl": {
           "weight": 1,
-          "exclusion_radius": 30,
+          "clearance_from_full_sector_walls": 30,
+          "clearance_from_track": 30,
           "base_radius": 15,
           "steepness": 3,
           "height_offset": -4
         },"models/props_foliage/shrub_03c.mdl": {
           "weight": 1,
-          "exclusion_radius": 30,
+          "clearance_from_full_sector_walls": 30,
+          "clearance_from_track": 30,
           "base_radius": 15,
           "steepness": 3,
           "height_offset": -4
@@ -416,28 +429,32 @@
       "models": {
         "models/props_foliage/tree_pine_extrasmall_snow.mdl": {
           "weight": 15,
-          "exclusion_radius": 250,
+          "clearance_from_full_sector_walls": 250,
+          "clearance_from_track": 250,
           "base_radius": 55,
           "steepness": 0.8,
           "grouping": "tree"
         },
         "models/props_foliage/tree_pine_small_snow.mdl": {
           "weight": 25,
-          "exclusion_radius": 300,
+          "clearance_from_full_sector_walls": 300,
+          "clearance_from_track": 300,
           "base_radius": 55,
           "steepness": 0.8,
           "grouping": "tree"
         },
         "models/props_foliage/tree_pine_huge_snow.mdl": {
           "weight": 35,
-          "exclusion_radius": 350,
+          "clearance_from_full_sector_walls": 350,
+          "clearance_from_track": 350,
           "base_radius": 75,
           "steepness": 0.8,
           "grouping": "tree"
         },
         "models/props_forest/rock001.mdl": {
           "weight": 5,
-          "exclusion_radius": 350,
+          "clearance_from_full_sector_walls": 350,
+          "clearance_from_track": 350,
           "base_radius": 170,
           "steepness": 2,
           "min_steep": 0.4,
@@ -445,7 +462,8 @@
         },
         "models/props_forest/rock002.mdl": {
           "weight": 5,
-          "exclusion_radius": 350,
+          "clearance_from_full_sector_walls": 350,
+          "clearance_from_track": 350,
           "base_radius": 120,
           "steepness": 2,
           "min_steep": 0.4,
@@ -453,7 +471,8 @@
         },
         "models/props_forest/rock003.mdl": {
           "weight": 5,
-          "exclusion_radius": 350,
+          "clearance_from_full_sector_walls": 350,
+          "clearance_from_track": 350,
           "base_radius": 140,
           "steepness": 2,
           "min_steep": 0.4,
@@ -461,7 +480,8 @@
         },
         "models/props_forest/rock004.mdl": {
           "weight": 5,
-          "exclusion_radius": 350,
+          "clearance_from_full_sector_walls": 350,
+          "clearance_from_track": 350,
           "base_radius": 120,
           "steepness": 3,
           "min_steep": 0.4,

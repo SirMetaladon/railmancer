@@ -66,7 +66,7 @@ def initialize(path: str):
         ["sector_corkscrew_prefer_height", 0, 0, 1],
         # Real-unit floor gap past which two sectors do not share a wall.
         ["sector_connection_maximum_cliff", 1000, 0, CFG["max_mapsize"]],
-        # Empty columns near fitted sectors. 0 turns that knob off.
+        # Free bands near fitted sectors at the same height. 0 turns that knob off.
         ["sector_scenery_manhattan", 1, 0, 32],
         ["sector_scenery_neighbors", 3, 0, 4],
         ["noise_floor_ceiling_spillover_slope", 2, 0, 100],
@@ -201,6 +201,15 @@ def initialize(path: str):
     # on the other switch. False writes none.
     CFG["link_switch_stands_of_directly_connected_diverging_legs"] = _flag(
         CFG.get("link_switch_stands_of_directly_connected_diverging_legs", True),
+        True,
+    )
+    # Each placed track piece adds its world-box corners, and a point in
+    # every sector column that box overlaps, to the sector fit. False
+    # leaves the fit on the sampled centerline only.
+    CFG["sector_fit_include_each_track_piece_bounding_box_eight_corners"] = _flag(
+        CFG.get(
+            "sector_fit_include_each_track_piece_bounding_box_eight_corners", True
+        ),
         True,
     )
     # "boss" is the homebrew Block Occupancy Signaling System. "abs" is

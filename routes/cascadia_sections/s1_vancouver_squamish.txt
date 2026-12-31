@@ -1,0 +1,65 @@
+# S1 Vancouver -> Squamish, prototype MP3 to MP39.3 (northbound, increasing MP).
+# Source: "Squamish sub mile-by-mile from video notes" (line as of mid-1996) from MP13.8,
+# routes/lionsgate_to_squamish.txt for MP3-13.8. Left/right are in the direction of increasing MP.
+# Sidings are fixed at 0.4 map miles. "N miles" is a prototype-mile weight that flexes to fit.
+# No warps: Metaladon places warps (including Furry Creek) by hand.
+# Map mileposts get re-measured later with the hand-built track counted (LATER TODO).
+# Needs PR #50 (route_builder signaling fix) merged.
+
+target_miles = 3.5
+siding_miles = 0.4
+start_milepost = 0
+default_min_miles = 0.05
+merge = true
+min_radius = 2
+min_grade = 1
+max_grade = 2
+
+# MP3 to MP8: Ambleside
+5 miles 1 track
+
+# MP8 to MP11: Horseshoe Bay
+3 miles 1 track
+
+# MP11: Horseshoe Bay Tunnel (kept from the hand profile)
+straight fixed=0.25 1 track
+
+# MP11.6 to MP18.9: Brunswick approach (video starts MP13.8)
+7.3 miles 1 track
+
+# MP18.9 to MP20.3: Brunswick Siding, left
+(1,0) fixed=0.4
+
+# MP20.3 to MP20.4: Brunswick Tunnel, straight (0.1 fixed per Metaladon)
+straight fixed=0.1 1 track
+
+# MP20.4 to MP25.6: Brunswick to Porteau
+5.2 miles 1 track
+
+# MP25.6 to MP26.1: Porteau siding, right
+(0,1) fixed=0.25
+
+# MP26.1 to MP26.4: Porteau 2nd track right + station platform MP26.3 (both end MP26.4); 2nd track dark
+(0,2) fixed=0.15 signaling=(0,1)
+
+# MP26.4 to MP28.0: Porteau to Furry Creek
+1.6 miles 1 track
+
+# MP28.0: FURRY CREEK BRIDGE (truss). Straight; Metaladon builds the bridge by hand. Warp placed by hand.
+straight fixed=0.05 1 track
+
+# MP28.0 to MP28.6: Furry Creek to tunnel
+0.6 miles 1 track
+
+# MP28.6 to MP29.0: straight tunnel (doc says straight)
+straight 0.4 miles 1 track min=0.1
+
+# MP29.0 to MP39.3: Britannia Beach to Squamish
+10.3 miles 1 track
+
+# MP39.3 to MP41.1: Squamish Yard, premade (not generated)
+handbuilt 1.8 miles
+
+# HAND-CONNECTION POINT: S1 ends here at prototype MP39.3 ("track entering Squamish").
+# Squamish Yard (MP39.3-41.1, plus the left yard lead to MP41.5) is hand-built. S2 starts after it.
+# Metaladon: he hand-made about 0.4 miles of track after the double track (yard lead) ends, to help the system get out of the yard.
